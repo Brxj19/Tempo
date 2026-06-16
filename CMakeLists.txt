@@ -6,6 +6,8 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(TEMPO_BUILD_TESTS "Build Tempo test targets" ON)
 
+find_package(Qt6 REQUIRED COMPONENTS Core)
+
 set(TEMPO_WARNING_FLAGS)
 if(MSVC)
   list(APPEND TEMPO_WARNING_FLAGS /W4 /permissive-)
@@ -25,6 +27,27 @@ add_library(tempo_core STATIC
 target_compile_features(tempo_core PUBLIC cxx_std_17)
 target_include_directories(tempo_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_options(tempo_core PRIVATE ${TEMPO_WARNING_FLAGS})
+
+add_library(tempo_engine STATIC
+  src/engine/engine.cpp
+  src/engine/uci.cpp
+  src/engine/cecp.cpp
+  src/engine/option.cpp
+  src/engine/transcript_logger.cpp
+)
+
+target_compile_features(tempo_engine PUBLIC cxx_std_17)
+target_include_directories(tempo_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_options(tempo_engine PRIVATE ${TEMPO_WARNING_FLAGS})
+target_link_libraries(tempo_engine PUBLIC tempo_core Qt6::Core)
+
+add_executable(tempo_mock_engine
+  tests/mock_engine/main.cpp
+)
+
+target_compile_features(tempo_mock_engine PRIVATE cxx_std_17)
+target_compile_options(tempo_mock_engine PRIVATE ${TEMPO_WARNING_FLAGS})
+target_include_directories(tempo_mock_engine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 if(TEMPO_BUILD_TESTS)
   find_package(GTest QUIET)
@@ -46,15 +69,20 @@ if(TEMPO_BUILD_TESTS)
   include(GoogleTest)
 
   add_executable(tempo_tests
+    tests/test_main.cpp
     tests/test_board.cpp
+    tests/test_cecp.cpp
     tests/test_movegen.cpp
     tests/test_notation.cpp
     tests/test_perft.cpp
+    tests/test_uci.cpp
   )
 
   target_compile_features(tempo_tests PRIVATE cxx_std_17)
   target_compile_options(tempo_tests PRIVATE ${TEMPO_WARNING_FLAGS})
-  target_link_libraries(tempo_tests PRIVATE tempo_core GTest::gtest_main)
+  target_compile_definitions(tempo_tests PRIVATE TEMPO_TEST_BINARY_DIR="${CMAKE_BINARY_DIR}")
+  target_link_libraries(tempo_tests PRIVATE tempo_engine Qt6::Core GTest::gtest)
+  add_dependencies(tempo_tests tempo_mock_engine)
 
   gtest_discover_tests(tempo_tests)
 endif()
