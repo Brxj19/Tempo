@@ -5,6 +5,7 @@
 
 #include "core/board.hpp"
 #include "core/movegen.hpp"
+#include "core/variant.hpp"
 
 namespace tempo::core {
 namespace {
@@ -90,6 +91,49 @@ TEST(PerftTest, MatchesPublishedReferenceSuite) {
 
     for (const PerftCase& testCase : cases) {
         auto board = boardFromFenOrDie(testCase.fen);
+        for (std::size_t depthIndex = 0; depthIndex < testCase.counts.size(); ++depthIndex) {
+            const int depth = static_cast<int>(depthIndex) + 1;
+            EXPECT_EQ(perft(board, depth), testCase.counts[depthIndex]) << testCase.name << " depth " << depth;
+        }
+    }
+}
+
+TEST(PerftTest, Chess960Sp518MatchesStandardAnchors) {
+    Board board = Chess960Rules(518).initialBoard();
+    const std::vector<std::uint64_t> counts = {20ULL, 400ULL, 8902ULL, 197281ULL, 4865609ULL};
+
+    EXPECT_TRUE(board.isChess960());
+
+    for (std::size_t depthIndex = 0; depthIndex < counts.size(); ++depthIndex) {
+        const int depth = static_cast<int>(depthIndex) + 1;
+        EXPECT_EQ(perft(board, depth), counts[depthIndex]) << "SP-518 depth " << depth;
+    }
+}
+
+TEST(PerftTest, MatchesPublishedChess960ReferencePositions) {
+    // Source: Chessprogramming Wiki, "Chess960 Perft Results"
+    // https://www.chessprogramming.org/Chess960_Perft_Results
+    const std::vector<PerftCase> cases = {
+        {
+            "frc-position-1",
+            "bqnb1rkr/pp3ppp/3ppn2/2p5/5P2/P2P4/NPP1P1PP/BQ1BNRKR w HFhf - 2 9",
+            {21ULL, 528ULL, 12189ULL}
+        },
+        {
+            "frc-position-2",
+            "2nnrbkr/p1qppppp/8/1ppb4/6PP/3PP3/PPP2P2/BQNNRBKR w HEhe - 1 9",
+            {21ULL, 807ULL, 18002ULL}
+        },
+        {
+            "frc-position-3",
+            "b1q1rrkb/pppppppp/3nn3/8/P7/1PPP4/4PPPP/BQNNRKRB w GE - 1 9",
+            {20ULL, 479ULL, 10471ULL}
+        }
+    };
+
+    for (const PerftCase& testCase : cases) {
+        auto board = boardFromFenOrDie(testCase.fen);
+        EXPECT_TRUE(board.isChess960()) << testCase.name;
         for (std::size_t depthIndex = 0; depthIndex < testCase.counts.size(); ++depthIndex) {
             const int depth = static_cast<int>(depthIndex) + 1;
             EXPECT_EQ(perft(board, depth), testCase.counts[depthIndex]) << testCase.name << " depth " << depth;

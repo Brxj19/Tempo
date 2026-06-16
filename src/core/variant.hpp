@@ -26,6 +26,20 @@ public:
     [[nodiscard]] std::vector<Move> generatePseudoLegal(const Board& board) const override;
 };
 
+class Chess960Rules final : public VariantRules {
+public:
+    explicit Chess960Rules(int startingPosition);
+
+    [[nodiscard]] int startingPosition() const;
+    [[nodiscard]] std::string name() const override;
+    [[nodiscard]] Board initialBoard() const override;
+    [[nodiscard]] bool isCastlingMove(const Board& board, Move move) const override;
+    [[nodiscard]] std::vector<Move> generatePseudoLegal(const Board& board) const override;
+
+private:
+    int startingPosition_ = 518;
+};
+
 [[nodiscard]] const VariantRules& standardRules();
 
 }  // namespace tempo::core

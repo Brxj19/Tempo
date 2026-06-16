@@ -26,6 +26,11 @@ enum class PieceType : std::uint8_t {
     King
 };
 
+enum class VariantKind : std::uint8_t {
+    Standard,
+    Chess960
+};
+
 enum class Square : int {
     A1 = 0, B1, C1, D1, E1, F1, G1, H1,
     A2, B2, C2, D2, E2, F2, G2, H2,

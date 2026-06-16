@@ -11,7 +11,7 @@ namespace tempo::core {
 [[nodiscard]] std::string moveToSan(const Move& move, const Board& board);
 [[nodiscard]] Expected<Move, std::string> moveFromSan(std::string_view san, const Board& board);
 
-[[nodiscard]] std::string moveToUci(const Move& move);
+[[nodiscard]] std::string moveToUci(const Move& move, const Board& board);
 [[nodiscard]] Expected<Move, std::string> moveFromUci(std::string_view uci, const Board& board);
 
 [[nodiscard]] std::string moveToLan(const Move& move, const Board& board);

@@ -18,6 +18,26 @@ constexpr std::size_t colorIndex(Color color) {
     return color == Color::White ? 0U : 1U;
 }
 
+constexpr int homeRank(Color color) {
+    return color == Color::White ? 0 : 7;
+}
+
+constexpr CastlingRights castlingFlag(Color color, MoveType moveType) {
+    if (color == Color::White) {
+        return moveType == MoveType::CastleKingSide
+            ? CastlingRights::WhiteKingSide
+            : CastlingRights::WhiteQueenSide;
+    }
+
+    return moveType == MoveType::CastleKingSide
+        ? CastlingRights::BlackKingSide
+        : CastlingRights::BlackQueenSide;
+}
+
+constexpr bool isCastleMoveType(MoveType moveType) {
+    return moveType == MoveType::CastleKingSide || moveType == MoveType::CastleQueenSide;
+}
+
 uint64_t computeZobristForBoard(const Board& board) {
     uint64_t hash = 0;
 
@@ -55,6 +75,10 @@ std::vector<std::string> splitFields(const std::string& text) {
     }
 
     return fields;
+}
+
+Square squareForCastlingFile(Color color, int file) {
+    return makeSquare(file, homeRank(color));
 }
 
 }  // namespace
@@ -136,25 +160,77 @@ Expected<Board, FenError> Board::fromFen(std::string_view fen) {
     }
 
     board.castlingRights_ = CastlingRights::None;
+    bool usesShredderFen = false;
     if (fields[2] != "-") {
         for (const char symbol : fields[2]) {
             switch (symbol) {
             case 'K':
+                if (board.kingSquare(Color::White) != Square::E1 ||
+                    board.pieceAt(Square::H1) != makePiece(Color::White, PieceType::Rook)) {
+                    return FenError::InvalidCastling;
+                }
                 board.castlingRights_ |= CastlingRights::WhiteKingSide;
+                board.setCastlingRookFile(Color::White, MoveType::CastleKingSide, 7);
                 break;
             case 'Q':
+                if (board.kingSquare(Color::White) != Square::E1 ||
+                    board.pieceAt(Square::A1) != makePiece(Color::White, PieceType::Rook)) {
+                    return FenError::InvalidCastling;
+                }
                 board.castlingRights_ |= CastlingRights::WhiteQueenSide;
+                board.setCastlingRookFile(Color::White, MoveType::CastleQueenSide, 0);
                 break;
             case 'k':
+                if (board.kingSquare(Color::Black) != Square::E8 ||
+                    board.pieceAt(Square::H8) != makePiece(Color::Black, PieceType::Rook)) {
+                    return FenError::InvalidCastling;
+                }
                 board.castlingRights_ |= CastlingRights::BlackKingSide;
+                board.setCastlingRookFile(Color::Black, MoveType::CastleKingSide, 7);
                 break;
             case 'q':
+                if (board.kingSquare(Color::Black) != Square::E8 ||
+                    board.pieceAt(Square::A8) != makePiece(Color::Black, PieceType::Rook)) {
+                    return FenError::InvalidCastling;
+                }
                 board.castlingRights_ |= CastlingRights::BlackQueenSide;
+                board.setCastlingRookFile(Color::Black, MoveType::CastleQueenSide, 0);
                 break;
-            default:
-                return FenError::InvalidCastling;
+            default: {
+                if ((symbol < 'A' || symbol > 'H') && (symbol < 'a' || symbol > 'h')) {
+                    return FenError::InvalidCastling;
+                }
+
+                usesShredderFen = true;
+                const Color color = std::isupper(static_cast<unsigned char>(symbol)) != 0
+                    ? Color::White
+                    : Color::Black;
+                const int rookFile = static_cast<int>(std::tolower(static_cast<unsigned char>(symbol)) - 'a');
+                const auto kingSquare = board.kingSquare(color);
+                if (!kingSquare.has_value() ||
+                    fileOf(*kingSquare) == rookFile ||
+                    board.pieceAt(squareForCastlingFile(color, rookFile)) != makePiece(color, PieceType::Rook)) {
+                    return FenError::InvalidCastling;
+                }
+
+                const MoveType moveType = rookFile > fileOf(*kingSquare)
+                    ? MoveType::CastleKingSide
+                    : MoveType::CastleQueenSide;
+                const CastlingRights flag = castlingFlag(color, moveType);
+                if (hasCastlingRight(board.castlingRights_, flag)) {
+                    return FenError::InvalidCastling;
+                }
+
+                board.castlingRights_ |= flag;
+                board.setCastlingRookFile(color, moveType, rookFile);
+                break;
+            }
             }
         }
+    }
+
+    if (usesShredderFen) {
+        board.variant_ = VariantKind::Chess960;
     }
 
     if (fields[3] == "-") {
@@ -237,18 +313,38 @@ std::string Board::toFen() const {
     builder << ' ' << (sideToMove_ == Color::White ? 'w' : 'b') << ' ';
 
     std::string castlingText;
-    if (hasCastlingRight(castlingRights_, CastlingRights::WhiteKingSide)) {
-        castlingText.push_back('K');
+    if (!isChess960()) {
+        if (hasCastlingRight(castlingRights_, CastlingRights::WhiteKingSide)) {
+            castlingText.push_back('K');
+        }
+        if (hasCastlingRight(castlingRights_, CastlingRights::WhiteQueenSide)) {
+            castlingText.push_back('Q');
+        }
+        if (hasCastlingRight(castlingRights_, CastlingRights::BlackKingSide)) {
+            castlingText.push_back('k');
+        }
+        if (hasCastlingRight(castlingRights_, CastlingRights::BlackQueenSide)) {
+            castlingText.push_back('q');
+        }
+    } else {
+        if (hasCastlingRight(castlingRights_, CastlingRights::WhiteKingSide) &&
+            kingSideRookFiles_[colorIndex(Color::White)].has_value()) {
+            castlingText.push_back(static_cast<char>('A' + *kingSideRookFiles_[colorIndex(Color::White)]));
+        }
+        if (hasCastlingRight(castlingRights_, CastlingRights::WhiteQueenSide) &&
+            queenSideRookFiles_[colorIndex(Color::White)].has_value()) {
+            castlingText.push_back(static_cast<char>('A' + *queenSideRookFiles_[colorIndex(Color::White)]));
+        }
+        if (hasCastlingRight(castlingRights_, CastlingRights::BlackKingSide) &&
+            kingSideRookFiles_[colorIndex(Color::Black)].has_value()) {
+            castlingText.push_back(static_cast<char>('a' + *kingSideRookFiles_[colorIndex(Color::Black)]));
+        }
+        if (hasCastlingRight(castlingRights_, CastlingRights::BlackQueenSide) &&
+            queenSideRookFiles_[colorIndex(Color::Black)].has_value()) {
+            castlingText.push_back(static_cast<char>('a' + *queenSideRookFiles_[colorIndex(Color::Black)]));
+        }
     }
-    if (hasCastlingRight(castlingRights_, CastlingRights::WhiteQueenSide)) {
-        castlingText.push_back('Q');
-    }
-    if (hasCastlingRight(castlingRights_, CastlingRights::BlackKingSide)) {
-        castlingText.push_back('k');
-    }
-    if (hasCastlingRight(castlingRights_, CastlingRights::BlackQueenSide)) {
-        castlingText.push_back('q');
-    }
+
     builder << (castlingText.empty() ? "-" : castlingText);
     builder << ' ';
     builder << (enPassantSquare_.has_value() ? squareToString(*enPassantSquare_) : "-");
@@ -274,6 +370,14 @@ int Board::halfmoveClock() const {
 
 int Board::fullmoveNumber() const {
     return fullmoveNumber_;
+}
+
+VariantKind Board::variant() const {
+    return variant_;
+}
+
+bool Board::isChess960() const {
+    return variant_ == VariantKind::Chess960;
 }
 
 std::vector<Move> Board::legalMoves() const {
@@ -319,22 +423,20 @@ void Board::makeMove(Move move) {
         removePiece(capturedSquare);
     }
 
-    state.capturedPiece = capturedPiece;
+    if (isCastleMoveType(move.type)) {
+        const auto rookFrom = castlingRookSquare(movingSide, move.type);
+        if (!rookFrom.has_value()) {
+            return;
+        }
 
-    if (move.type == MoveType::CastleKingSide) {
-        movePiece(move.from, move.to);
-        if (movingSide == Color::White) {
-            movePiece(Square::H1, Square::F1);
-        } else {
-            movePiece(Square::H8, Square::F8);
-        }
-    } else if (move.type == MoveType::CastleQueenSide) {
-        movePiece(move.from, move.to);
-        if (movingSide == Color::White) {
-            movePiece(Square::A1, Square::D1);
-        } else {
-            movePiece(Square::A8, Square::D8);
-        }
+        state.rookFrom = *rookFrom;
+        state.rookTo = castlingRookDestination(movingSide, move.type);
+        capturedPiece = Piece{};
+
+        removePiece(move.from);
+        removePiece(*rookFrom);
+        setPiece(move.to, movedPiece);
+        setPiece(state.rookTo, makePiece(movingSide, PieceType::Rook));
     } else if (isPromotionMove(move)) {
         removePiece(move.from);
         if (!capturedPiece.isNone()) {
@@ -348,6 +450,7 @@ void Board::makeMove(Move move) {
         movePiece(move.from, move.to);
     }
 
+    state.capturedPiece = capturedPiece;
     updateCastlingRightsForMove(move.from, move.to, movedPiece, capturedPiece);
 
     if (move.type == MoveType::DoublePawnPush) {
@@ -402,26 +505,11 @@ void Board::unmakeMove() {
 
     const Move move = state.move;
 
-    if (move.type == MoveType::CastleKingSide) {
-        squares_[static_cast<std::size_t>(squareIndex(move.from))] = state.movedPiece;
-        squares_[static_cast<std::size_t>(squareIndex(move.to))] = Piece{};
-        if (sideToMove_ == Color::White) {
-            squares_[static_cast<std::size_t>(squareIndex(Square::H1))] = makePiece(Color::White, PieceType::Rook);
-            squares_[static_cast<std::size_t>(squareIndex(Square::F1))] = Piece{};
-        } else {
-            squares_[static_cast<std::size_t>(squareIndex(Square::H8))] = makePiece(Color::Black, PieceType::Rook);
-            squares_[static_cast<std::size_t>(squareIndex(Square::F8))] = Piece{};
-        }
-    } else if (move.type == MoveType::CastleQueenSide) {
-        squares_[static_cast<std::size_t>(squareIndex(move.from))] = state.movedPiece;
-        squares_[static_cast<std::size_t>(squareIndex(move.to))] = Piece{};
-        if (sideToMove_ == Color::White) {
-            squares_[static_cast<std::size_t>(squareIndex(Square::A1))] = makePiece(Color::White, PieceType::Rook);
-            squares_[static_cast<std::size_t>(squareIndex(Square::D1))] = Piece{};
-        } else {
-            squares_[static_cast<std::size_t>(squareIndex(Square::A8))] = makePiece(Color::Black, PieceType::Rook);
-            squares_[static_cast<std::size_t>(squareIndex(Square::D8))] = Piece{};
-        }
+    if (isCastleMoveType(move.type)) {
+        removePiece(move.to);
+        removePiece(state.rookTo);
+        setPiece(move.from, state.movedPiece);
+        setPiece(state.rookFrom, makePiece(sideToMove_, PieceType::Rook));
     } else if (move.type == MoveType::EnPassant) {
         squares_[static_cast<std::size_t>(squareIndex(move.from))] = state.movedPiece;
         squares_[static_cast<std::size_t>(squareIndex(move.to))] = Piece{};
@@ -647,6 +735,25 @@ bool Board::hasInsufficientMaterial() const {
     return false;
 }
 
+std::optional<Square> Board::castlingRookSquare(Color color, MoveType moveType) const {
+    const auto file = castlingRookFile(color, moveType);
+    if (!file.has_value()) {
+        return std::nullopt;
+    }
+
+    return squareForCastlingFile(color, *file);
+}
+
+Square Board::castlingKingDestination(Color color, MoveType moveType) const {
+    const int rank = homeRank(color);
+    return moveType == MoveType::CastleKingSide ? makeSquare(6, rank) : makeSquare(2, rank);
+}
+
+Square Board::castlingRookDestination(Color color, MoveType moveType) const {
+    const int rank = homeRank(color);
+    return moveType == MoveType::CastleKingSide ? makeSquare(5, rank) : makeSquare(3, rank);
+}
+
 void Board::setPiece(Square square, Piece piece) {
     if (!isValidSquare(square)) {
         return;
@@ -698,26 +805,24 @@ void Board::updateCastlingRightsForMove(Square from, Square to, Piece movedPiece
     }
 
     if (movedPiece.type == PieceType::Rook) {
-        if (from == Square::A1) {
-            removeRights(CastlingRights::WhiteQueenSide);
-        } else if (from == Square::H1) {
-            removeRights(CastlingRights::WhiteKingSide);
-        } else if (from == Square::A8) {
-            removeRights(CastlingRights::BlackQueenSide);
-        } else if (from == Square::H8) {
-            removeRights(CastlingRights::BlackKingSide);
+        const auto kingSideSquare = castlingRookSquare(movedPiece.color, MoveType::CastleKingSide);
+        const auto queenSideSquare = castlingRookSquare(movedPiece.color, MoveType::CastleQueenSide);
+        if (kingSideSquare.has_value() && from == *kingSideSquare) {
+            removeRights(castlingFlag(movedPiece.color, MoveType::CastleKingSide));
+        }
+        if (queenSideSquare.has_value() && from == *queenSideSquare) {
+            removeRights(castlingFlag(movedPiece.color, MoveType::CastleQueenSide));
         }
     }
 
     if (capturedPiece.type == PieceType::Rook) {
-        if (to == Square::A1) {
-            removeRights(CastlingRights::WhiteQueenSide);
-        } else if (to == Square::H1) {
-            removeRights(CastlingRights::WhiteKingSide);
-        } else if (to == Square::A8) {
-            removeRights(CastlingRights::BlackQueenSide);
-        } else if (to == Square::H8) {
-            removeRights(CastlingRights::BlackKingSide);
+        const auto kingSideSquare = castlingRookSquare(capturedPiece.color, MoveType::CastleKingSide);
+        const auto queenSideSquare = castlingRookSquare(capturedPiece.color, MoveType::CastleQueenSide);
+        if (kingSideSquare.has_value() && to == *kingSideSquare) {
+            removeRights(castlingFlag(capturedPiece.color, MoveType::CastleKingSide));
+        }
+        if (queenSideSquare.has_value() && to == *queenSideSquare) {
+            removeRights(castlingFlag(capturedPiece.color, MoveType::CastleQueenSide));
         }
     }
 }
@@ -728,6 +833,7 @@ void Board::clearForNewPosition() {
     }
     sideToMove_ = Color::White;
     castlingRights_ = CastlingRights::None;
+    variant_ = VariantKind::Standard;
     enPassantSquare_.reset();
     halfmoveClock_ = 0;
     fullmoveNumber_ = 1;
@@ -737,11 +843,33 @@ void Board::clearForNewPosition() {
     repetitionHistory_.clear();
     kingSquares_[colorIndex(Color::White)].reset();
     kingSquares_[colorIndex(Color::Black)].reset();
+    kingSideRookFiles_[colorIndex(Color::White)] = 7;
+    queenSideRookFiles_[colorIndex(Color::White)] = 0;
+    kingSideRookFiles_[colorIndex(Color::Black)] = 7;
+    queenSideRookFiles_[colorIndex(Color::Black)] = 0;
 }
 
 void Board::initializeRepetitionHistory() {
     repetitionHistory_.clear();
     repetitionHistory_.push_back(zobrist_);
+}
+
+void Board::setCastlingRookFile(Color color, MoveType moveType, std::optional<int> file) {
+    if (moveType == MoveType::CastleKingSide) {
+        kingSideRookFiles_[colorIndex(color)] = file;
+    } else if (moveType == MoveType::CastleQueenSide) {
+        queenSideRookFiles_[colorIndex(color)] = file;
+    }
+}
+
+std::optional<int> Board::castlingRookFile(Color color, MoveType moveType) const {
+    if (moveType == MoveType::CastleKingSide) {
+        return kingSideRookFiles_[colorIndex(color)];
+    }
+    if (moveType == MoveType::CastleQueenSide) {
+        return queenSideRookFiles_[colorIndex(color)];
+    }
+    return std::nullopt;
 }
 
 int Board::repetitionCount(uint64_t hash) const {

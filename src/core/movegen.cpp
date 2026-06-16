@@ -36,10 +36,7 @@ void addSlidingMoves(std::vector<Move>& moves, const Board& board, Square from, 
     }
 }
 
-}  // namespace
-
-std::vector<Move> generatePseudoLegalMoves(const Board& board) {
-    std::vector<Move> moves;
+void addCommonPseudoLegalMoves(std::vector<Move>& moves, const Board& board) {
     const Color side = board.sideToMove();
     const Color enemy = oppositeColor(side);
 
@@ -120,11 +117,10 @@ std::vector<Move> generatePseudoLegalMoves(const Board& board) {
             addSlidingMoves(moves, board, from, side, kRookDirections, 4);
             break;
 
-        case PieceType::Queen: {
+        case PieceType::Queen:
             addSlidingMoves(moves, board, from, side, kBishopDirections, 4);
             addSlidingMoves(moves, board, from, side, kRookDirections, 4);
             break;
-        }
 
         case PieceType::King:
             for (int fileDelta = -1; fileDelta <= 1; ++fileDelta) {
@@ -144,52 +140,173 @@ std::vector<Move> generatePseudoLegalMoves(const Board& board) {
                     }
                 }
             }
-
-            if (side == Color::White && from == Square::E1 && !board.isInCheck(Color::White)) {
-                if (hasCastlingRight(board.castlingRights(), CastlingRights::WhiteKingSide) &&
-                    !board.isSquareOccupied(Square::F1) &&
-                    !board.isSquareOccupied(Square::G1) &&
-                    !board.isSquareAttacked(Square::F1, enemy) &&
-                    !board.isSquareAttacked(Square::G1, enemy) &&
-                    board.pieceAt(Square::H1) == makePiece(Color::White, PieceType::Rook)) {
-                    moves.push_back(Move{Square::E1, Square::G1, PieceType::None, MoveType::CastleKingSide});
-                }
-
-                if (hasCastlingRight(board.castlingRights(), CastlingRights::WhiteQueenSide) &&
-                    !board.isSquareOccupied(Square::D1) &&
-                    !board.isSquareOccupied(Square::C1) &&
-                    !board.isSquareOccupied(Square::B1) &&
-                    !board.isSquareAttacked(Square::D1, enemy) &&
-                    !board.isSquareAttacked(Square::C1, enemy) &&
-                    board.pieceAt(Square::A1) == makePiece(Color::White, PieceType::Rook)) {
-                    moves.push_back(Move{Square::E1, Square::C1, PieceType::None, MoveType::CastleQueenSide});
-                }
-            } else if (side == Color::Black && from == Square::E8 && !board.isInCheck(Color::Black)) {
-                if (hasCastlingRight(board.castlingRights(), CastlingRights::BlackKingSide) &&
-                    !board.isSquareOccupied(Square::F8) &&
-                    !board.isSquareOccupied(Square::G8) &&
-                    !board.isSquareAttacked(Square::F8, enemy) &&
-                    !board.isSquareAttacked(Square::G8, enemy) &&
-                    board.pieceAt(Square::H8) == makePiece(Color::Black, PieceType::Rook)) {
-                    moves.push_back(Move{Square::E8, Square::G8, PieceType::None, MoveType::CastleKingSide});
-                }
-
-                if (hasCastlingRight(board.castlingRights(), CastlingRights::BlackQueenSide) &&
-                    !board.isSquareOccupied(Square::D8) &&
-                    !board.isSquareOccupied(Square::C8) &&
-                    !board.isSquareOccupied(Square::B8) &&
-                    !board.isSquareAttacked(Square::D8, enemy) &&
-                    !board.isSquareAttacked(Square::C8, enemy) &&
-                    board.pieceAt(Square::A8) == makePiece(Color::Black, PieceType::Rook)) {
-                    moves.push_back(Move{Square::E8, Square::C8, PieceType::None, MoveType::CastleQueenSide});
-                }
-            }
             break;
 
         case PieceType::None:
             break;
         }
     }
+}
+
+bool canCastleStandard(const Board& board, Color side, MoveType moveType) {
+    const Color enemy = oppositeColor(side);
+    const Square kingSquare = side == Color::White ? Square::E1 : Square::E8;
+    if (board.kingSquare(side) != kingSquare || board.isInCheck(side)) {
+        return false;
+    }
+
+    if (moveType == MoveType::CastleKingSide) {
+        const Square rookSquare = side == Color::White ? Square::H1 : Square::H8;
+        const Square fSquare = side == Color::White ? Square::F1 : Square::F8;
+        const Square gSquare = side == Color::White ? Square::G1 : Square::G8;
+        return board.pieceAt(rookSquare) == makePiece(side, PieceType::Rook) &&
+            !board.isSquareOccupied(fSquare) &&
+            !board.isSquareOccupied(gSquare) &&
+            !board.isSquareAttacked(fSquare, enemy) &&
+            !board.isSquareAttacked(gSquare, enemy);
+    }
+
+    const Square rookSquare = side == Color::White ? Square::A1 : Square::A8;
+    const Square bSquare = side == Color::White ? Square::B1 : Square::B8;
+    const Square cSquare = side == Color::White ? Square::C1 : Square::C8;
+    const Square dSquare = side == Color::White ? Square::D1 : Square::D8;
+    return board.pieceAt(rookSquare) == makePiece(side, PieceType::Rook) &&
+        !board.isSquareOccupied(bSquare) &&
+        !board.isSquareOccupied(cSquare) &&
+        !board.isSquareOccupied(dSquare) &&
+        !board.isSquareAttacked(dSquare, enemy) &&
+        !board.isSquareAttacked(cSquare, enemy);
+}
+
+void addCastlingMoves(std::vector<Move>& moves, const Board& board, bool chess960) {
+    const Color side = board.sideToMove();
+    const auto kingStart = board.kingSquare(side);
+    if (!kingStart.has_value()) {
+        return;
+    }
+
+    const auto tryCastle = [&](MoveType moveType) {
+        const CastlingRights rights = side == Color::White
+            ? (moveType == MoveType::CastleKingSide ? CastlingRights::WhiteKingSide : CastlingRights::WhiteQueenSide)
+            : (moveType == MoveType::CastleKingSide ? CastlingRights::BlackKingSide : CastlingRights::BlackQueenSide);
+
+        if (!hasCastlingRight(board.castlingRights(), rights)) {
+            return;
+        }
+
+        const bool legal = !chess960 && canCastleStandard(board, side, moveType);
+        if (legal) {
+            moves.push_back(Move{*kingStart, board.castlingKingDestination(side, moveType), PieceType::None, moveType});
+        }
+    };
+
+    tryCastle(MoveType::CastleKingSide);
+    tryCastle(MoveType::CastleQueenSide);
+}
+
+}  // namespace
+
+std::vector<Move> generatePseudoLegalMoves(const Board& board) {
+    return board.isChess960() ? generateChess960PseudoLegalMoves(board) : generateStandardPseudoLegalMoves(board);
+}
+
+std::vector<Move> generateStandardPseudoLegalMoves(const Board& board) {
+    std::vector<Move> moves;
+    addCommonPseudoLegalMoves(moves, board);
+    addCastlingMoves(moves, board, false);
+    return moves;
+}
+
+std::vector<Move> generateChess960PseudoLegalMoves(const Board& board) {
+    std::vector<Move> moves;
+    addCommonPseudoLegalMoves(moves, board);
+
+    const Color side = board.sideToMove();
+    const Color enemy = oppositeColor(side);
+    const auto kingStart = board.kingSquare(side);
+    if (!kingStart.has_value() || board.isInCheck(side)) {
+        return moves;
+    }
+
+    const auto tryCastle = [&](MoveType moveType, CastlingRights rights) {
+        if (!hasCastlingRight(board.castlingRights(), rights)) {
+            return;
+        }
+
+        const auto rookStart = board.castlingRookSquare(side, moveType);
+        if (!rookStart.has_value() ||
+            board.pieceAt(*kingStart) != makePiece(side, PieceType::King) ||
+            board.pieceAt(*rookStart) != makePiece(side, PieceType::Rook)) {
+            return;
+        }
+
+        const Square kingDestination = board.castlingKingDestination(side, moveType);
+        const Square rookDestination = board.castlingRookDestination(side, moveType);
+
+        const int minBetween = std::min(fileOf(*kingStart), fileOf(*rookStart));
+        const int maxBetween = std::max(fileOf(*kingStart), fileOf(*rookStart));
+        for (int file = minBetween + 1; file < maxBetween; ++file) {
+            const Square square = makeSquare(file, rankOf(*kingStart));
+            if (board.isSquareOccupied(square)) {
+                return;
+            }
+        }
+
+        const int kingStep = fileOf(kingDestination) >= fileOf(*kingStart) ? 1 : -1;
+        if (*kingStart != kingDestination) {
+            for (int file = fileOf(*kingStart) + kingStep;; file += kingStep) {
+                const Square square = makeSquare(file, rankOf(*kingStart));
+                if (square != *rookStart && board.isSquareOccupied(square)) {
+                    return;
+                }
+                if (file == fileOf(kingDestination)) {
+                    break;
+                }
+            }
+        }
+
+        const int rookStep = fileOf(rookDestination) >= fileOf(*rookStart) ? 1 : -1;
+        if (*rookStart != rookDestination) {
+            for (int file = fileOf(*rookStart) + rookStep;; file += rookStep) {
+                const Square square = makeSquare(file, rankOf(*rookStart));
+                if (square != *kingStart && square != kingDestination && board.isSquareOccupied(square)) {
+                    return;
+                }
+                if (file == fileOf(rookDestination)) {
+                    break;
+                }
+            }
+        }
+
+        Board probe = board;
+        probe.removePiece(*kingStart);
+        probe.removePiece(*rookStart);
+
+        if (*kingStart == kingDestination) {
+            probe.setPiece(kingDestination, makePiece(side, PieceType::King));
+            if (probe.isSquareAttacked(kingDestination, enemy)) {
+                return;
+            }
+        } else {
+            for (int file = fileOf(*kingStart) + kingStep;; file += kingStep) {
+                const Square square = makeSquare(file, rankOf(*kingStart));
+                probe.setPiece(square, makePiece(side, PieceType::King));
+                const bool attacked = probe.isSquareAttacked(square, enemy);
+                probe.removePiece(square);
+                if (attacked) {
+                    return;
+                }
+                if (file == fileOf(kingDestination)) {
+                    break;
+                }
+            }
+        }
+
+        moves.push_back(Move{*kingStart, kingDestination, PieceType::None, moveType});
+    };
+
+    tryCastle(MoveType::CastleKingSide, side == Color::White ? CastlingRights::WhiteKingSide : CastlingRights::BlackKingSide);
+    tryCastle(MoveType::CastleQueenSide, side == Color::White ? CastlingRights::WhiteQueenSide : CastlingRights::BlackQueenSide);
 
     return moves;
 }

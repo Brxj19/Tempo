@@ -136,7 +136,15 @@ Expected<Move, std::string> moveFromSan(std::string_view san, const Board& board
     return std::string("Illegal SAN move for the current position");
 }
 
-std::string moveToUci(const Move& move) {
+std::string moveToUci(const Move& move, const Board& board) {
+    if (board.isChess960() &&
+        (move.type == MoveType::CastleKingSide || move.type == MoveType::CastleQueenSide)) {
+        const auto rookSquare = board.castlingRookSquare(board.sideToMove(), move.type);
+        if (rookSquare.has_value()) {
+            return squareToString(move.from) + squareToString(*rookSquare);
+        }
+    }
+
     std::string text = squareToString(move.from) + squareToString(move.to);
     if (isPromotionMove(move)) {
         text.push_back(promotionSuffix(move.promotion));
@@ -149,34 +157,8 @@ Expected<Move, std::string> moveFromUci(std::string_view uci, const Board& board
         return std::string("UCI text must be 4 or 5 characters");
     }
 
-    const auto from = squareFromString(uci.substr(0, 2));
-    const auto to = squareFromString(uci.substr(2, 2));
-    if (!from.has_value() || !to.has_value()) {
-        return std::string("UCI squares are invalid");
-    }
-
-    PieceType promotion = PieceType::None;
-    if (uci.size() == 5) {
-        switch (static_cast<char>(std::tolower(static_cast<unsigned char>(uci[4])))) {
-        case 'q':
-            promotion = PieceType::Queen;
-            break;
-        case 'r':
-            promotion = PieceType::Rook;
-            break;
-        case 'b':
-            promotion = PieceType::Bishop;
-            break;
-        case 'n':
-            promotion = PieceType::Knight;
-            break;
-        default:
-            return std::string("UCI promotion piece is invalid");
-        }
-    }
-
     for (const Move& move : board.legalMoves()) {
-        if (move.from == *from && move.to == *to && move.promotion == promotion) {
+        if (moveToUci(move, board) == uci) {
             return move;
         }
     }
@@ -184,8 +166,8 @@ Expected<Move, std::string> moveFromUci(std::string_view uci, const Board& board
     return std::string("Illegal UCI move for the current position");
 }
 
-std::string moveToLan(const Move& move, const Board&) {
-    return moveToUci(move);
+std::string moveToLan(const Move& move, const Board& board) {
+    return moveToUci(move, board);
 }
 
 Expected<Move, std::string> moveFromLan(std::string_view lan, const Board& board) {

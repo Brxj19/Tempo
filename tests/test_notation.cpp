@@ -2,6 +2,7 @@
 
 #include "core/board.hpp"
 #include "core/notation.hpp"
+#include "core/variant.hpp"
 
 namespace tempo::core {
 namespace {
@@ -24,7 +25,7 @@ TEST(NotationTest, UciAndLanRoundTripLegalMoves) {
     const Board board = boardFromFenOrDie("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
 
     for (const Move& move : board.legalMoves()) {
-        const std::string uci = moveToUci(move);
+        const std::string uci = moveToUci(move, board);
         auto parsedUci = moveFromUci(uci, board);
         ASSERT_TRUE(parsedUci.hasValue()) << uci;
         EXPECT_EQ(parsedUci.value(), move);
@@ -61,12 +62,46 @@ TEST(NotationTest, PromotionNotationRoundTrips) {
     const Board board = boardFromFenOrDie("8/Pk6/8/8/8/8/8/K7 w - - 0 1");
     const Move move = Move{Square::A7, Square::A8, PieceType::Queen, MoveType::Promotion};
 
-    EXPECT_EQ(moveToUci(move), "a7a8q");
+    EXPECT_EQ(moveToUci(move, board), "a7a8q");
     EXPECT_EQ(moveToSan(move, board), "a8=Q+");
 
     auto parsedUci = moveFromUci("a7a8q", board);
     ASSERT_TRUE(parsedUci.hasValue());
     EXPECT_EQ(parsedUci.value(), move);
+}
+
+TEST(NotationTest, Chess960UciCastlingUsesKingCapturesRookEncoding) {
+    const Board board = boardFromFenOrDie("4k3/8/8/8/8/8/8/R2K1R2 w FA - 0 1");
+    const Move kingSideCastle = Move{Square::D1, Square::G1, PieceType::None, MoveType::CastleKingSide};
+    const Move queenSideCastle = Move{Square::D1, Square::C1, PieceType::None, MoveType::CastleQueenSide};
+
+    EXPECT_EQ(moveToUci(kingSideCastle, board), "d1f1");
+    EXPECT_EQ(moveToUci(queenSideCastle, board), "d1a1");
+
+    auto parsedKingSide = moveFromUci("d1f1", board);
+    ASSERT_TRUE(parsedKingSide.hasValue());
+    EXPECT_EQ(parsedKingSide.value(), kingSideCastle);
+
+    auto parsedQueenSide = moveFromUci("d1a1", board);
+    ASSERT_TRUE(parsedQueenSide.hasValue());
+    EXPECT_EQ(parsedQueenSide.value(), queenSideCastle);
+}
+
+TEST(NotationTest, StandardUciCastlingEncodingIsUnchanged) {
+    const Board board = boardFromFenOrDie("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1");
+    const Move kingSideCastle = Move{Square::E1, Square::G1, PieceType::None, MoveType::CastleKingSide};
+    const Move queenSideCastle = Move{Square::E1, Square::C1, PieceType::None, MoveType::CastleQueenSide};
+
+    EXPECT_EQ(moveToUci(kingSideCastle, board), "e1g1");
+    EXPECT_EQ(moveToUci(queenSideCastle, board), "e1c1");
+
+    auto parsedKingSide = moveFromUci("e1g1", board);
+    ASSERT_TRUE(parsedKingSide.hasValue());
+    EXPECT_EQ(parsedKingSide.value(), kingSideCastle);
+
+    auto parsedQueenSide = moveFromUci("e1c1", board);
+    ASSERT_TRUE(parsedQueenSide.hasValue());
+    EXPECT_EQ(parsedQueenSide.value(), queenSideCastle);
 }
 
 }  // namespace tempo::core

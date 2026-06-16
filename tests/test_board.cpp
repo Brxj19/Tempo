@@ -26,6 +26,7 @@ TEST(BoardTest, FenRoundTripPreservesCanonicalText) {
     const std::vector<const char*> fens = {
         "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
         "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+        "r2k1r2/8/8/8/8/8/8/R2K1R2 w FAfa - 0 1",
         "8/8/8/KPp4r/8/8/8/7k w - c6 0 1",
         "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10"
     };
@@ -35,6 +36,12 @@ TEST(BoardTest, FenRoundTripPreservesCanonicalText) {
         ASSERT_TRUE(board.hasValue()) << fen;
         EXPECT_EQ(board.value().toFen(), fen);
     }
+}
+
+TEST(BoardTest, Chess960ShredderFenCastlingRightsRoundTrip) {
+    const Board board = boardFromFenOrDie("r2k1r2/8/8/8/8/8/8/R2K1R2 w FAfa - 0 1");
+    EXPECT_TRUE(board.isChess960());
+    EXPECT_EQ(board.toFen(), "r2k1r2/8/8/8/8/8/8/R2K1R2 w FAfa - 0 1");
 }
 
 TEST(BoardTest, MakeAndUnmakeRestoreFenHashAndHistory) {
