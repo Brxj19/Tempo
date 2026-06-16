@@ -39,8 +39,10 @@ tempo::core::Board startBoard() {
 
 TEST(UciParserTest, ParsesInfoAndBestmoveLines) {
     const auto board = startBoard();
-    const auto info = parseUciLine("info depth 5 seldepth 7 score cp 23 nodes 1000 nps 10000 time 10 pv e2e4 e7e5", board);
+    const auto info = parseUciLine("info multipv 2 depth 5 seldepth 7 score cp 23 nodes 1000 nps 10000 time 10 pv e2e4 e7e5", board);
     ASSERT_EQ(info.kind, UciParseResult::Kind::Info);
+    ASSERT_TRUE(info.info.multiPv.has_value());
+    EXPECT_EQ(*info.info.multiPv, 2);
     ASSERT_TRUE(info.info.depth.has_value());
     EXPECT_EQ(*info.info.depth, 5);
     ASSERT_TRUE(info.info.score.has_value());
@@ -79,7 +81,10 @@ TEST(UciEngineIntegrationTest, HandshakeOptionsAndSearchWorkAgainstMockEngine) {
     EXPECT_FALSE(error.has_value());
     EXPECT_TRUE(engine.isRunning());
     EXPECT_GE(engine.advertisedOptions().size(), 2U);
+    EXPECT_EQ(engine.definition().detectedName, "Tempo Mock UCI");
+    EXPECT_EQ(engine.definition().detectedAuthor, "OpenAI");
 
+    engine.setOption("MultiPV", "2");
     engine.setOption("Hash", "64");
     engine.newGame();
     engine.setPosition(startBoard(), {});
@@ -90,6 +95,7 @@ TEST(UciEngineIntegrationTest, HandshakeOptionsAndSearchWorkAgainstMockEngine) {
     EXPECT_EQ(bestMove->move.from, tempo::core::Square::E2);
     ASSERT_FALSE(infos.empty());
     EXPECT_EQ(infos.front().depth.value_or(0), 5);
+    EXPECT_EQ(infos.front().multiPv.value_or(0), 1);
 
     engine.quit();
     EXPECT_FALSE(engine.isRunning());
@@ -153,6 +159,9 @@ TEST(UciEngineIntegrationTest, TranscriptLoggingWritesExchangedLines) {
 TEST(EngineRegistryTest, RegistryJsonRoundTrips) {
     const std::filesystem::path registryPath = std::filesystem::temp_directory_path() / "tempo_engines.json";
     EngineDefinition definition = makeDefinition();
+    definition.detectedName = "Tempo Mock UCI";
+    definition.detectedAuthor = "OpenAI";
+    definition.advertisedOptions.push_back(EngineOption{"Hash", EngineOptionType::Spin, 1, 1024, "16", {}});
     definition.storedOptionValues["Hash"] = "64";
     definition.transcriptEnabled = true;
     definition.transcriptPath = "/tmp/mock.log";
@@ -164,6 +173,9 @@ TEST(EngineRegistryTest, RegistryJsonRoundTrips) {
     ASSERT_TRUE(loaded.hasValue()) << loaded.error();
     ASSERT_EQ(loaded.value().size(), 1U);
     EXPECT_EQ(loaded.value().front().name, definition.name);
+    EXPECT_EQ(loaded.value().front().detectedName, definition.detectedName);
+    ASSERT_EQ(loaded.value().front().advertisedOptions.size(), 1U);
+    EXPECT_EQ(loaded.value().front().advertisedOptions.front().name, "Hash");
     EXPECT_EQ(loaded.value().front().storedOptionValues["Hash"], "64");
     EXPECT_TRUE(loaded.value().front().transcriptEnabled);
 }

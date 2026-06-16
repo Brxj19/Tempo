@@ -1,0 +1,74 @@
+#pragma once
+
+#include <vector>
+
+#include <QMetaType>
+#include <QString>
+
+#include "core/move.hpp"
+#include "engine/option.hpp"
+#include "match/adjudication.hpp"
+#include "match/game.hpp"
+
+namespace tempo::gui {
+
+struct GameStartRequest {
+    tempo::match::PlayerSpec white;
+    tempo::match::PlayerSpec black;
+    tempo::match::TimeControl timeControl;
+    tempo::match::StartPosition startPosition;
+    tempo::match::AdjudicationConfig adjudication;
+};
+
+struct GameStateUpdate {
+    tempo::match::GameSnapshot snapshot;
+    std::vector<tempo::core::Move> legalMoves;
+    bool interactive = false;
+    bool engineTurn = false;
+};
+
+struct AnalysisStartRequest {
+    tempo::engine::EngineDefinition engine;
+    int multiPv = 3;
+};
+
+struct AnalysisPositionRequest {
+    tempo::core::Board board;
+    std::vector<tempo::core::Move> history;
+};
+
+struct EngineOutputLine {
+    QString source;
+    int multiPv = 1;
+    QString depth;
+    QString score;
+    QString nodes;
+    QString nps;
+    QString hashfull;
+    QString pvSan;
+    bool analysis = false;
+};
+
+struct EngineProbeResult {
+    bool success = false;
+    QString error;
+    tempo::engine::EngineDefinition definition;
+};
+
+inline void registerGuiMetaTypes() {
+    qRegisterMetaType<tempo::gui::GameStartRequest>("tempo::gui::GameStartRequest");
+    qRegisterMetaType<tempo::gui::GameStateUpdate>("tempo::gui::GameStateUpdate");
+    qRegisterMetaType<tempo::gui::AnalysisStartRequest>("tempo::gui::AnalysisStartRequest");
+    qRegisterMetaType<tempo::gui::AnalysisPositionRequest>("tempo::gui::AnalysisPositionRequest");
+    qRegisterMetaType<tempo::gui::EngineOutputLine>("tempo::gui::EngineOutputLine");
+    qRegisterMetaType<tempo::gui::EngineProbeResult>("tempo::gui::EngineProbeResult");
+}
+
+}  // namespace tempo::gui
+
+Q_DECLARE_METATYPE(tempo::gui::GameStartRequest)
+Q_DECLARE_METATYPE(tempo::gui::GameStateUpdate)
+Q_DECLARE_METATYPE(tempo::gui::AnalysisStartRequest)
+Q_DECLARE_METATYPE(tempo::gui::AnalysisPositionRequest)
+Q_DECLARE_METATYPE(tempo::gui::EngineOutputLine)
+Q_DECLARE_METATYPE(tempo::gui::EngineProbeResult)

@@ -158,6 +158,11 @@ void CecpEngine::start() {
             const std::string line = readLineOrThrow(timeouts().handshakeMs, EngineErrorCode::HandshakeTimeout, "Timed out waiting for CECP feature done=1");
             const auto parsed = parseCecpLine(line);
             if (parsed.kind == CecpParseResult::Kind::Feature) {
+                const auto myName = parsed.features.find("myname");
+                if (myName != parsed.features.end()) {
+                    setDetectedName(myName->second);
+                }
+
                 for (const auto& [name, value] : parsed.features) {
                     if (name != "done") {
                         sendLine("accepted " + name);
@@ -181,6 +186,10 @@ void CecpEngine::newGame() {
 }
 
 void CecpEngine::setOption(std::string name, std::string value) {
+    if (value.empty()) {
+        sendLine("option " + name);
+        return;
+    }
     sendLine("option " + name + "=" + value);
 }
 

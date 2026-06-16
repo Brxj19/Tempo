@@ -42,10 +42,13 @@ struct EngineOption {
 
 struct EngineDefinition {
     std::string name;
+    std::string detectedName;
+    std::string detectedAuthor;
     std::string executablePath;
     EngineProtocol protocol = EngineProtocol::Uci;
     std::string workingDirectory;
     std::vector<std::string> arguments;
+    std::vector<EngineOption> advertisedOptions;
     std::map<std::string, std::string> storedOptionValues;
     TimeoutPolicy timeoutPolicy;
     bool transcriptEnabled = false;

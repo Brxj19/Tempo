@@ -183,12 +183,21 @@ UciParseResult parseUciLine(std::string_view line, const std::optional<tempo::co
         return result;
     }
 
-    if (tokens[0] == "info") {
-        result.kind = UciParseResult::Kind::Info;
-        std::size_t index = 1;
-        while (index < tokens.size()) {
-            const std::string& token = tokens[index];
-            if (token == "depth" && index + 1 < tokens.size()) {
+        if (tokens[0] == "info") {
+            result.kind = UciParseResult::Kind::Info;
+            std::size_t index = 1;
+            while (index < tokens.size()) {
+                const std::string& token = tokens[index];
+            if (token == "multipv" && index + 1 < tokens.size()) {
+                auto value = parseInt(tokens[index + 1]);
+                if (!value.has_value()) {
+                    result.kind = UciParseResult::Kind::ParseError;
+                    result.text = "Malformed UCI info multipv";
+                    return result;
+                }
+                result.info.multiPv = *value;
+                index += 2;
+            } else if (token == "depth" && index + 1 < tokens.size()) {
                 auto value = parseInt(tokens[index + 1]);
                 if (!value.has_value()) {
                     result.kind = UciParseResult::Kind::ParseError;
@@ -300,7 +309,11 @@ void UciEngine::start() {
         while (true) {
             const std::string line = readLineOrThrow(timeouts().handshakeMs, EngineErrorCode::HandshakeTimeout, "Timed out waiting for uciok");
             const auto parsed = parseUciLine(line);
-            if (parsed.kind == UciParseResult::Kind::Option) {
+            if (parsed.kind == UciParseResult::Kind::IdName) {
+                setDetectedName(parsed.text);
+            } else if (parsed.kind == UciParseResult::Kind::IdAuthor) {
+                setDetectedAuthor(parsed.text);
+            } else if (parsed.kind == UciParseResult::Kind::Option) {
                 options.push_back(parsed.option);
             } else if (parsed.kind == UciParseResult::Kind::UciOk) {
                 break;
@@ -328,6 +341,10 @@ void UciEngine::newGame() {
 }
 
 void UciEngine::setOption(std::string name, std::string value) {
+    if (value.empty()) {
+        sendLine("setoption name " + name);
+        return;
+    }
     sendLine("setoption name " + name + " value " + value);
 }
 

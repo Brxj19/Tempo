@@ -32,5 +32,6 @@ struct GuiPreferences {
 [[nodiscard]] GuiPreferences loadPreferences(QSettings& settings);
 void savePreferences(QSettings& settings, const GuiPreferences& preferences);
 [[nodiscard]] tempo::match::TimeControl defaultTimeControl(const GuiPreferences& preferences);
+[[nodiscard]] QString engineRegistryPath(const QSettings& settings);
 
 }  // namespace tempo::gui

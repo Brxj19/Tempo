@@ -58,6 +58,7 @@ struct SearchScore {
 };
 
 struct SearchInfo {
+    std::optional<int> multiPv;
     std::optional<int> depth;
     std::optional<int> seldepth;
     std::optional<SearchScore> score;
@@ -155,6 +156,8 @@ protected:
     [[nodiscard]] const std::vector<tempo::core::Move>& currentHistory() const;
     void updateCurrentBoard(const tempo::core::Board& board);
     void setAdvertisedOptions(std::vector<EngineOption> options);
+    void setDetectedName(std::string name);
+    void setDetectedAuthor(std::string author);
     void fail(EngineErrorCode code, const std::string& message) const;
     void emitError(const EngineError& error) const;
     [[nodiscard]] std::string transcriptPath() const;

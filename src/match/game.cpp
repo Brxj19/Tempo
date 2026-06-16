@@ -182,6 +182,14 @@ tempo::core::Color Game::sideToMove() const {
     return board_.sideToMove();
 }
 
+bool Game::isHumanTurn() const {
+    return running_ && playerFor(board_.sideToMove()).kind == PlayerKind::Human;
+}
+
+bool Game::isEngineTurn() const {
+    return running_ && playerFor(board_.sideToMove()).kind == PlayerKind::Engine;
+}
+
 std::vector<tempo::core::Move> Game::legalMoves() const {
     return board_.legalMoves();
 }
@@ -199,6 +207,14 @@ GameSnapshot Game::snapshot() const {
     current.openingSource = startPosition_.openingSource;
     current.moves = moves_;
     return current;
+}
+
+void Game::processEngineTurn() {
+    if (!running_ || !isEngineTurn() || result_.outcome != GameOutcome::Ongoing) {
+        return;
+    }
+
+    processTurn();
 }
 
 Game::EngineSlot& Game::slot(tempo::core::Color side) {
@@ -220,10 +236,6 @@ std::vector<tempo::core::Move> Game::currentHistory() const {
 
 const PlayerSpec& Game::playerFor(tempo::core::Color side) const {
     return side == tempo::core::Color::White ? white_ : black_;
-}
-
-bool Game::isHumanTurn() const {
-    return running_ && playerFor(board_.sideToMove()).kind == PlayerKind::Human;
 }
 
 int Game::elapsedTurnMs() const {
@@ -276,24 +288,47 @@ std::unique_ptr<tempo::engine::Engine> Game::createEngine(
 }
 
 bool Game::setupEngines() {
-    if (white_.kind != PlayerKind::Engine || black_.kind != PlayerKind::Engine ||
-        !white_.engineDefinition.has_value() || !black_.engineDefinition.has_value()) {
+    const bool whiteIsEngine = white_.kind == PlayerKind::Engine;
+    const bool blackIsEngine = black_.kind == PlayerKind::Engine;
+
+    if (whiteIsEngine && !white_.engineDefinition.has_value()) {
         emitGameError(GameError{
-            GameErrorCode::UnsupportedPlayer,
-            std::nullopt,
-            "Phase 4 supports engine-vs-engine games only",
+            GameErrorCode::InvalidConfiguration,
+            tempo::core::Color::White,
+            "White engine configuration is missing",
             std::nullopt});
-        finalize({GameOutcome::Draw, GameTermination::Stopped, "Unsupported player configuration"});
+        finalize({GameOutcome::Draw, GameTermination::Stopped, "Invalid engine configuration"});
+        return false;
+    }
+    if (blackIsEngine && !black_.engineDefinition.has_value()) {
+        emitGameError(GameError{
+            GameErrorCode::InvalidConfiguration,
+            tempo::core::Color::Black,
+            "Black engine configuration is missing",
+            std::nullopt});
+        finalize({GameOutcome::Draw, GameTermination::Stopped, "Invalid engine configuration"});
         return false;
     }
 
-    whiteEngine_.engine = createEngine(*white_.engineDefinition);
-    blackEngine_.engine = createEngine(*black_.engineDefinition);
+    if (!whiteIsEngine && !blackIsEngine) {
+        return true;
+    }
+
+    if (whiteIsEngine) {
+        whiteEngine_.engine = createEngine(*white_.engineDefinition);
+    }
+    if (blackIsEngine) {
+        blackEngine_.engine = createEngine(*black_.engineDefinition);
+    }
 
     auto connectSignals = [this](tempo::core::Color side) {
         EngineSlot& engineSlot = slot(side);
+        if (engineSlot.engine == nullptr) {
+            return;
+        }
         engineSlot.engine->infoReceived.connect([this, side](const tempo::engine::SearchInfo& info) {
             slot(side).latestInfo = info;
+            searchInfoUpdated.notify(EngineSearchUpdate{side, board_, info});
         });
         engineSlot.engine->bestMoveReceived.connect([this, side](const tempo::engine::BestMove& bestMove) {
             slot(side).bestMove = bestMove;
@@ -306,12 +341,21 @@ bool Game::setupEngines() {
     connectSignals(tempo::core::Color::White);
     connectSignals(tempo::core::Color::Black);
 
-    return configureEngine(tempo::core::Color::White) &&
-           configureEngine(tempo::core::Color::Black);
+    bool ok = true;
+    if (whiteIsEngine) {
+        ok = ok && configureEngine(tempo::core::Color::White);
+    }
+    if (blackIsEngine) {
+        ok = ok && configureEngine(tempo::core::Color::Black);
+    }
+    return ok;
 }
 
 bool Game::configureEngine(tempo::core::Color side) {
     EngineSlot& engineSlot = slot(side);
+    if (engineSlot.engine == nullptr) {
+        return true;
+    }
     engineSlot.lastError.reset();
     engineSlot.engine->start();
     if (engineSlot.lastError.has_value()) {

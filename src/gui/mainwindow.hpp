@@ -6,19 +6,23 @@
 #include <QMainWindow>
 
 #include "core/board.hpp"
+#include "engine/option.hpp"
 #include "gui/settings.hpp"
-#include "match/game.hpp"
+#include "gui/types.hpp"
 
 class QLabel;
 class QSettings;
-class QTimer;
+class QThread;
 class QAction;
 
 namespace tempo::gui {
 
+class AnalysisWorker;
 class BoardWidget;
-class MoveListPanel;
 class ClockPanel;
+class EngineOutputPanel;
+class GameWorker;
+class MoveListPanel;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -35,11 +39,18 @@ private:
     void createMenus();
     void createToolBar();
     void createDocks();
-    void connectGameSignals();
+    void createWorkers();
     void restoreWindowState();
     void saveWindowState();
     void applyPreferences();
-    void startNewGame(const tempo::match::StartPosition& startPosition, const tempo::match::TimeControl& timeControl);
+    void loadEngineRegistry();
+    void saveEngineRegistry();
+    void launchNewGameDialog();
+    void startGame(const tempo::gui::GameStartRequest& request);
+    void startAnalysis();
+    void stopAnalysis();
+    void pushAnalysisPosition();
+    void handleGameState(const tempo::gui::GameStateUpdate& update);
     void refreshView();
     void rebuildHistory();
     void navigateToPly(int ply);
@@ -47,17 +58,29 @@ private:
     void exportPgn();
     void copyEpd();
     [[nodiscard]] tempo::core::Board displayedBoard() const;
+    [[nodiscard]] std::vector<tempo::core::Move> displayedHistory() const;
+    [[nodiscard]] bool currentGameHasSingleHuman(tempo::core::Color* humanSide = nullptr) const;
+    [[nodiscard]] bool latestPlySelected() const;
 
     QSettings* settings_ = nullptr;
     GuiPreferences preferences_;
-    tempo::match::Game game_;
+    std::vector<tempo::engine::EngineDefinition> engines_;
+    tempo::gui::GameStartRequest currentRequest_{};
+    tempo::gui::GameStateUpdate latestGameState_{};
     std::vector<tempo::core::Board> history_;
     int currentPly_ = 0;
+    bool analysisActive_ = false;
+    bool currentBoardFlipped_ = false;
+
+    QThread* gameThread_ = nullptr;
+    GameWorker* gameWorker_ = nullptr;
+    QThread* analysisThread_ = nullptr;
+    AnalysisWorker* analysisWorker_ = nullptr;
 
     BoardWidget* boardWidget_ = nullptr;
     MoveListPanel* moveListPanel_ = nullptr;
     ClockPanel* clockPanel_ = nullptr;
-    QTimer* clockTimer_ = nullptr;
+    EngineOutputPanel* engineOutputPanel_ = nullptr;
     QLabel* modeLabel_ = nullptr;
     QLabel* stateLabel_ = nullptr;
     QLabel* errorLabel_ = nullptr;
@@ -68,6 +91,9 @@ private:
     QAction* copyEpdAction_ = nullptr;
     QAction* positionEditorAction_ = nullptr;
     QAction* preferencesAction_ = nullptr;
+    QAction* engineManagerAction_ = nullptr;
+    QAction* startAnalysisAction_ = nullptr;
+    QAction* stopAnalysisAction_ = nullptr;
     QAction* flipBoardAction_ = nullptr;
     QAction* firstMoveAction_ = nullptr;
     QAction* previousMoveAction_ = nullptr;

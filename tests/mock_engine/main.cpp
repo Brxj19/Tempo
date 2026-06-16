@@ -62,22 +62,24 @@ tempo::core::Board parseUciPosition(const std::string& line) {
     return board;
 }
 
-tempo::core::Move selectDeterministicMove(const tempo::core::Board& board) {
+std::vector<tempo::core::Move> sortedMoves(const tempo::core::Board& board) {
     std::vector<tempo::core::Move> moves = board.legalMoves();
     std::sort(moves.begin(), moves.end(), [&](const tempo::core::Move& lhs, const tempo::core::Move& rhs) {
         return tempo::core::moveToUci(lhs, board) < tempo::core::moveToUci(rhs, board);
     });
-    return moves.front();
+    return moves;
 }
 
 void runUci(const std::string& mode) {
     tempo::core::Board board = tempo::core::standardRules().initialBoard();
+    int multiPv = 1;
     std::string line;
     while (std::getline(std::cin, line)) {
         if (line == "uci") {
             std::cout << "id name Tempo Mock UCI\n";
             std::cout << "id author OpenAI\n";
             std::cout << "option name Hash type spin default 16 min 1 max 1024\n";
+            std::cout << "option name MultiPV type spin default 1 min 1 max 4\n";
             std::cout << "option name UCI_Chess960 type check default false\n";
             if (mode == "garbage_handshake") {
                 std::cout << "option name Broken type spin default abc min 1 max 2\n";
@@ -90,6 +92,8 @@ void runUci(const std::string& mode) {
                 std::cout << "readyok\n";
                 std::cout.flush();
             }
+        } else if (line.rfind("setoption name MultiPV value ", 0) == 0) {
+            multiPv = std::max(1, std::atoi(line.substr(27).c_str()));
         } else if (line == "ucinewgame") {
             board = tempo::core::standardRules().initialBoard();
         } else if (line.rfind("position ", 0) == 0) {
@@ -109,16 +113,31 @@ void runUci(const std::string& mode) {
                     std::cout << "bestmove a1a1\n";
                     std::cout.flush();
                 } else {
-                    const tempo::core::Move bestMove = selectDeterministicMove(board);
+                    const auto moves = sortedMoves(board);
+                    const tempo::core::Move bestMove = moves.front();
                     const std::string uci = tempo::core::moveToUci(bestMove, board);
                     const int score = static_cast<int>(board.moveHistory().size()) * 5 - 12;
-                    std::cout << "info depth 6 score cp " << score
-                              << " nodes 2048 nps 4096 time 0 pv " << uci << "\n";
+                    const int lines = std::min<int>(multiPv, static_cast<int>(moves.size()));
+                    for (int index = 0; index < lines; ++index) {
+                        const std::string pvUci = tempo::core::moveToUci(moves[static_cast<std::size_t>(index)], board);
+                        std::cout << "info multipv " << (index + 1)
+                                  << " depth 6 score cp " << (score - index * 7)
+                                  << " nodes " << (2048 + index * 256)
+                                  << " nps " << (4096 + index * 128)
+                                  << " time 0 pv " << pvUci << "\n";
+                    }
                     std::cout << "bestmove " << uci << "\n";
                     std::cout.flush();
                 }
             } else if (mode != "no_bestmove") {
-                std::cout << "info depth 5 seldepth 7 score cp 23 nodes 1000 nps 10000 time 10 pv e2e4 e7e5\n";
+                const int lines = std::max(1, multiPv);
+                for (int index = 0; index < lines; ++index) {
+                    std::cout << "info multipv " << (index + 1)
+                              << " depth 5 seldepth 7 score cp " << (23 - index * 11)
+                              << " nodes " << (1000 + index * 100)
+                              << " nps " << (10000 + index * 500)
+                              << " time 10 pv e2e4 e7e5\n";
+                }
                 std::cout << "bestmove e2e4 ponder e7e5\n";
                 std::cout.flush();
             }

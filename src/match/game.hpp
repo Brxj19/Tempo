@@ -88,6 +88,12 @@ struct MoveRecord {
     std::optional<int> elapsedMs;
 };
 
+struct EngineSearchUpdate {
+    tempo::core::Color side = tempo::core::Color::White;
+    tempo::core::Board position;
+    tempo::engine::SearchInfo info;
+};
+
 struct GameSnapshot {
     tempo::core::Board board;
     ClockState whiteClock;
@@ -115,14 +121,18 @@ public:
     [[nodiscard]] const StartPosition& startPosition() const;
     [[nodiscard]] bool isRunning() const;
     [[nodiscard]] tempo::core::Color sideToMove() const;
+    [[nodiscard]] bool isHumanTurn() const;
+    [[nodiscard]] bool isEngineTurn() const;
     [[nodiscard]] std::vector<tempo::core::Move> legalMoves() const;
     [[nodiscard]] ClockState displayedClockState(tempo::core::Color side) const;
     [[nodiscard]] GameSnapshot snapshot() const;
+    void processEngineTurn();
 
     tempo::engine::Signal<GameSnapshot> positionChanged;
     tempo::engine::Signal<MoveRecord> moveMade;
     tempo::engine::Signal<GameResult> finished;
     tempo::engine::Signal<GameError> errorOccurred;
+    tempo::engine::Signal<EngineSearchUpdate> searchInfoUpdated;
 
 private:
     struct EngineSlot {
@@ -136,7 +146,6 @@ private:
     [[nodiscard]] const EngineSlot& slot(tempo::core::Color side) const;
     [[nodiscard]] std::vector<tempo::core::Move> currentHistory() const;
     [[nodiscard]] const PlayerSpec& playerFor(tempo::core::Color side) const;
-    [[nodiscard]] bool isHumanTurn() const;
     [[nodiscard]] int elapsedTurnMs() const;
     [[nodiscard]] ClockState displayedClockStateInternal(tempo::core::Color side) const;
     [[nodiscard]] std::optional<int> latestWhiteScoreCp(

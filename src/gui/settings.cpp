@@ -1,5 +1,7 @@
 #include "gui/settings.hpp"
 
+#include <QDir>
+#include <QFileInfo>
 #include <QSettings>
 
 #include "gui/board/piece_set_registry.hpp"
@@ -53,6 +55,11 @@ tempo::match::TimeControl defaultTimeControl(const GuiPreferences& preferences) 
     timeControl.periods = {{0, preferences.defaultBaseMinutes * 60 * 1000, false}};
     timeControl.incrementMs = preferences.defaultIncrementSeconds * 1000;
     return timeControl;
+}
+
+QString engineRegistryPath(const QSettings& settings) {
+    const QFileInfo settingsFile(settings.fileName());
+    return settingsFile.dir().filePath("engines.json");
 }
 
 }  // namespace tempo::gui

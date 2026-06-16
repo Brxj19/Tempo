@@ -149,6 +149,15 @@ void ProcessEngineBase::updateCurrentBoard(const tempo::core::Board& board) {
 
 void ProcessEngineBase::setAdvertisedOptions(std::vector<EngineOption> options) {
     advertisedOptions_ = std::move(options);
+    definition_.advertisedOptions = advertisedOptions_;
+}
+
+void ProcessEngineBase::setDetectedName(std::string name) {
+    definition_.detectedName = std::move(name);
+}
+
+void ProcessEngineBase::setDetectedAuthor(std::string author) {
+    definition_.detectedAuthor = std::move(author);
 }
 
 void ProcessEngineBase::fail(EngineErrorCode code, const std::string& message) const {

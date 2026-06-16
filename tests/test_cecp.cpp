@@ -72,6 +72,7 @@ TEST(CecpEngineIntegrationTest, HandshakeAndSearchWorkAgainstMockEngine) {
     engine.start();
     ASSERT_FALSE(error.has_value()) << (error.has_value() ? error->message : "");
     EXPECT_TRUE(engine.isRunning());
+    EXPECT_EQ(engine.definition().detectedName, "Tempo Mock CECP");
 
     engine.newGame();
     engine.setPosition(startBoard(), {});

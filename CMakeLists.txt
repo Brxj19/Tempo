@@ -68,18 +68,29 @@ target_link_libraries(tempo_pgn PUBLIC tempo_match tempo_core)
 add_executable(tempo_gui
   src/gui/assets.qrc
   src/gui/main.cpp
+  src/gui/analysis_worker.cpp
+  src/gui/analysis_worker.hpp
+  src/gui/engine_support.cpp
+  src/gui/engine_support.hpp
+  src/gui/game_worker.cpp
+  src/gui/game_worker.hpp
   src/gui/mainwindow.cpp
   src/gui/mainwindow.hpp
   src/gui/settings.cpp
   src/gui/settings.hpp
+  src/gui/types.hpp
   src/gui/board/board_widget.cpp
   src/gui/board/board_widget.hpp
   src/gui/board/piece_set_registry.cpp
   src/gui/board/piece_set_registry.hpp
+  src/gui/panels/engine_output_panel.cpp
+  src/gui/panels/engine_output_panel.hpp
   src/gui/panels/move_list_panel.cpp
   src/gui/panels/move_list_panel.hpp
   src/gui/panels/clock_panel.cpp
   src/gui/panels/clock_panel.hpp
+  src/gui/dialogs/engine_manager_dialog.cpp
+  src/gui/dialogs/engine_manager_dialog.hpp
   src/gui/dialogs/new_game_dialog.cpp
   src/gui/dialogs/new_game_dialog.hpp
   src/gui/dialogs/preferences_dialog.cpp

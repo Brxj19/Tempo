@@ -184,5 +184,37 @@ TEST(GameTest, HotseatSnapshotShowsLiveClockCountdown) {
     EXPECT_LT(after, before);
 }
 
+TEST(GameTest, HumanVsEngineTurnHandoffUsesValidatedGameFlow) {
+    Game game;
+    std::optional<GameError> error;
+    game.errorOccurred.connect([&](const GameError& gameError) { error = gameError; });
+
+    TimeControl timeControl;
+    timeControl.fixedNodes = 512;
+    game.start(
+        makeHumanPlayer("White"),
+        makeEnginePlayer("Mock Black", "deterministic"),
+        timeControl,
+        StartPosition::standard());
+
+    EXPECT_TRUE(game.isRunning());
+    EXPECT_TRUE(game.isHumanTurn());
+    EXPECT_FALSE(game.isEngineTurn());
+
+    auto legal = tempo::core::moveFromUci("e2e4", game.snapshot().board);
+    ASSERT_TRUE(legal.hasValue());
+    game.submitHumanMove(legal.value());
+
+    EXPECT_FALSE(error.has_value());
+    EXPECT_TRUE(game.isEngineTurn());
+    game.processEngineTurn();
+
+    EXPECT_FALSE(error.has_value());
+    ASSERT_EQ(game.moveRecords().size(), 2U);
+    EXPECT_EQ(game.moveRecords().front().san, "e4");
+    EXPECT_EQ(game.moveRecords().back().side, tempo::core::Color::Black);
+    EXPECT_TRUE(game.isHumanTurn());
+}
+
 }  // namespace
 }  // namespace tempo::match
