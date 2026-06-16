@@ -1,10 +1,77 @@
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
+#include <sstream>
 #include <string>
+#include <vector>
+
+#include "core/board.hpp"
+#include "core/notation.hpp"
+#include "core/variant.hpp"
 
 namespace {
 
+std::vector<std::string> splitTokens(const std::string& line) {
+    std::istringstream stream(line);
+    std::vector<std::string> tokens;
+    std::string token;
+    while (stream >> token) {
+        tokens.push_back(token);
+    }
+    return tokens;
+}
+
+bool usesDeterministicBoardMode(const std::string& mode) {
+    return mode == "deterministic" || mode == "illegal_move";
+}
+
+tempo::core::Board parseUciPosition(const std::string& line) {
+    const std::vector<std::string> tokens = splitTokens(line);
+    tempo::core::Board board = tempo::core::standardRules().initialBoard();
+    std::size_t index = 1;
+
+    if (index < tokens.size() && tokens[index] == "startpos") {
+        board = tempo::core::standardRules().initialBoard();
+        ++index;
+    } else if (index < tokens.size() && tokens[index] == "fen" && index + 6 < tokens.size()) {
+        std::ostringstream fen;
+        for (std::size_t field = 0; field < 6; ++field) {
+            if (field > 0) {
+                fen << ' ';
+            }
+            fen << tokens[index + 1 + field];
+        }
+        auto parsed = tempo::core::Board::fromFen(fen.str());
+        if (parsed.hasValue()) {
+            board = parsed.value();
+        }
+        index += 7;
+    }
+
+    if (index < tokens.size() && tokens[index] == "moves") {
+        ++index;
+        while (index < tokens.size()) {
+            auto parsedMove = tempo::core::moveFromUci(tokens[index], board);
+            if (parsedMove.hasValue()) {
+                board.makeMove(parsedMove.value());
+            }
+            ++index;
+        }
+    }
+
+    return board;
+}
+
+tempo::core::Move selectDeterministicMove(const tempo::core::Board& board) {
+    std::vector<tempo::core::Move> moves = board.legalMoves();
+    std::sort(moves.begin(), moves.end(), [&](const tempo::core::Move& lhs, const tempo::core::Move& rhs) {
+        return tempo::core::moveToUci(lhs, board) < tempo::core::moveToUci(rhs, board);
+    });
+    return moves.front();
+}
+
 void runUci(const std::string& mode) {
+    tempo::core::Board board = tempo::core::standardRules().initialBoard();
     std::string line;
     while (std::getline(std::cin, line)) {
         if (line == "uci") {
@@ -23,6 +90,12 @@ void runUci(const std::string& mode) {
                 std::cout << "readyok\n";
                 std::cout.flush();
             }
+        } else if (line == "ucinewgame") {
+            board = tempo::core::standardRules().initialBoard();
+        } else if (line.rfind("position ", 0) == 0) {
+            if (usesDeterministicBoardMode(mode)) {
+                board = parseUciPosition(line);
+            }
         } else if (line.rfind("go", 0) == 0) {
             if (mode == "crash_after_go") {
                 std::exit(2);
@@ -30,6 +103,20 @@ void runUci(const std::string& mode) {
             if (mode == "garbage_search") {
                 std::cout << "bestmove ???\n";
                 std::cout.flush();
+            } else if (usesDeterministicBoardMode(mode)) {
+                if (mode == "illegal_move") {
+                    std::cout << "info depth 6 score cp 250 nodes 2048 nps 4096 time 0 pv a1a1\n";
+                    std::cout << "bestmove a1a1\n";
+                    std::cout.flush();
+                } else {
+                    const tempo::core::Move bestMove = selectDeterministicMove(board);
+                    const std::string uci = tempo::core::moveToUci(bestMove, board);
+                    const int score = static_cast<int>(board.moveHistory().size()) * 5 - 12;
+                    std::cout << "info depth 6 score cp " << score
+                              << " nodes 2048 nps 4096 time 0 pv " << uci << "\n";
+                    std::cout << "bestmove " << uci << "\n";
+                    std::cout.flush();
+                }
             } else if (mode != "no_bestmove") {
                 std::cout << "info depth 5 seldepth 7 score cp 23 nodes 1000 nps 10000 time 10 pv e2e4 e7e5\n";
                 std::cout << "bestmove e2e4 ponder e7e5\n";
