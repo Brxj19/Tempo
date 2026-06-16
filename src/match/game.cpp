@@ -59,8 +59,13 @@ void Game::start(PlayerSpec white, PlayerSpec black, TimeControl tc, StartPositi
     clock_.emplace(timeControl_);
     adjudicator_ = Adjudicator(adjudicationConfig_);
     running_ = true;
+    turnStartTime_ = std::chrono::steady_clock::now();
 
     emitSnapshot();
+
+    if (white_.kind == PlayerKind::Human && black_.kind == PlayerKind::Human) {
+        return;
+    }
 
     if (!setupEngines()) {
         teardownEngines();
@@ -68,24 +73,51 @@ void Game::start(PlayerSpec white, PlayerSpec black, TimeControl tc, StartPositi
         return;
     }
 
-    while (running_ && result_.outcome == GameOutcome::Ongoing) {
-        if (!processTurn()) {
-            break;
+    if (white_.kind == PlayerKind::Engine && black_.kind == PlayerKind::Engine) {
+        while (running_ && result_.outcome == GameOutcome::Ongoing) {
+            if (!processTurn()) {
+                break;
+            }
         }
-    }
 
-    if (running_) {
-        teardownEngines();
-        running_ = false;
+        if (running_) {
+            teardownEngines();
+            running_ = false;
+        }
     }
 }
 
-void Game::submitHumanMove(tempo::core::Move) {
-    emitGameError(GameError{
-        GameErrorCode::UnsupportedPlayer,
-        std::nullopt,
-        "Human move submission is not implemented in Phase 4",
-        std::nullopt});
+void Game::submitHumanMove(tempo::core::Move move) {
+    if (!running_) {
+        return;
+    }
+
+    const tempo::core::Color activeSide = board_.sideToMove();
+    if (playerFor(activeSide).kind != PlayerKind::Human) {
+        emitGameError(GameError{
+            GameErrorCode::UnsupportedPlayer,
+            activeSide,
+            "It is not a human-controlled turn",
+            std::nullopt});
+        return;
+    }
+
+    const int elapsedMs = elapsedTurnMs();
+    if (clock_.has_value() && clock_->wouldFlag(activeSide, elapsedMs)) {
+        finishOnTime(activeSide);
+        return;
+    }
+
+    if (!board_.isLegal(move)) {
+        emitGameError(GameError{
+            GameErrorCode::IllegalMove,
+            activeSide,
+            "Illegal human move",
+            std::nullopt});
+        return;
+    }
+
+    applyMove(activeSide, move, std::nullopt, elapsedMs);
 }
 
 void Game::resign(tempo::core::Color side) {
@@ -105,6 +137,17 @@ void Game::stop() {
         return;
     }
     finalize({GameOutcome::Draw, GameTermination::Stopped, "Game stopped"});
+}
+
+void Game::tick() {
+    if (!running_ || !clock_.has_value()) {
+        return;
+    }
+
+    const tempo::core::Color activeSide = board_.sideToMove();
+    if (clock_->wouldFlag(activeSide, elapsedTurnMs())) {
+        finishOnTime(activeSide);
+    }
 }
 
 const GameResult& Game::result() const {
@@ -135,11 +178,23 @@ bool Game::isRunning() const {
     return running_;
 }
 
+tempo::core::Color Game::sideToMove() const {
+    return board_.sideToMove();
+}
+
+std::vector<tempo::core::Move> Game::legalMoves() const {
+    return board_.legalMoves();
+}
+
+ClockState Game::displayedClockState(tempo::core::Color side) const {
+    return displayedClockStateInternal(side);
+}
+
 GameSnapshot Game::snapshot() const {
     GameSnapshot current;
     current.board = board_;
-    current.whiteClock = clock_.has_value() ? clock_->state(tempo::core::Color::White) : ClockState{};
-    current.blackClock = clock_.has_value() ? clock_->state(tempo::core::Color::Black) : ClockState{};
+    current.whiteClock = displayedClockStateInternal(tempo::core::Color::White);
+    current.blackClock = displayedClockStateInternal(tempo::core::Color::Black);
     current.result = result_;
     current.openingSource = startPosition_.openingSource;
     current.moves = moves_;
@@ -161,6 +216,40 @@ std::vector<tempo::core::Move> Game::currentHistory() const {
         history.push_back(record.move);
     }
     return history;
+}
+
+const PlayerSpec& Game::playerFor(tempo::core::Color side) const {
+    return side == tempo::core::Color::White ? white_ : black_;
+}
+
+bool Game::isHumanTurn() const {
+    return running_ && playerFor(board_.sideToMove()).kind == PlayerKind::Human;
+}
+
+int Game::elapsedTurnMs() const {
+    if (!running_) {
+        return 0;
+    }
+
+    return static_cast<int>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - turnStartTime_).count());
+}
+
+ClockState Game::displayedClockStateInternal(tempo::core::Color side) const {
+    if (!clock_.has_value()) {
+        return {};
+    }
+
+    ClockState state = clock_->state(side);
+    if (!running_ || side != board_.sideToMove() || !state.remainingMs.has_value()) {
+        return state;
+    }
+
+    const int remaining = std::max(0, *state.remainingMs - elapsedTurnMs());
+    state.remainingMs = remaining;
+    state.flagFallen = remaining == 0 && clock_->wouldFlag(side, elapsedTurnMs());
+    return state;
 }
 
 std::optional<int> Game::latestWhiteScoreCp(
@@ -298,41 +387,7 @@ bool Game::processTurn() {
         return false;
     }
 
-    tempo::core::Board beforeMove = board_;
-    MoveRecord record;
-    record.side = activeSide;
-    record.move = engineSlot.bestMove->move;
-    record.san = tempo::core::moveToSan(engineSlot.bestMove->move, beforeMove);
-    record.info = engineSlot.latestInfo;
-    record.elapsedMs = elapsedMs;
-
-    clock_->finishMove(activeSide, elapsedMs);
-    board_.makeMove(engineSlot.bestMove->move);
-    moves_.push_back(record);
-    moveMade.notify(record);
-    emitSnapshot();
-
-    if (finishFromCoreResult()) {
-        return false;
-    }
-
-    const int completedFullMoves = static_cast<int>(moves_.size() / 2U);
-    if (auto adjudication = adjudicator_.observe(
-            completedFullMoves,
-            latestWhiteScoreCp(engineSlot.latestInfo, activeSide));
-        adjudication.has_value()) {
-        if (adjudication->kind == AdjudicationResultKind::DrawByScore) {
-            finalize({GameOutcome::Draw, GameTermination::AdjudicationDraw, adjudication->reason});
-        } else if (adjudication->kind == AdjudicationResultKind::DrawByMaxMoves) {
-            finalize({GameOutcome::Draw, GameTermination::MaxMovesDraw, adjudication->reason});
-        } else if (adjudication->winner == tempo::core::Color::White) {
-            finalize({GameOutcome::WhiteWin, GameTermination::AdjudicationWin, adjudication->reason});
-        } else {
-            finalize({GameOutcome::BlackWin, GameTermination::AdjudicationWin, adjudication->reason});
-        }
-        return false;
-    }
-
+    applyMove(activeSide, engineSlot.bestMove->move, engineSlot.latestInfo, elapsedMs);
     return result_.outcome == GameOutcome::Ongoing;
 }
 
@@ -378,6 +433,7 @@ void Game::clearRunState() {
     moves_.clear();
     result_ = {};
     running_ = false;
+    turnStartTime_ = std::chrono::steady_clock::time_point{};
 }
 
 void Game::finishIllegalMove(tempo::core::Color offender, const tempo::core::Move& move) {
@@ -419,6 +475,50 @@ void Game::finishOnTime(tempo::core::Color offender) {
         finalize({GameOutcome::BlackWin, GameTermination::TimeForfeit, "White loses on time"});
     } else {
         finalize({GameOutcome::WhiteWin, GameTermination::TimeForfeit, "Black loses on time"});
+    }
+}
+
+void Game::applyMove(
+    tempo::core::Color activeSide,
+    tempo::core::Move move,
+    const std::optional<tempo::engine::SearchInfo>& info,
+    std::optional<int> elapsedMs) {
+    tempo::core::Board beforeMove = board_;
+    MoveRecord record;
+    record.side = activeSide;
+    record.move = move;
+    record.san = tempo::core::moveToSan(move, beforeMove);
+    record.info = info;
+    record.elapsedMs = elapsedMs;
+
+    if (clock_.has_value() && elapsedMs.has_value()) {
+        clock_->finishMove(activeSide, *elapsedMs);
+    }
+
+    board_.makeMove(move);
+    moves_.push_back(record);
+    moveMade.notify(record);
+    turnStartTime_ = std::chrono::steady_clock::now();
+    emitSnapshot();
+
+    if (finishFromCoreResult()) {
+        return;
+    }
+
+    const int completedFullMoves = static_cast<int>(moves_.size() / 2U);
+    if (auto adjudication = adjudicator_.observe(
+            completedFullMoves,
+            latestWhiteScoreCp(info, activeSide));
+        adjudication.has_value()) {
+        if (adjudication->kind == AdjudicationResultKind::DrawByScore) {
+            finalize({GameOutcome::Draw, GameTermination::AdjudicationDraw, adjudication->reason});
+        } else if (adjudication->kind == AdjudicationResultKind::DrawByMaxMoves) {
+            finalize({GameOutcome::Draw, GameTermination::MaxMovesDraw, adjudication->reason});
+        } else if (adjudication->winner == tempo::core::Color::White) {
+            finalize({GameOutcome::WhiteWin, GameTermination::AdjudicationWin, adjudication->reason});
+        } else {
+            finalize({GameOutcome::BlackWin, GameTermination::AdjudicationWin, adjudication->reason});
+        }
     }
 }
 

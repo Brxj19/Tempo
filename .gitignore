@@ -4,9 +4,11 @@ build-*/
 cmake-build-*/
 out/
 
-#docs directory
-docs/
-
+# docs directory
+docs/*
+!docs/Tempo_SRS_v1_0.md
+!docs/GUI_Phase5a_Smoke_Checklist.md
+assets/
 # CMake
 CMakeCache.txt
 CMakeFiles/

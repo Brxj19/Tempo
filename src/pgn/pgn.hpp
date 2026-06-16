@@ -17,6 +17,7 @@ struct WriteOptions {
 };
 
 [[nodiscard]] std::string write(const tempo::match::Game& game, const WriteOptions& options = {});
+[[nodiscard]] std::string writeEpd(const tempo::core::Board& board);
 bool appendToFile(
     const tempo::match::Game& game,
     const std::string& path,

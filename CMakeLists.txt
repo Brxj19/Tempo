@@ -3,10 +3,13 @@ cmake_minimum_required(VERSION 3.25)
 project(Tempo VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTOUIC ON)
+set(CMAKE_AUTORCC ON)
 
 option(TEMPO_BUILD_TESTS "Build Tempo test targets" ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core)
+find_package(Qt6 REQUIRED COMPONENTS Core Widgets)
 
 set(TEMPO_WARNING_FLAGS)
 if(MSVC)
@@ -61,6 +64,31 @@ target_compile_features(tempo_pgn PUBLIC cxx_std_17)
 target_include_directories(tempo_pgn PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_options(tempo_pgn PRIVATE ${TEMPO_WARNING_FLAGS})
 target_link_libraries(tempo_pgn PUBLIC tempo_match tempo_core)
+
+add_executable(tempo_gui
+  src/gui/main.cpp
+  src/gui/mainwindow.cpp
+  src/gui/mainwindow.hpp
+  src/gui/settings.cpp
+  src/gui/settings.hpp
+  src/gui/board/board_widget.cpp
+  src/gui/board/board_widget.hpp
+  src/gui/panels/move_list_panel.cpp
+  src/gui/panels/move_list_panel.hpp
+  src/gui/panels/clock_panel.cpp
+  src/gui/panels/clock_panel.hpp
+  src/gui/dialogs/new_game_dialog.cpp
+  src/gui/dialogs/new_game_dialog.hpp
+  src/gui/dialogs/preferences_dialog.cpp
+  src/gui/dialogs/preferences_dialog.hpp
+  src/gui/dialogs/position_editor_dialog.cpp
+  src/gui/dialogs/position_editor_dialog.hpp
+)
+
+target_compile_features(tempo_gui PRIVATE cxx_std_17)
+target_include_directories(tempo_gui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_options(tempo_gui PRIVATE ${TEMPO_WARNING_FLAGS})
+target_link_libraries(tempo_gui PRIVATE tempo_pgn tempo_match tempo_engine tempo_core Qt6::Core Qt6::Widgets)
 
 add_executable(tempo_mock_engine
   tests/mock_engine/main.cpp

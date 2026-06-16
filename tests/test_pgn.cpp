@@ -59,5 +59,13 @@ TEST(PgnTest, ExportIncludesRequiredTagsAndAnnotations) {
     EXPECT_NE(text.find("1."), std::string::npos);
 }
 
+TEST(PgnTest, EpdExportUsesFourFenFieldsAndCountersAsOperations) {
+    auto board = tempo::core::Board::fromFen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 7 3");
+    ASSERT_TRUE(board.hasValue());
+
+    const std::string epd = writeEpd(board.value());
+    EXPECT_EQ(epd, "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - hmvc 7; fmvn 3;");
+}
+
 }  // namespace
 }  // namespace tempo::pgn

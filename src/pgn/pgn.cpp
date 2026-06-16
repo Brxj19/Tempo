@@ -119,6 +119,21 @@ std::string write(const tempo::match::Game& game, const WriteOptions& options) {
     return pgn.str();
 }
 
+std::string writeEpd(const tempo::core::Board& board) {
+    std::ostringstream epd;
+    const std::string fen = board.toFen();
+    const std::size_t fieldEnd = fen.find_last_of(' ');
+    const std::size_t fieldStart = fieldEnd == std::string::npos ? std::string::npos : fen.find_last_of(' ', fieldEnd - 1U);
+    if (fieldStart == std::string::npos) {
+        return fen;
+    }
+
+    epd << fen.substr(0, fieldStart);
+    epd << " hmvc " << board.halfmoveClock() << ';';
+    epd << " fmvn " << board.fullmoveNumber() << ';';
+    return epd.str();
+}
+
 bool appendToFile(
     const tempo::match::Game& game,
     const std::string& path,

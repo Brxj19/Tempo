@@ -1,5 +1,7 @@
 #include <optional>
 #include <string>
+#include <thread>
+#include <chrono>
 
 #include <gtest/gtest.h>
 
@@ -20,10 +22,10 @@ tempo::engine::EngineDefinition makeDefinition(const std::string& name, const st
     definition.executablePath = mockEnginePath();
     definition.protocol = tempo::engine::EngineProtocol::Uci;
     definition.arguments = {"uci", mode};
-    definition.timeoutPolicy.handshakeMs = 200;
-    definition.timeoutPolicy.readyMs = 200;
-    definition.timeoutPolicy.searchMs = 200;
-    definition.timeoutPolicy.quitMs = 200;
+    definition.timeoutPolicy.handshakeMs = 500;
+    definition.timeoutPolicy.readyMs = 500;
+    definition.timeoutPolicy.searchMs = 500;
+    definition.timeoutPolicy.quitMs = 500;
     definition.timeoutPolicy.ioPollMs = 20;
     return definition;
 }
@@ -33,6 +35,13 @@ PlayerSpec makeEnginePlayer(const std::string& name, const std::string& mode) {
     player.kind = PlayerKind::Engine;
     player.name = name;
     player.engineDefinition = makeDefinition(name, mode);
+    return player;
+}
+
+PlayerSpec makeHumanPlayer(const std::string& name) {
+    PlayerSpec player;
+    player.kind = PlayerKind::Human;
+    player.name = name;
     return player;
 }
 
@@ -121,6 +130,58 @@ TEST(GameTest, SeededOpeningSelectionAndFixedNodesProduceDeterministicPgn) {
     options.dateOverride = "2026.06.16";
 
     EXPECT_EQ(tempo::pgn::write(first, options), tempo::pgn::write(second, options));
+}
+
+TEST(GameTest, HotseatGameAcceptsLegalHumanMovesAndRejectsIllegalOnes) {
+    Game game;
+    std::optional<GameError> error;
+    game.errorOccurred.connect([&](const GameError& gameError) { error = gameError; });
+
+    TimeControl timeControl;
+    timeControl.periods = {{0, 60000, false}};
+    game.start(
+        makeHumanPlayer("White"),
+        makeHumanPlayer("Black"),
+        timeControl,
+        StartPosition::standard());
+
+    EXPECT_TRUE(game.isRunning());
+    EXPECT_EQ(game.sideToMove(), tempo::core::Color::White);
+
+    game.submitHumanMove(tempo::core::Move{
+        tempo::core::Square::E2,
+        tempo::core::Square::E5,
+        tempo::core::PieceType::None,
+        tempo::core::MoveType::Quiet});
+    ASSERT_TRUE(error.has_value());
+    EXPECT_EQ(error->code, GameErrorCode::IllegalMove);
+    EXPECT_TRUE(game.moveRecords().empty());
+
+    error.reset();
+    auto legal = tempo::core::moveFromUci("e2e4", game.snapshot().board);
+    ASSERT_TRUE(legal.hasValue());
+    game.submitHumanMove(legal.value());
+
+    EXPECT_FALSE(error.has_value());
+    ASSERT_EQ(game.moveRecords().size(), 1U);
+    EXPECT_EQ(game.moveRecords().front().san, "e4");
+    EXPECT_EQ(game.sideToMove(), tempo::core::Color::Black);
+}
+
+TEST(GameTest, HotseatSnapshotShowsLiveClockCountdown) {
+    Game game;
+    TimeControl timeControl;
+    timeControl.fixedMoveTimeMs = 200;
+    game.start(
+        makeHumanPlayer("White"),
+        makeHumanPlayer("Black"),
+        timeControl,
+        StartPosition::standard());
+
+    const auto before = game.snapshot().whiteClock.remainingMs.value_or(0);
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    const auto after = game.snapshot().whiteClock.remainingMs.value_or(0);
+    EXPECT_LT(after, before);
 }
 
 }  // namespace

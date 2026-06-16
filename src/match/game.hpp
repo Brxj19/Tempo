@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <chrono>
 #include <optional>
 #include <string>
 #include <vector>
@@ -104,6 +105,7 @@ public:
     void submitHumanMove(tempo::core::Move move);
     void resign(tempo::core::Color side);
     void stop();
+    void tick();
 
     [[nodiscard]] const GameResult& result() const;
     [[nodiscard]] const std::vector<MoveRecord>& moveRecords() const;
@@ -112,6 +114,9 @@ public:
     [[nodiscard]] const TimeControl& timeControl() const;
     [[nodiscard]] const StartPosition& startPosition() const;
     [[nodiscard]] bool isRunning() const;
+    [[nodiscard]] tempo::core::Color sideToMove() const;
+    [[nodiscard]] std::vector<tempo::core::Move> legalMoves() const;
+    [[nodiscard]] ClockState displayedClockState(tempo::core::Color side) const;
     [[nodiscard]] GameSnapshot snapshot() const;
 
     tempo::engine::Signal<GameSnapshot> positionChanged;
@@ -130,6 +135,10 @@ private:
     [[nodiscard]] EngineSlot& slot(tempo::core::Color side);
     [[nodiscard]] const EngineSlot& slot(tempo::core::Color side) const;
     [[nodiscard]] std::vector<tempo::core::Move> currentHistory() const;
+    [[nodiscard]] const PlayerSpec& playerFor(tempo::core::Color side) const;
+    [[nodiscard]] bool isHumanTurn() const;
+    [[nodiscard]] int elapsedTurnMs() const;
+    [[nodiscard]] ClockState displayedClockStateInternal(tempo::core::Color side) const;
     [[nodiscard]] std::optional<int> latestWhiteScoreCp(
         const std::optional<tempo::engine::SearchInfo>& info,
         tempo::core::Color reportingSide) const;
@@ -149,6 +158,11 @@ private:
     void finishIllegalMoveMessage(tempo::core::Color offender, const std::string& message);
     void finishEngineError(tempo::core::Color offender, const tempo::engine::EngineError& error);
     void finishOnTime(tempo::core::Color offender);
+    void applyMove(
+        tempo::core::Color activeSide,
+        tempo::core::Move move,
+        const std::optional<tempo::engine::SearchInfo>& info,
+        std::optional<int> elapsedMs);
 
     PlayerSpec white_;
     PlayerSpec black_;
@@ -162,6 +176,7 @@ private:
     std::optional<Clock> clock_;
     EngineSlot whiteEngine_;
     EngineSlot blackEngine_;
+    std::chrono::steady_clock::time_point turnStartTime_{};
     bool running_ = false;
 };
 
