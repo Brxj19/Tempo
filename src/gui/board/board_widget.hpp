@@ -1,6 +1,8 @@
 #pragma once
 
 #include <array>
+#include <map>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -8,8 +10,12 @@
 #include <QPoint>
 #include <QWidget>
 
+#include <QtSvg/QSvgRenderer>
+
 #include "core/board.hpp"
 #include "gui/settings.hpp"
+
+class QPainter;
 
 namespace tempo::gui {
 
@@ -41,6 +47,7 @@ public:
     void setInteractive(bool interactive);
     void setInteractionMode(InteractionMode mode);
     void setThemePreset(BoardThemePreset preset);
+    void setPieceSet(const QString& pieceSetId);
     void setEditPieces(const std::array<tempo::core::Piece, 64>& pieces);
     void setEditSideToMove(tempo::core::Color sideToMove);
 
@@ -72,6 +79,8 @@ private:
     void handlePlayPress(tempo::core::Square square);
     void handlePlayRelease(tempo::core::Square square, const QPoint& screenPoint);
     [[nodiscard]] tempo::core::Piece pieceAtForDisplay(tempo::core::Square square) const;
+    QSvgRenderer* rendererForPiece(tempo::core::Piece piece);
+    void drawPiece(QPainter& painter, const QRect& squareRect, tempo::core::Piece piece, bool translucent = false);
 
     tempo::core::Board board_;
     std::vector<tempo::core::Move> legalMoves_;
@@ -86,8 +95,10 @@ private:
     bool interactive_ = true;
     InteractionMode mode_ = InteractionMode::Play;
     BoardThemePreset themePreset_ = BoardThemePreset::Classic;
+    QString pieceSetId_;
     std::array<tempo::core::Piece, 64> editPieces_{};
     tempo::core::Color editSideToMove_ = tempo::core::Color::White;
+    std::map<QString, std::unique_ptr<QSvgRenderer>> rendererCache_;
 };
 
 }  // namespace tempo::gui

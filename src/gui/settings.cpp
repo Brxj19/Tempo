@@ -2,6 +2,8 @@
 
 #include <QSettings>
 
+#include "gui/board/piece_set_registry.hpp"
+
 namespace tempo::gui {
 
 GuiPreferences loadPreferences(QSettings& settings) {
@@ -20,6 +22,7 @@ GuiPreferences loadPreferences(QSettings& settings) {
     }
 
     preferences.pieceSet = settings.value("preferences/pieceSet", preferences.pieceSet).toString();
+    preferences.pieceSet = resolveBundledPieceSetId(preferences.pieceSet);
     preferences.defaultBaseMinutes = settings.value("preferences/defaultBaseMinutes", preferences.defaultBaseMinutes).toInt();
     preferences.defaultIncrementSeconds = settings.value("preferences/defaultIncrementSeconds", preferences.defaultIncrementSeconds).toInt();
     preferences.lowTimeWarningSeconds = settings.value("preferences/lowTimeWarningSeconds", preferences.lowTimeWarningSeconds).toInt();
@@ -38,7 +41,7 @@ void savePreferences(QSettings& settings, const GuiPreferences& preferences) {
     }
 
     settings.setValue("preferences/boardTheme", boardTheme);
-    settings.setValue("preferences/pieceSet", preferences.pieceSet);
+    settings.setValue("preferences/pieceSet", resolveBundledPieceSetId(preferences.pieceSet));
     settings.setValue("preferences/defaultBaseMinutes", preferences.defaultBaseMinutes);
     settings.setValue("preferences/defaultIncrementSeconds", preferences.defaultIncrementSeconds);
     settings.setValue("preferences/lowTimeWarningSeconds", preferences.lowTimeWarningSeconds);

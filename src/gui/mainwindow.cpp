@@ -17,6 +17,7 @@
 #include <QToolBar>
 
 #include "gui/board/board_widget.hpp"
+#include "gui/board/piece_set_registry.hpp"
 #include "gui/dialogs/new_game_dialog.hpp"
 #include "gui/dialogs/preferences_dialog.hpp"
 #include "gui/dialogs/position_editor_dialog.hpp"
@@ -229,6 +230,8 @@ void MainWindow::applyPreferences() {
     flipBoardAction_->setChecked(preferences_.boardFlipped);
     boardWidget_->setBoardFlipped(preferences_.boardFlipped);
     boardWidget_->setThemePreset(preferences_.boardTheme);
+    preferences_.pieceSet = resolveBundledPieceSetId(preferences_.pieceSet);
+    boardWidget_->setPieceSet(preferences_.pieceSet);
 
     if (preferences_.appTheme == AppTheme::Dark) {
         qApp->setStyleSheet(

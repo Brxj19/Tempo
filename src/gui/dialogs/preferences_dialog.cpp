@@ -6,6 +6,8 @@
 #include <QSpinBox>
 #include <QVBoxLayout>
 
+#include "gui/board/piece_set_registry.hpp"
+
 namespace tempo::gui {
 
 PreferencesDialog::PreferencesDialog(const GuiPreferences& preferences, QWidget* parent)
@@ -20,12 +22,25 @@ PreferencesDialog::PreferencesDialog(const GuiPreferences& preferences, QWidget*
     appThemeBox_->setCurrentIndex(preferences.appTheme == AppTheme::Dark ? 1 : 0);
 
     boardThemeBox_ = new QComboBox(this);
-    boardThemeBox_->addItems({"Classic", "Forest", "Slate"});
-    boardThemeBox_->setCurrentIndex(static_cast<int>(preferences.boardTheme));
+    boardThemeBox_->addItem("Classic", static_cast<int>(BoardThemePreset::Classic));
+    boardThemeBox_->addItem("Forest", static_cast<int>(BoardThemePreset::Forest));
+    boardThemeBox_->addItem("Slate", static_cast<int>(BoardThemePreset::Slate));
+    int boardThemeIndex = boardThemeBox_->findData(static_cast<int>(preferences.boardTheme));
+    if (boardThemeIndex < 0) {
+        boardThemeIndex = 0;
+    }
+    boardThemeBox_->setCurrentIndex(boardThemeIndex);
 
     pieceSetBox_ = new QComboBox(this);
-    pieceSetBox_->addItems({"Unicode"});
-    pieceSetBox_->setCurrentText(preferences.pieceSet);
+    for (const PieceSet& pieceSet : bundledPieceSets()) {
+        pieceSetBox_->addItem(pieceSet.displayName, pieceSet.id);
+    }
+    const QString resolvedPieceSetId = resolveBundledPieceSetId(preferences.pieceSet);
+    int pieceSetIndex = pieceSetBox_->findData(resolvedPieceSetId);
+    if (pieceSetIndex < 0) {
+        pieceSetIndex = 0;
+    }
+    pieceSetBox_->setCurrentIndex(pieceSetIndex);
 
     baseMinutesSpin_ = new QSpinBox(this);
     baseMinutesSpin_->setRange(0, 180);
@@ -56,8 +71,8 @@ PreferencesDialog::PreferencesDialog(const GuiPreferences& preferences, QWidget*
 GuiPreferences PreferencesDialog::preferences() const {
     GuiPreferences updated;
     updated.appTheme = appThemeBox_->currentIndex() == 1 ? AppTheme::Dark : AppTheme::Light;
-    updated.boardTheme = static_cast<BoardThemePreset>(boardThemeBox_->currentIndex());
-    updated.pieceSet = pieceSetBox_->currentText();
+    updated.boardTheme = static_cast<BoardThemePreset>(boardThemeBox_->currentData().toInt());
+    updated.pieceSet = pieceSetBox_->currentData().toString();
     updated.defaultBaseMinutes = baseMinutesSpin_->value();
     updated.defaultIncrementSeconds = incrementSecondsSpin_->value();
     updated.lowTimeWarningSeconds = lowTimeWarningSpin_->value();

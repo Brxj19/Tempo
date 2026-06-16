@@ -11,6 +11,7 @@
 #include <QStyle>
 
 #include "core/variant.hpp"
+#include "gui/board/piece_set_registry.hpp"
 
 namespace tempo::gui {
 namespace {
@@ -69,7 +70,8 @@ int orientedRank(tempo::core::Square square, bool flipped) {
 
 BoardWidget::BoardWidget(QWidget* parent)
     : QWidget(parent),
-      board_(tempo::core::standardRules().initialBoard()) {
+      board_(tempo::core::standardRules().initialBoard()),
+      pieceSetId_(defaultBundledPieceSetId()) {
     setMouseTracking(true);
 }
 
@@ -118,6 +120,17 @@ void BoardWidget::setThemePreset(BoardThemePreset preset) {
     update();
 }
 
+void BoardWidget::setPieceSet(const QString& pieceSetId) {
+    const QString resolvedId = resolveBundledPieceSetId(pieceSetId);
+    if (pieceSetId_ == resolvedId) {
+        return;
+    }
+
+    pieceSetId_ = resolvedId;
+    rendererCache_.clear();
+    update();
+}
+
 void BoardWidget::setEditPieces(const std::array<tempo::core::Piece, 64>& pieces) {
     editPieces_ = pieces;
     update();
@@ -131,31 +144,13 @@ void BoardWidget::setEditSideToMove(tempo::core::Color sideToMove) {
 void BoardWidget::paintEvent(QPaintEvent*) {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
+    painter.setRenderHint(QPainter::TextAntialiasing);
 
     const BoardTheme colors = theme();
     const QRect rect = boardRect();
     const int size = squareSize();
 
     painter.fillRect(this->rect(), palette().window());
-
-    const auto drawSquareHighlight = [&](tempo::core::Square square, const QColor& color) {
-        painter.fillRect(squareRect(square), color);
-    };
-
-    if (lastMove_.has_value()) {
-        drawSquareHighlight(lastMove_->from, colors.lastMoveColor);
-        drawSquareHighlight(lastMove_->to, colors.lastMoveColor);
-    }
-
-    if (mode_ == InteractionMode::Play && board_.isInCheck(board_.sideToMove())) {
-        if (const auto kingSquare = board_.kingSquare(board_.sideToMove()); kingSquare.has_value()) {
-            drawSquareHighlight(*kingSquare, colors.checkColor);
-        }
-    }
-
-    if (selectedSquare_.has_value()) {
-        drawSquareHighlight(*selectedSquare_, colors.selectedColor);
-    }
 
     for (int rank = 0; rank < 8; ++rank) {
         for (int file = 0; file < 8; ++file) {
@@ -165,6 +160,10 @@ void BoardWidget::paintEvent(QPaintEvent*) {
             painter.fillRect(squareBox, baseColor);
         }
     }
+
+    const auto drawSquareHighlight = [&](tempo::core::Square square, const QColor& color) {
+        painter.fillRect(squareRect(square), color);
+    };
 
     if (lastMove_.has_value()) {
         drawSquareHighlight(lastMove_->from, colors.lastMoveColor);
@@ -201,10 +200,6 @@ void BoardWidget::paintEvent(QPaintEvent*) {
         painter.drawText(rankRect, Qt::AlignCenter, QString(rankChar));
     }
 
-    QFont pieceFont = painter.font();
-    pieceFont.setPointSizeF(size * 0.62);
-    painter.setFont(pieceFont);
-
     for (int rank = 0; rank < 8; ++rank) {
         for (int file = 0; file < 8; ++file) {
             const tempo::core::Square square = tempo::core::makeSquare(file, rank);
@@ -217,17 +212,13 @@ void BoardWidget::paintEvent(QPaintEvent*) {
                 continue;
             }
 
-            painter.setPen(piece.color == tempo::core::Color::White ? QColor("#111111") : QColor("#fafafa"));
-            painter.drawText(squareRect(square), Qt::AlignCenter, glyphForPiece(piece));
+            drawPiece(painter, squareRect(square), piece);
         }
     }
 
     if (dragging_ && draggedPiece_.has_value()) {
-        painter.setOpacity(0.85);
-        painter.setPen(draggedPiece_->color == tempo::core::Color::White ? QColor("#111111") : QColor("#fafafa"));
         QRect dragRect(dragPosition_.x() - size / 2, dragPosition_.y() - size / 2, size, size);
-        painter.drawText(dragRect, Qt::AlignCenter, glyphForPiece(*draggedPiece_));
-        painter.setOpacity(1.0);
+        drawPiece(painter, dragRect, *draggedPiece_, true);
     }
 }
 
@@ -470,6 +461,52 @@ tempo::core::Piece BoardWidget::pieceAtForDisplay(tempo::core::Square square) co
     }
 
     return board_.pieceAt(square);
+}
+
+QSvgRenderer* BoardWidget::rendererForPiece(tempo::core::Piece piece) {
+    const QString resourcePath =
+        pieceResourcePath(pieceSetId_.toStdString(), piece);
+    if (resourcePath.isEmpty()) {
+        return nullptr;
+    }
+
+    auto [it, inserted] = rendererCache_.try_emplace(resourcePath, nullptr);
+    if (inserted) {
+        auto renderer = std::make_unique<QSvgRenderer>(resourcePath);
+        if (!renderer->isValid()) {
+            rendererCache_.erase(it);
+            return nullptr;
+        }
+        it->second = std::move(renderer);
+    }
+
+    return it->second.get();
+}
+
+void BoardWidget::drawPiece(QPainter& painter, const QRect& squareRect, tempo::core::Piece piece, bool translucent) {
+    if (piece.isNone()) {
+        return;
+    }
+
+    const qreal previousOpacity = painter.opacity();
+    if (translucent) {
+        painter.setOpacity(0.85);
+    }
+
+    if (QSvgRenderer* renderer = rendererForPiece(piece); renderer != nullptr) {
+        const int inset = std::max(2, squareRect.width() / 14);
+        renderer->render(&painter, squareRect.adjusted(inset, inset, -inset, -inset));
+    } else {
+        QFont pieceFont = painter.font();
+        pieceFont.setPointSizeF(squareRect.width() * 0.62);
+        painter.setFont(pieceFont);
+        painter.setPen(piece.color == tempo::core::Color::White ? QColor("#111111") : QColor("#fafafa"));
+        painter.drawText(squareRect, Qt::AlignCenter, glyphForPiece(piece));
+    }
+
+    if (translucent) {
+        painter.setOpacity(previousOpacity);
+    }
 }
 
 }  // namespace tempo::gui

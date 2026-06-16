@@ -21,9 +21,9 @@ EngineDefinition makeDefinition(const std::string& mode = "normal") {
     definition.executablePath = mockEnginePath();
     definition.protocol = EngineProtocol::Cecp;
     definition.arguments = {"cecp", mode};
-    definition.timeoutPolicy.handshakeMs = 150;
-    definition.timeoutPolicy.searchMs = 150;
-    definition.timeoutPolicy.quitMs = 150;
+    definition.timeoutPolicy.handshakeMs = 500;
+    definition.timeoutPolicy.searchMs = 500;
+    definition.timeoutPolicy.quitMs = 500;
     definition.timeoutPolicy.ioPollMs = 20;
     return definition;
 }

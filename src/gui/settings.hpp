@@ -22,7 +22,7 @@ enum class BoardThemePreset {
 struct GuiPreferences {
     AppTheme appTheme = AppTheme::Light;
     BoardThemePreset boardTheme = BoardThemePreset::Classic;
-    QString pieceSet = "Unicode";
+    QString pieceSet = "rhosgfx";
     int defaultBaseMinutes = 5;
     int defaultIncrementSeconds = 0;
     int lowTimeWarningSeconds = 10;

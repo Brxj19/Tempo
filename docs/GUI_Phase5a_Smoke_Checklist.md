@@ -7,6 +7,7 @@ Use this checklist when manually verifying the Qt Widgets hotseat GUI.
 - Launch `tempo_gui` and confirm the main window opens with board, move list dock, clocks dock, toolbar, and status bar.
 - Move docks, close and reopen the app, and confirm geometry and dock layout are restored.
 - Open Preferences, change app theme, board theme, and default time control, restart the app, and confirm the settings persist.
+- Open Preferences, switch the piece set and board theme, restart the app, and confirm both persist and the board redraws with the selected SVG set.
 
 ## Hotseat Play
 

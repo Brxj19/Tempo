@@ -9,7 +9,7 @@ set(CMAKE_AUTORCC ON)
 
 option(TEMPO_BUILD_TESTS "Build Tempo test targets" ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Widgets)
+find_package(Qt6 REQUIRED COMPONENTS Core Widgets Svg)
 
 set(TEMPO_WARNING_FLAGS)
 if(MSVC)
@@ -66,6 +66,7 @@ target_compile_options(tempo_pgn PRIVATE ${TEMPO_WARNING_FLAGS})
 target_link_libraries(tempo_pgn PUBLIC tempo_match tempo_core)
 
 add_executable(tempo_gui
+  src/gui/assets.qrc
   src/gui/main.cpp
   src/gui/mainwindow.cpp
   src/gui/mainwindow.hpp
@@ -73,6 +74,8 @@ add_executable(tempo_gui
   src/gui/settings.hpp
   src/gui/board/board_widget.cpp
   src/gui/board/board_widget.hpp
+  src/gui/board/piece_set_registry.cpp
+  src/gui/board/piece_set_registry.hpp
   src/gui/panels/move_list_panel.cpp
   src/gui/panels/move_list_panel.hpp
   src/gui/panels/clock_panel.cpp
@@ -88,7 +91,7 @@ add_executable(tempo_gui
 target_compile_features(tempo_gui PRIVATE cxx_std_17)
 target_include_directories(tempo_gui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_options(tempo_gui PRIVATE ${TEMPO_WARNING_FLAGS})
-target_link_libraries(tempo_gui PRIVATE tempo_pgn tempo_match tempo_engine tempo_core Qt6::Core Qt6::Widgets)
+target_link_libraries(tempo_gui PRIVATE tempo_pgn tempo_match tempo_engine tempo_core Qt6::Core Qt6::Widgets Qt6::Svg)
 
 add_executable(tempo_mock_engine
   tests/mock_engine/main.cpp
