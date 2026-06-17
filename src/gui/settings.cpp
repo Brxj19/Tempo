@@ -4,6 +4,8 @@
 #include <QFileInfo>
 #include <QSettings>
 
+#include "gui/board/asset_search.hpp"
+#include "gui/board/board_theme_registry.hpp"
 #include "gui/board/piece_set_registry.hpp"
 
 namespace tempo::gui {
@@ -14,17 +16,11 @@ GuiPreferences loadPreferences(QSettings& settings) {
         ? AppTheme::Dark
         : AppTheme::Light;
 
-    const QString boardTheme = settings.value("preferences/boardTheme", "classic").toString();
-    if (boardTheme == "forest") {
-        preferences.boardTheme = BoardThemePreset::Forest;
-    } else if (boardTheme == "slate") {
-        preferences.boardTheme = BoardThemePreset::Slate;
-    } else {
-        preferences.boardTheme = BoardThemePreset::Classic;
-    }
-
+    preferences.assetRoot = settings.value("preferences/assetRoot", preferences.assetRoot).toString();
+    preferences.boardTheme = settings.value("preferences/boardTheme", preferences.boardTheme).toString();
     preferences.pieceSet = settings.value("preferences/pieceSet", preferences.pieceSet).toString();
-    preferences.pieceSet = resolveBundledPieceSetId(preferences.pieceSet);
+    preferences.boardTheme = resolveBoardThemeId(preferences.boardTheme, preferences.assetRoot);
+    preferences.pieceSet = resolvePieceSetId(preferences.pieceSet, preferences.assetRoot);
     preferences.defaultBaseMinutes = settings.value("preferences/defaultBaseMinutes", preferences.defaultBaseMinutes).toInt();
     preferences.defaultIncrementSeconds = settings.value("preferences/defaultIncrementSeconds", preferences.defaultIncrementSeconds).toInt();
     preferences.lowTimeWarningSeconds = settings.value("preferences/lowTimeWarningSeconds", preferences.lowTimeWarningSeconds).toInt();
@@ -34,16 +30,9 @@ GuiPreferences loadPreferences(QSettings& settings) {
 
 void savePreferences(QSettings& settings, const GuiPreferences& preferences) {
     settings.setValue("preferences/appTheme", preferences.appTheme == AppTheme::Dark ? "dark" : "light");
-
-    QString boardTheme = "classic";
-    if (preferences.boardTheme == BoardThemePreset::Forest) {
-        boardTheme = "forest";
-    } else if (preferences.boardTheme == BoardThemePreset::Slate) {
-        boardTheme = "slate";
-    }
-
-    settings.setValue("preferences/boardTheme", boardTheme);
-    settings.setValue("preferences/pieceSet", resolveBundledPieceSetId(preferences.pieceSet));
+    settings.setValue("preferences/assetRoot", normalizeAssetRoot(preferences.assetRoot));
+    settings.setValue("preferences/boardTheme", resolveBoardThemeId(preferences.boardTheme, preferences.assetRoot));
+    settings.setValue("preferences/pieceSet", resolvePieceSetId(preferences.pieceSet, preferences.assetRoot));
     settings.setValue("preferences/defaultBaseMinutes", preferences.defaultBaseMinutes);
     settings.setValue("preferences/defaultIncrementSeconds", preferences.defaultIncrementSeconds);
     settings.setValue("preferences/lowTimeWarningSeconds", preferences.lowTimeWarningSeconds);

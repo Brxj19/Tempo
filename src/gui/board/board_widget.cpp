@@ -11,6 +11,8 @@
 #include <QStyle>
 
 #include "core/variant.hpp"
+#include "gui/board/asset_search.hpp"
+#include "gui/board/board_theme_registry.hpp"
 #include "gui/board/piece_set_registry.hpp"
 
 namespace tempo::gui {
@@ -41,21 +43,6 @@ QString glyphForPiece(tempo::core::Piece piece) {
     return {};
 }
 
-BoardTheme themeForPreset(BoardThemePreset preset) {
-    switch (preset) {
-    case BoardThemePreset::Forest:
-        return {QColor("#f4f1de"), QColor("#5b8c5a"), QColor("#1f2933"), QColor("#3d5a80"),
-                QColor("#e9c46a"), QColor("#81b29a"), QColor("#e76f51")};
-    case BoardThemePreset::Slate:
-        return {QColor("#d8dee9"), QColor("#4c566a"), QColor("#eceff4"), QColor("#88c0d0"),
-                QColor("#a3be8c"), QColor("#81a1c1"), QColor("#bf616a")};
-    case BoardThemePreset::Classic:
-    default:
-        return {QColor("#f0d9b5"), QColor("#b58863"), QColor("#2f241d"), QColor("#4c8bf5"),
-                QColor("#f7dc6f"), QColor("#82e0aa"), QColor("#e74c3c")};
-    }
-}
-
 int orientedFile(tempo::core::Square square, bool flipped) {
     const int file = tempo::core::fileOf(square);
     return flipped ? 7 - file : file;
@@ -71,8 +58,9 @@ int orientedRank(tempo::core::Square square, bool flipped) {
 BoardWidget::BoardWidget(QWidget* parent)
     : QWidget(parent),
       board_(tempo::core::standardRules().initialBoard()),
-      pieceSetId_(defaultBundledPieceSetId()) {
+      pieceSetId_(defaultPieceSetId()) {
     setMouseTracking(true);
+    resolveCurrentAssets();
 }
 
 void BoardWidget::setBoard(const tempo::core::Board& board) {
@@ -115,14 +103,34 @@ void BoardWidget::setInteractionMode(InteractionMode mode) {
     update();
 }
 
-void BoardWidget::setThemePreset(BoardThemePreset preset) {
-    themePreset_ = preset;
+void BoardWidget::setBoardTheme(const QString& boardThemeId) {
+    boardThemeId_ = boardThemeId;
+    resolveCurrentAssets();
+    texturePixmapCache_ = {};
+    texturePixmapSize_ = {};
+    update();
+}
+
+void BoardWidget::setAssetRoot(const QString& assetRoot) {
+    const QString normalizedRoot = normalizeAssetRoot(assetRoot);
+    if (assetRoot_ == normalizedRoot) {
+        return;
+    }
+
+    assetRoot_ = normalizedRoot;
+    rendererCache_.clear();
+    resolveCurrentAssets();
+    texturePixmapCache_ = {};
+    texturePixmapSize_ = {};
     update();
 }
 
 void BoardWidget::setPieceSet(const QString& pieceSetId) {
-    const QString resolvedId = resolveBundledPieceSetId(pieceSetId);
-    if (pieceSetId_ == resolvedId) {
+    const QString previousId = pieceSetId_;
+    pieceSetId_ = pieceSetId;
+    resolveCurrentAssets();
+    const QString resolvedId = currentPieceSet_.has_value() ? currentPieceSet_->id : QString{};
+    if (previousId == resolvedId) {
         return;
     }
 
@@ -145,19 +153,49 @@ void BoardWidget::paintEvent(QPaintEvent*) {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setRenderHint(QPainter::TextAntialiasing);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
 
-    const BoardTheme colors = theme();
     const QRect rect = boardRect();
     const int size = squareSize();
+    const QColor lightSquare =
+        currentBoardTheme_.has_value() && currentBoardTheme_->lightSquare.isValid()
+        ? currentBoardTheme_->lightSquare
+        : QColor("#f0d9b5");
+    const QColor darkSquare =
+        currentBoardTheme_.has_value() && currentBoardTheme_->darkSquare.isValid()
+        ? currentBoardTheme_->darkSquare
+        : QColor("#b58863");
+    const QColor selectedColor = QColor(74, 144, 217, 110);
+    const QColor lastMoveColor = QColor(205, 210, 106, 110);
+    const QColor checkColor = QColor(204, 91, 84, 135);
+    const QColor quietHintColor = QColor(20, 18, 16, 72);
+    const QColor captureHintColor = QColor(20, 18, 16, 104);
+    const QColor coordinateColor = palette().text().color();
 
     painter.fillRect(this->rect(), palette().window());
 
-    for (int rank = 0; rank < 8; ++rank) {
-        for (int file = 0; file < 8; ++file) {
-            const tempo::core::Square square = tempo::core::makeSquare(file, rank);
-            const QRect squareBox = squareRect(square);
-            const QColor baseColor = ((file + rank) % 2 == 0) ? colors.lightSquare : colors.darkSquare;
-            painter.fillRect(squareBox, baseColor);
+    if (currentBoardTheme_.has_value() && currentBoardTheme_->kind == BoardThemeKind::Texture) {
+        const QPixmap texture = texturePixmap(rect.size());
+        if (!texture.isNull()) {
+            painter.drawPixmap(rect, texture, texture.rect());
+        } else {
+            for (int rank = 0; rank < 8; ++rank) {
+                for (int file = 0; file < 8; ++file) {
+                    const tempo::core::Square square = tempo::core::makeSquare(file, rank);
+                    const QRect squareBox = squareRect(square);
+                    const QColor baseColor = ((file + rank) % 2 == 0) ? lightSquare : darkSquare;
+                    painter.fillRect(squareBox, baseColor);
+                }
+            }
+        }
+    } else {
+        for (int rank = 0; rank < 8; ++rank) {
+            for (int file = 0; file < 8; ++file) {
+                const tempo::core::Square square = tempo::core::makeSquare(file, rank);
+                const QRect squareBox = squareRect(square);
+                const QColor baseColor = ((file + rank) % 2 == 0) ? lightSquare : darkSquare;
+                painter.fillRect(squareBox, baseColor);
+            }
         }
     }
 
@@ -166,26 +204,36 @@ void BoardWidget::paintEvent(QPaintEvent*) {
     };
 
     if (lastMove_.has_value()) {
-        drawSquareHighlight(lastMove_->from, colors.lastMoveColor);
-        drawSquareHighlight(lastMove_->to, colors.lastMoveColor);
+        drawSquareHighlight(lastMove_->from, lastMoveColor);
+        drawSquareHighlight(lastMove_->to, lastMoveColor);
     }
     if (mode_ == InteractionMode::Play && board_.isInCheck(board_.sideToMove())) {
         if (const auto kingSquare = board_.kingSquare(board_.sideToMove()); kingSquare.has_value()) {
-            drawSquareHighlight(*kingSquare, colors.checkColor);
+            drawSquareHighlight(*kingSquare, checkColor);
         }
     }
     if (selectedSquare_.has_value()) {
-        drawSquareHighlight(*selectedSquare_, colors.selectedColor);
+        drawSquareHighlight(*selectedSquare_, selectedColor);
         for (const tempo::core::Move& move : movesFrom(*selectedSquare_)) {
             const QRect squareBox = squareRect(move.to);
-            const int radius = std::max(6, size / 8);
-            painter.setBrush(colors.legalTargetColor);
-            painter.setPen(Qt::NoPen);
-            painter.drawEllipse(squareBox.center(), radius, radius);
+            const bool capture =
+                move.type == tempo::core::MoveType::EnPassant ||
+                !pieceAtForDisplay(move.to).isNone();
+            if (capture) {
+                const int inset = std::max(3, size / 12);
+                painter.setBrush(Qt::NoBrush);
+                painter.setPen(QPen(captureHintColor, std::max(3, size / 18)));
+                painter.drawEllipse(squareBox.adjusted(inset, inset, -inset, -inset));
+            } else {
+                const int radius = std::max(6, size / 8);
+                painter.setBrush(quietHintColor);
+                painter.setPen(Qt::NoPen);
+                painter.drawEllipse(squareBox.center(), radius, radius);
+            }
         }
     }
 
-    painter.setPen(QPen(colors.coordinateColor, 1));
+    painter.setPen(QPen(coordinateColor, 1));
     QFont coordinateFont = painter.font();
     coordinateFont.setPointSizeF(std::max(8.0, size * 0.14));
     painter.setFont(coordinateFont);
@@ -272,10 +320,6 @@ void BoardWidget::mouseReleaseEvent(QMouseEvent* event) {
 
 QSize BoardWidget::minimumSizeHint() const {
     return QSize(320, 320);
-}
-
-BoardTheme BoardWidget::theme() const {
-    return themeForPreset(themePreset_);
 }
 
 QRect BoardWidget::boardRect() const {
@@ -464,15 +508,18 @@ tempo::core::Piece BoardWidget::pieceAtForDisplay(tempo::core::Square square) co
 }
 
 QSvgRenderer* BoardWidget::rendererForPiece(tempo::core::Piece piece) {
-    const QString resourcePath =
-        pieceResourcePath(pieceSetId_.toStdString(), piece);
-    if (resourcePath.isEmpty()) {
+    if (!currentPieceSet_.has_value()) {
         return nullptr;
     }
 
-    auto [it, inserted] = rendererCache_.try_emplace(resourcePath, nullptr);
+    const QString assetPath = pieceAssetPath(*currentPieceSet_, piece);
+    if (assetPath.isEmpty()) {
+        return nullptr;
+    }
+
+    auto [it, inserted] = rendererCache_.try_emplace(assetPath, nullptr);
     if (inserted) {
-        auto renderer = std::make_unique<QSvgRenderer>(resourcePath);
+        auto renderer = std::make_unique<QSvgRenderer>(assetPath);
         if (!renderer->isValid()) {
             rendererCache_.erase(it);
             return nullptr;
@@ -481,6 +528,58 @@ QSvgRenderer* BoardWidget::rendererForPiece(tempo::core::Piece piece) {
     }
 
     return it->second.get();
+}
+
+QPixmap BoardWidget::texturePixmap(const QSize& size) {
+    if (!currentBoardTheme_.has_value() ||
+        currentBoardTheme_->kind != BoardThemeKind::Texture ||
+        currentBoardTheme_->texturePath.isEmpty()) {
+        return {};
+    }
+
+    if (texturePixmapSize_ == size && !texturePixmapCache_.isNull()) {
+        return texturePixmapCache_;
+    }
+
+    const QString path = currentBoardTheme_->texturePath;
+    if (path.endsWith(QStringLiteral(".svg"), Qt::CaseInsensitive)) {
+        QSvgRenderer renderer(path);
+        if (!renderer.isValid()) {
+            return {};
+        }
+
+        texturePixmapCache_ = QPixmap(size);
+        texturePixmapCache_.fill(Qt::transparent);
+        QPainter painter(&texturePixmapCache_);
+        renderer.render(&painter, QRect(QPoint(0, 0), size));
+    } else {
+        QPixmap pixmap(path);
+        if (pixmap.isNull()) {
+            return {};
+        }
+        texturePixmapCache_ = pixmap.scaled(size, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+    }
+
+    texturePixmapSize_ = size;
+    return texturePixmapCache_;
+}
+
+void BoardWidget::resolveCurrentAssets() {
+    currentPieceSet_ = loadPieceSet(pieceSetId_, assetRoot_);
+    if (!currentPieceSet_.has_value()) {
+        currentPieceSet_ = loadPieceSet(defaultPieceSetId(assetRoot_), assetRoot_);
+    }
+    if (currentPieceSet_.has_value()) {
+        pieceSetId_ = currentPieceSet_->id;
+    }
+
+    currentBoardTheme_ = loadBoardTheme(boardThemeId_, assetRoot_);
+    if (!currentBoardTheme_.has_value()) {
+        currentBoardTheme_ = loadBoardTheme(defaultBoardThemeId(assetRoot_), assetRoot_);
+    }
+    if (currentBoardTheme_.has_value()) {
+        boardThemeId_ = currentBoardTheme_->id;
+    }
 }
 
 void BoardWidget::drawPiece(QPainter& painter, const QRect& squareRect, tempo::core::Piece piece, bool translucent) {

@@ -1,0 +1,16 @@
+assets/board/*.png filter=lfs diff=lfs merge=lfs -text
+assets/board/*.jpg filter=lfs diff=lfs merge=lfs -text
+assets/board/*.jpeg filter=lfs diff=lfs merge=lfs -text
+assets/board/*.webp filter=lfs diff=lfs merge=lfs -text
+assets/board/svg/*.png filter=lfs diff=lfs merge=lfs -text
+assets/board/svg/*.jpg filter=lfs diff=lfs merge=lfs -text
+assets/board/svg/*.jpeg filter=lfs diff=lfs merge=lfs -text
+assets/board/svg/*.webp filter=lfs diff=lfs merge=lfs -text
+assets/sound/**/*.mp3 filter=lfs diff=lfs merge=lfs -text
+assets/sound/**/*.ogg filter=lfs diff=lfs merge=lfs -text
+assets/sound/**/*.wav filter=lfs diff=lfs merge=lfs -text
+assets/font/*.woff filter=lfs diff=lfs merge=lfs -text
+assets/font/*.woff2 filter=lfs diff=lfs merge=lfs -text
+assets/font/*.ttf filter=lfs diff=lfs merge=lfs -text
+assets/font/*.otf filter=lfs diff=lfs merge=lfs -text
+assets/font/*.sfd filter=lfs diff=lfs merge=lfs -text

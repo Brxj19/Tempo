@@ -9,21 +9,9 @@ docs/*
 !docs/Tempo_SRS_v1_0.md
 !docs/GUI_Phase5a_Smoke_Checklist.md
 !docs/GUI_Phase5b_Smoke_Checklist.md
-assets/*
-!assets/piece/
-assets/piece/*
-!assets/piece/celtic/
-!assets/piece/fantasy/
-!assets/piece/kiwen-suwi/
-!assets/piece/rhosgfx/
-assets/piece/celtic/*
-assets/piece/fantasy/*
-assets/piece/kiwen-suwi/*
-assets/piece/rhosgfx/*
-!assets/piece/celtic/*.svg
-!assets/piece/fantasy/*.svg
-!assets/piece/kiwen-suwi/*.svg
-!assets/piece/rhosgfx/*.svg
+!docs/Lichess_UX_Analysis_for_Tempo.md
+assets/fide/
+assets/flags/
 # CMake
 CMakeCache.txt
 CMakeFiles/

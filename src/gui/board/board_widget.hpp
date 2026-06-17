@@ -7,27 +7,19 @@
 #include <vector>
 
 #include <QColor>
+#include <QPixmap>
 #include <QPoint>
 #include <QWidget>
 
 #include <QtSvg/QSvgRenderer>
 
 #include "core/board.hpp"
-#include "gui/settings.hpp"
+#include "gui/board/board_theme_registry.hpp"
+#include "gui/board/piece_set_registry.hpp"
 
 class QPainter;
 
 namespace tempo::gui {
-
-struct BoardTheme {
-    QColor lightSquare;
-    QColor darkSquare;
-    QColor coordinateColor;
-    QColor legalTargetColor;
-    QColor selectedColor;
-    QColor lastMoveColor;
-    QColor checkColor;
-};
 
 class BoardWidget : public QWidget {
     Q_OBJECT
@@ -46,8 +38,9 @@ public:
     void setBoardFlipped(bool flipped);
     void setInteractive(bool interactive);
     void setInteractionMode(InteractionMode mode);
-    void setThemePreset(BoardThemePreset preset);
+    void setBoardTheme(const QString& boardThemeId);
     void setPieceSet(const QString& pieceSetId);
+    void setAssetRoot(const QString& assetRoot);
     void setEditPieces(const std::array<tempo::core::Piece, 64>& pieces);
     void setEditSideToMove(tempo::core::Color sideToMove);
 
@@ -63,7 +56,6 @@ protected:
     QSize minimumSizeHint() const override;
 
 private:
-    [[nodiscard]] BoardTheme theme() const;
     [[nodiscard]] QRect boardRect() const;
     [[nodiscard]] int squareSize() const;
     [[nodiscard]] QRect squareRect(tempo::core::Square square) const;
@@ -80,6 +72,8 @@ private:
     void handlePlayRelease(tempo::core::Square square, const QPoint& screenPoint);
     [[nodiscard]] tempo::core::Piece pieceAtForDisplay(tempo::core::Square square) const;
     QSvgRenderer* rendererForPiece(tempo::core::Piece piece);
+    [[nodiscard]] QPixmap texturePixmap(const QSize& size);
+    void resolveCurrentAssets();
     void drawPiece(QPainter& painter, const QRect& squareRect, tempo::core::Piece piece, bool translucent = false);
 
     tempo::core::Board board_;
@@ -94,11 +88,16 @@ private:
     bool boardFlipped_ = false;
     bool interactive_ = true;
     InteractionMode mode_ = InteractionMode::Play;
-    BoardThemePreset themePreset_ = BoardThemePreset::Classic;
+    QString boardThemeId_ = "classic";
     QString pieceSetId_;
+    QString assetRoot_;
     std::array<tempo::core::Piece, 64> editPieces_{};
     tempo::core::Color editSideToMove_ = tempo::core::Color::White;
+    std::optional<BoardThemeDefinition> currentBoardTheme_;
+    std::optional<PieceSet> currentPieceSet_;
     std::map<QString, std::unique_ptr<QSvgRenderer>> rendererCache_;
+    QSize texturePixmapSize_;
+    QPixmap texturePixmapCache_;
 };
 
 }  // namespace tempo::gui
