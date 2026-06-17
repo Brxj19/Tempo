@@ -8,6 +8,7 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 
 option(TEMPO_BUILD_TESTS "Build Tempo test targets" ON)
+option(TEMPO_WITH_SYZYGY "Build Tempo with vendored Syzygy/Fathom probing support" OFF)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Widgets Svg)
 
@@ -47,7 +48,9 @@ target_link_libraries(tempo_engine PUBLIC tempo_core Qt6::Core)
 add_library(tempo_match STATIC
   src/match/clock.cpp
   src/match/adjudication.cpp
+  src/match/book.cpp
   src/match/openings.cpp
+  src/match/tablebase.cpp
   src/match/game.cpp
 )
 
@@ -55,6 +58,22 @@ target_compile_features(tempo_match PUBLIC cxx_std_17)
 target_include_directories(tempo_match PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_options(tempo_match PRIVATE ${TEMPO_WARNING_FLAGS})
 target_link_libraries(tempo_match PUBLIC tempo_engine tempo_core)
+
+if(TEMPO_WITH_SYZYGY)
+  enable_language(C)
+
+  add_library(tempo_fathom STATIC
+    third_party/fathom/tbprobe.c
+  )
+
+  target_include_directories(tempo_fathom PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fathom
+  )
+  target_compile_options(tempo_fathom PRIVATE ${TEMPO_WARNING_FLAGS})
+
+  target_compile_definitions(tempo_match PRIVATE TEMPO_WITH_SYZYGY=1)
+  target_link_libraries(tempo_match PRIVATE tempo_fathom)
+endif()
 
 add_library(tempo_pgn STATIC
   src/pgn/pgn.cpp
@@ -64,6 +83,17 @@ target_compile_features(tempo_pgn PUBLIC cxx_std_17)
 target_include_directories(tempo_pgn PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_options(tempo_pgn PRIVATE ${TEMPO_WARNING_FLAGS})
 target_link_libraries(tempo_pgn PUBLIC tempo_match tempo_core)
+
+add_library(tempo_tournament STATIC
+  src/tournament/schedule.cpp
+  src/tournament/stats.cpp
+  src/tournament/tournament.cpp
+)
+
+target_compile_features(tempo_tournament PUBLIC cxx_std_17)
+target_include_directories(tempo_tournament PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_options(tempo_tournament PRIVATE ${TEMPO_WARNING_FLAGS})
+target_link_libraries(tempo_tournament PUBLIC tempo_pgn tempo_match tempo_engine tempo_core Qt6::Core)
 
 add_executable(tempo_gui
   src/gui/assets.qrc
@@ -78,6 +108,8 @@ add_executable(tempo_gui
   src/gui/mainwindow.hpp
   src/gui/settings.cpp
   src/gui/settings.hpp
+  src/gui/tournament_worker.cpp
+  src/gui/tournament_worker.hpp
   src/gui/types.hpp
   src/gui/board/board_widget.cpp
   src/gui/board/board_widget.hpp
@@ -87,12 +119,16 @@ add_executable(tempo_gui
   src/gui/panels/engine_output_panel.hpp
   src/gui/panels/move_list_panel.cpp
   src/gui/panels/move_list_panel.hpp
+  src/gui/panels/tournament_panel.cpp
+  src/gui/panels/tournament_panel.hpp
   src/gui/panels/clock_panel.cpp
   src/gui/panels/clock_panel.hpp
   src/gui/dialogs/engine_manager_dialog.cpp
   src/gui/dialogs/engine_manager_dialog.hpp
   src/gui/dialogs/new_game_dialog.cpp
   src/gui/dialogs/new_game_dialog.hpp
+  src/gui/dialogs/new_tournament_dialog.cpp
+  src/gui/dialogs/new_tournament_dialog.hpp
   src/gui/dialogs/preferences_dialog.cpp
   src/gui/dialogs/preferences_dialog.hpp
   src/gui/dialogs/position_editor_dialog.cpp
@@ -102,7 +138,7 @@ add_executable(tempo_gui
 target_compile_features(tempo_gui PRIVATE cxx_std_17)
 target_include_directories(tempo_gui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_options(tempo_gui PRIVATE ${TEMPO_WARNING_FLAGS})
-target_link_libraries(tempo_gui PRIVATE tempo_pgn tempo_match tempo_engine tempo_core Qt6::Core Qt6::Widgets Qt6::Svg)
+target_link_libraries(tempo_gui PRIVATE tempo_tournament tempo_pgn tempo_match tempo_engine tempo_core Qt6::Core Qt6::Widgets Qt6::Svg)
 
 add_executable(tempo_mock_engine
   tests/mock_engine/main.cpp
@@ -136,6 +172,7 @@ if(TEMPO_BUILD_TESTS)
     tests/test_adjudication.cpp
     tests/test_main.cpp
     tests/test_board.cpp
+    tests/test_book.cpp
     tests/test_cecp.cpp
     tests/test_clock.cpp
     tests/test_game.cpp
@@ -143,13 +180,15 @@ if(TEMPO_BUILD_TESTS)
     tests/test_notation.cpp
     tests/test_perft.cpp
     tests/test_pgn.cpp
+    tests/test_stats.cpp
+    tests/test_tournament.cpp
     tests/test_uci.cpp
   )
 
   target_compile_features(tempo_tests PRIVATE cxx_std_17)
   target_compile_options(tempo_tests PRIVATE ${TEMPO_WARNING_FLAGS})
   target_compile_definitions(tempo_tests PRIVATE TEMPO_TEST_BINARY_DIR="${CMAKE_BINARY_DIR}")
-  target_link_libraries(tempo_tests PRIVATE tempo_pgn tempo_match tempo_engine Qt6::Core GTest::gtest)
+  target_link_libraries(tempo_tests PRIVATE tempo_tournament tempo_pgn tempo_match tempo_engine Qt6::Core GTest::gtest)
   add_dependencies(tempo_tests tempo_mock_engine)
 
   gtest_discover_tests(tempo_tests)

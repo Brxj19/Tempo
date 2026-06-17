@@ -11,6 +11,7 @@
 #include "engine/engine.hpp"
 #include "engine/option.hpp"
 #include "match/adjudication.hpp"
+#include "match/book.hpp"
 #include "match/clock.hpp"
 
 namespace tempo::match {
@@ -22,9 +23,21 @@ enum class PlayerKind {
 };
 
 struct PlayerSpec {
+    PlayerSpec() = default;
+    PlayerSpec(
+        PlayerKind playerKind,
+        std::string playerName,
+        std::optional<tempo::engine::EngineDefinition> definition,
+        std::optional<BookConfig> book = std::nullopt)
+        : kind(playerKind),
+          name(std::move(playerName)),
+          engineDefinition(std::move(definition)),
+          bookConfig(std::move(book)) {}
+
     PlayerKind kind = PlayerKind::None;
     std::string name;
     std::optional<tempo::engine::EngineDefinition> engineDefinition;
+    std::optional<BookConfig> bookConfig;
 };
 
 struct StartPosition {
@@ -137,6 +150,7 @@ public:
 private:
     struct EngineSlot {
         std::unique_ptr<tempo::engine::Engine> engine;
+        std::unique_ptr<PolyglotBook> book;
         std::optional<tempo::engine::SearchInfo> latestInfo;
         std::optional<tempo::engine::BestMove> bestMove;
         std::optional<tempo::engine::EngineError> lastError;

@@ -316,9 +316,35 @@ bool Game::setupEngines() {
 
     if (whiteIsEngine) {
         whiteEngine_.engine = createEngine(*white_.engineDefinition);
+        if (white_.bookConfig.has_value()) {
+            auto book = PolyglotBook::load(white_.bookConfig->path);
+            if (!book.hasValue()) {
+                emitGameError(GameError{
+                    GameErrorCode::InvalidConfiguration,
+                    tempo::core::Color::White,
+                    book.error(),
+                    std::nullopt});
+                finalize({GameOutcome::Draw, GameTermination::Stopped, "Invalid book configuration"});
+                return false;
+            }
+            whiteEngine_.book = std::make_unique<PolyglotBook>(std::move(book.value()));
+        }
     }
     if (blackIsEngine) {
         blackEngine_.engine = createEngine(*black_.engineDefinition);
+        if (black_.bookConfig.has_value()) {
+            auto book = PolyglotBook::load(black_.bookConfig->path);
+            if (!book.hasValue()) {
+                emitGameError(GameError{
+                    GameErrorCode::InvalidConfiguration,
+                    tempo::core::Color::Black,
+                    book.error(),
+                    std::nullopt});
+                finalize({GameOutcome::Draw, GameTermination::Stopped, "Invalid book configuration"});
+                return false;
+            }
+            blackEngine_.book = std::make_unique<PolyglotBook>(std::move(book.value()));
+        }
     }
 
     auto connectSignals = [this](tempo::core::Color side) {
@@ -390,6 +416,27 @@ bool Game::processTurn() {
     engineSlot.latestInfo.reset();
 
     const std::vector<tempo::core::Move> history = currentHistory();
+    if (engineSlot.book != nullptr) {
+        const auto& config = *playerFor(activeSide).bookConfig;
+        auto bookMove = engineSlot.book->chooseMove(
+            board_,
+            config,
+            static_cast<int>(history.size()));
+        if (!bookMove.hasValue()) {
+            emitGameError(GameError{
+                GameErrorCode::InvalidConfiguration,
+                activeSide,
+                bookMove.error(),
+                std::nullopt});
+            finalize({GameOutcome::Draw, GameTermination::Stopped, "Invalid book configuration"});
+            return false;
+        }
+        if (bookMove.value().has_value()) {
+            applyMove(activeSide, *bookMove.value(), std::nullopt, 0);
+            return result_.outcome == GameOutcome::Ongoing;
+        }
+    }
+
     engineSlot.engine->setPosition(board_, history);
     if (engineSlot.lastError.has_value()) {
         finishEngineError(activeSide, *engineSlot.lastError);
@@ -552,9 +599,11 @@ void Game::applyMove(
     const int completedFullMoves = static_cast<int>(moves_.size() / 2U);
     if (auto adjudication = adjudicator_.observe(
             completedFullMoves,
+            board_,
             latestWhiteScoreCp(info, activeSide));
         adjudication.has_value()) {
-        if (adjudication->kind == AdjudicationResultKind::DrawByScore) {
+        if (adjudication->kind == AdjudicationResultKind::DrawByScore ||
+            adjudication->kind == AdjudicationResultKind::DrawByTablebase) {
             finalize({GameOutcome::Draw, GameTermination::AdjudicationDraw, adjudication->reason});
         } else if (adjudication->kind == AdjudicationResultKind::DrawByMaxMoves) {
             finalize({GameOutcome::Draw, GameTermination::MaxMovesDraw, adjudication->reason});

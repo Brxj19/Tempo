@@ -2,10 +2,13 @@
 #include <string>
 #include <thread>
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 
 #include <gtest/gtest.h>
 
 #include "match/game.hpp"
+#include "match/book.hpp"
 #include "match/openings.hpp"
 #include "pgn/pgn.hpp"
 
@@ -49,6 +52,48 @@ TimeControl fixedNodesTimeControl() {
     TimeControl timeControl;
     timeControl.fixedNodes = 1024;
     return timeControl;
+}
+
+void writeUint16Be(std::ofstream& stream, std::uint16_t value) {
+    const unsigned char bytes[2] = {
+        static_cast<unsigned char>((value >> 8U) & 0xffU),
+        static_cast<unsigned char>(value & 0xffU)};
+    stream.write(reinterpret_cast<const char*>(bytes), sizeof(bytes));
+}
+
+void writeUint32Be(std::ofstream& stream, std::uint32_t value) {
+    const unsigned char bytes[4] = {
+        static_cast<unsigned char>((value >> 24U) & 0xffU),
+        static_cast<unsigned char>((value >> 16U) & 0xffU),
+        static_cast<unsigned char>((value >> 8U) & 0xffU),
+        static_cast<unsigned char>(value & 0xffU)};
+    stream.write(reinterpret_cast<const char*>(bytes), sizeof(bytes));
+}
+
+void writeUint64Be(std::ofstream& stream, std::uint64_t value) {
+    const unsigned char bytes[8] = {
+        static_cast<unsigned char>((value >> 56U) & 0xffU),
+        static_cast<unsigned char>((value >> 48U) & 0xffU),
+        static_cast<unsigned char>((value >> 40U) & 0xffU),
+        static_cast<unsigned char>((value >> 32U) & 0xffU),
+        static_cast<unsigned char>((value >> 24U) & 0xffU),
+        static_cast<unsigned char>((value >> 16U) & 0xffU),
+        static_cast<unsigned char>((value >> 8U) & 0xffU),
+        static_cast<unsigned char>(value & 0xffU)};
+    stream.write(reinterpret_cast<const char*>(bytes), sizeof(bytes));
+}
+
+std::filesystem::path createSingleMoveBook(const tempo::core::Board& board) {
+    const auto path = std::filesystem::temp_directory_path() / "tempo_game_book.bin";
+    std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+    const std::uint16_t rawMove = static_cast<std::uint16_t>(
+        tempo::core::squareIndex(tempo::core::Square::E4) |
+        (tempo::core::squareIndex(tempo::core::Square::E2) << 6));
+    writeUint64Be(stream, PolyglotBook::hash(board));
+    writeUint16Be(stream, rawMove);
+    writeUint16Be(stream, 100);
+    writeUint32Be(stream, 0);
+    return path;
 }
 
 TEST(GameTest, DeterministicMockGameCompletesByMaxMoves) {
@@ -214,6 +259,33 @@ TEST(GameTest, HumanVsEngineTurnHandoffUsesValidatedGameFlow) {
     EXPECT_EQ(game.moveRecords().front().san, "e4");
     EXPECT_EQ(game.moveRecords().back().side, tempo::core::Color::Black);
     EXPECT_TRUE(game.isHumanTurn());
+}
+
+TEST(GameTest, EngineCanPlayConfiguredPolyglotBookMoveBeforeSearch) {
+    Game game;
+    std::optional<GameError> error;
+    game.errorOccurred.connect([&](const GameError& gameError) { error = gameError; });
+
+    PlayerSpec white = makeEnginePlayer("Mock White", "deterministic");
+    white.bookConfig = BookConfig{
+        createSingleMoveBook(StartPosition::standard().board).string(),
+        BookSelectionMode::BestWeight,
+        0,
+        8};
+
+    game.start(
+        white,
+        makeHumanPlayer("Black"),
+        fixedNodesTimeControl(),
+        StartPosition::standard());
+
+    ASSERT_FALSE(error.has_value()) << (error.has_value() ? error->message : "");
+    game.processEngineTurn();
+
+    ASSERT_FALSE(error.has_value()) << (error.has_value() ? error->message : "");
+    ASSERT_EQ(game.moveRecords().size(), 1U);
+    EXPECT_EQ(game.moveRecords().front().san, "e4");
+    EXPECT_EQ(game.sideToMove(), tempo::core::Color::Black);
 }
 
 }  // namespace

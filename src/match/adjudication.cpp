@@ -6,15 +6,79 @@
 
 namespace tempo::match {
 
+namespace {
+
+std::string tablebaseReason(TablebaseWdl wdl, tempo::core::Color sideToMove) {
+    const bool whiteToMove = sideToMove == tempo::core::Color::White;
+    switch (wdl) {
+    case TablebaseWdl::Draw:
+        return "Draw adjudicated by Syzygy tablebase";
+    case TablebaseWdl::Win:
+    case TablebaseWdl::CursedWin:
+        return whiteToMove
+            ? "White win adjudicated by Syzygy tablebase"
+            : "Black win adjudicated by Syzygy tablebase";
+    case TablebaseWdl::Loss:
+    case TablebaseWdl::BlessedLoss:
+        return whiteToMove
+            ? "Black win adjudicated by Syzygy tablebase"
+            : "White win adjudicated by Syzygy tablebase";
+    }
+
+    return "Tablebase adjudication";
+}
+
+}  // namespace
+
 Adjudicator::Adjudicator(AdjudicationConfig config) : config_(std::move(config)) {}
 
 const AdjudicationConfig& Adjudicator::config() const {
     return config_;
 }
 
+std::optional<AdjudicationResult> Adjudicator::probeTablebase(const tempo::core::Board& board) const {
+    if (config_.tablebase.prober == nullptr ||
+        config_.tablebase.pieceLimit <= 0 ||
+        countPieces(board) > config_.tablebase.pieceLimit) {
+        return std::nullopt;
+    }
+
+    const auto wdl = config_.tablebase.prober->probeWdl(board);
+    if (!wdl.has_value()) {
+        return std::nullopt;
+    }
+
+    switch (*wdl) {
+    case TablebaseWdl::Draw:
+        return AdjudicationResult{
+            AdjudicationResultKind::DrawByTablebase,
+            std::nullopt,
+            tablebaseReason(*wdl, board.sideToMove())};
+    case TablebaseWdl::Win:
+    case TablebaseWdl::CursedWin:
+        return AdjudicationResult{
+            AdjudicationResultKind::WinByTablebase,
+            board.sideToMove(),
+            tablebaseReason(*wdl, board.sideToMove())};
+    case TablebaseWdl::Loss:
+    case TablebaseWdl::BlessedLoss:
+        return AdjudicationResult{
+            AdjudicationResultKind::WinByTablebase,
+            tempo::core::oppositeColor(board.sideToMove()),
+            tablebaseReason(*wdl, board.sideToMove())};
+    }
+
+    return std::nullopt;
+}
+
 std::optional<AdjudicationResult> Adjudicator::observe(
     int completedFullMoves,
+    const tempo::core::Board& board,
     std::optional<int> whiteScoreCp) {
+    if (const auto tablebase = probeTablebase(board); tablebase.has_value()) {
+        return tablebase;
+    }
+
     if (config_.maxMoves.has_value() && completedFullMoves >= *config_.maxMoves) {
         return AdjudicationResult{
             AdjudicationResultKind::DrawByMaxMoves,
