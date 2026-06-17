@@ -23,6 +23,8 @@ class ClockPanel;
 class EngineOutputPanel;
 class GameWorker;
 class MoveListPanel;
+class TournamentPanel;
+class TournamentWorker;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -46,11 +48,14 @@ private:
     void loadEngineRegistry();
     void saveEngineRegistry();
     void launchNewGameDialog();
+    void launchNewTournamentDialog();
     void startGame(const tempo::gui::GameStartRequest& request);
     void startAnalysis();
     void stopAnalysis();
     void pushAnalysisPosition();
     void handleGameState(const tempo::gui::GameStateUpdate& update);
+    void handleTournamentSnapshot(const tempo::tournament::TournamentSnapshot& snapshot);
+    void showCompletedTournamentGame(int index);
     void refreshView();
     void rebuildHistory();
     void navigateToPly(int ply);
@@ -67,13 +72,18 @@ private:
     std::vector<tempo::engine::EngineDefinition> engines_;
     tempo::gui::GameStartRequest currentRequest_{};
     tempo::gui::GameStateUpdate latestGameState_{};
+    tempo::tournament::TournamentSnapshot latestTournamentSnapshot_{};
     std::vector<tempo::core::Board> history_;
     int currentPly_ = 0;
+    int selectedTournamentGameIndex_ = -1;
     bool analysisActive_ = false;
     bool currentBoardFlipped_ = false;
+    bool tournamentMode_ = false;
 
     QThread* gameThread_ = nullptr;
     GameWorker* gameWorker_ = nullptr;
+    QThread* tournamentThread_ = nullptr;
+    TournamentWorker* tournamentWorker_ = nullptr;
     QThread* analysisThread_ = nullptr;
     AnalysisWorker* analysisWorker_ = nullptr;
 
@@ -81,11 +91,14 @@ private:
     MoveListPanel* moveListPanel_ = nullptr;
     ClockPanel* clockPanel_ = nullptr;
     EngineOutputPanel* engineOutputPanel_ = nullptr;
+    TournamentPanel* tournamentPanel_ = nullptr;
     QLabel* modeLabel_ = nullptr;
     QLabel* stateLabel_ = nullptr;
     QLabel* errorLabel_ = nullptr;
 
     QAction* newGameAction_ = nullptr;
+    QAction* newTournamentAction_ = nullptr;
+    QAction* stopTournamentAction_ = nullptr;
     QAction* exportPgnAction_ = nullptr;
     QAction* copyFenAction_ = nullptr;
     QAction* copyEpdAction_ = nullptr;

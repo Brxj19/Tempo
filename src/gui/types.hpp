@@ -9,6 +9,7 @@
 #include "engine/option.hpp"
 #include "match/adjudication.hpp"
 #include "match/game.hpp"
+#include "tournament/tournament.hpp"
 
 namespace tempo::gui {
 
@@ -30,6 +31,10 @@ struct GameStateUpdate {
 struct AnalysisStartRequest {
     tempo::engine::EngineDefinition engine;
     int multiPv = 3;
+};
+
+struct TournamentStartRequest {
+    tempo::tournament::TournamentConfig config;
 };
 
 struct AnalysisPositionRequest {
@@ -59,9 +64,12 @@ inline void registerGuiMetaTypes() {
     qRegisterMetaType<tempo::gui::GameStartRequest>("tempo::gui::GameStartRequest");
     qRegisterMetaType<tempo::gui::GameStateUpdate>("tempo::gui::GameStateUpdate");
     qRegisterMetaType<tempo::gui::AnalysisStartRequest>("tempo::gui::AnalysisStartRequest");
+    qRegisterMetaType<tempo::gui::TournamentStartRequest>("tempo::gui::TournamentStartRequest");
     qRegisterMetaType<tempo::gui::AnalysisPositionRequest>("tempo::gui::AnalysisPositionRequest");
     qRegisterMetaType<tempo::gui::EngineOutputLine>("tempo::gui::EngineOutputLine");
     qRegisterMetaType<tempo::gui::EngineProbeResult>("tempo::gui::EngineProbeResult");
+    qRegisterMetaType<tempo::tournament::TournamentSnapshot>("tempo::tournament::TournamentSnapshot");
+    qRegisterMetaType<tempo::tournament::CompletedGame>("tempo::tournament::CompletedGame");
 }
 
 }  // namespace tempo::gui
@@ -69,6 +77,9 @@ inline void registerGuiMetaTypes() {
 Q_DECLARE_METATYPE(tempo::gui::GameStartRequest)
 Q_DECLARE_METATYPE(tempo::gui::GameStateUpdate)
 Q_DECLARE_METATYPE(tempo::gui::AnalysisStartRequest)
+Q_DECLARE_METATYPE(tempo::gui::TournamentStartRequest)
 Q_DECLARE_METATYPE(tempo::gui::AnalysisPositionRequest)
 Q_DECLARE_METATYPE(tempo::gui::EngineOutputLine)
 Q_DECLARE_METATYPE(tempo::gui::EngineProbeResult)
+Q_DECLARE_METATYPE(tempo::tournament::TournamentSnapshot)
+Q_DECLARE_METATYPE(tempo::tournament::CompletedGame)

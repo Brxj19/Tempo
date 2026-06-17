@@ -25,12 +25,15 @@
 #include "gui/board/piece_set_registry.hpp"
 #include "gui/dialogs/engine_manager_dialog.hpp"
 #include "gui/dialogs/new_game_dialog.hpp"
+#include "gui/dialogs/new_tournament_dialog.hpp"
 #include "gui/dialogs/position_editor_dialog.hpp"
 #include "gui/dialogs/preferences_dialog.hpp"
 #include "gui/game_worker.hpp"
 #include "gui/panels/clock_panel.hpp"
 #include "gui/panels/engine_output_panel.hpp"
 #include "gui/panels/move_list_panel.hpp"
+#include "gui/panels/tournament_panel.hpp"
+#include "gui/tournament_worker.hpp"
 #include "gui/types.hpp"
 #include "pgn/pgn.hpp"
 
@@ -79,10 +82,17 @@ MainWindow::~MainWindow() {
     if (gameWorker_ != nullptr) {
         QMetaObject::invokeMethod(gameWorker_, "stopGame", Qt::QueuedConnection);
     }
+    if (tournamentWorker_ != nullptr) {
+        QMetaObject::invokeMethod(tournamentWorker_, "stopTournament", Qt::QueuedConnection);
+    }
 
     if (analysisThread_ != nullptr) {
         analysisThread_->quit();
         analysisThread_->wait();
+    }
+    if (tournamentThread_ != nullptr) {
+        tournamentThread_->quit();
+        tournamentThread_->wait();
     }
     if (gameThread_ != nullptr) {
         gameThread_->quit();
@@ -97,6 +107,8 @@ void MainWindow::closeEvent(QCloseEvent* event) {
 
 void MainWindow::createActions() {
     newGameAction_ = new QAction("New Game", this);
+    newTournamentAction_ = new QAction("New Tournament", this);
+    stopTournamentAction_ = new QAction("Stop Tournament", this);
     exportPgnAction_ = new QAction("Export PGN...", this);
     copyFenAction_ = new QAction("Copy FEN", this);
     copyEpdAction_ = new QAction("Copy EPD", this);
@@ -118,6 +130,12 @@ void MainWindow::createActions() {
     lastMoveAction_->setShortcut(QKeySequence(Qt::Key_End));
 
     connect(newGameAction_, &QAction::triggered, this, &MainWindow::launchNewGameDialog);
+    connect(newTournamentAction_, &QAction::triggered, this, &MainWindow::launchNewTournamentDialog);
+    connect(stopTournamentAction_, &QAction::triggered, this, [this]() {
+        if (tournamentWorker_ != nullptr) {
+            QMetaObject::invokeMethod(tournamentWorker_, "stopTournament", Qt::QueuedConnection);
+        }
+    });
     connect(engineManagerAction_, &QAction::triggered, this, [this]() {
         EngineManagerDialog dialog(engines_, this);
         dialog.exec();
@@ -171,6 +189,7 @@ void MainWindow::createActions() {
 void MainWindow::createMenus() {
     auto* fileMenu = menuBar()->addMenu("&File");
     fileMenu->addAction(newGameAction_);
+    fileMenu->addAction(newTournamentAction_);
     fileMenu->addAction(exportPgnAction_);
     fileMenu->addAction(copyFenAction_);
     fileMenu->addAction(copyEpdAction_);
@@ -198,6 +217,7 @@ void MainWindow::createToolBar() {
     auto* toolbar = addToolBar("Main");
     toolbar->setObjectName("main_toolbar");
     toolbar->addAction(newGameAction_);
+    toolbar->addAction(newTournamentAction_);
     toolbar->addAction(engineManagerAction_);
     toolbar->addAction(startAnalysisAction_);
     toolbar->addSeparator();
@@ -228,7 +248,14 @@ void MainWindow::createDocks() {
     engineDock->setWidget(engineOutputPanel_);
     addDockWidget(Qt::BottomDockWidgetArea, engineDock);
 
+    auto* tournamentDock = new QDockWidget("Tournament", this);
+    tournamentDock->setObjectName("tournament_dock");
+    tournamentPanel_ = new TournamentPanel(tournamentDock);
+    tournamentDock->setWidget(tournamentPanel_);
+    addDockWidget(Qt::LeftDockWidgetArea, tournamentDock);
+
     connect(moveListPanel_, &MoveListPanel::plySelected, this, &MainWindow::navigateToPly);
+    connect(tournamentPanel_, &TournamentPanel::completedGameSelected, this, &MainWindow::showCompletedTournamentGame);
 }
 
 void MainWindow::createWorkers() {
@@ -247,6 +274,14 @@ void MainWindow::createWorkers() {
         updateStatus("PGN exported");
     }, Qt::QueuedConnection);
     gameThread_->start();
+
+    tournamentThread_ = new QThread(this);
+    tournamentWorker_ = new TournamentWorker;
+    tournamentWorker_->moveToThread(tournamentThread_);
+    connect(tournamentThread_, &QThread::finished, tournamentWorker_, &QObject::deleteLater);
+    connect(tournamentWorker_, &TournamentWorker::snapshotUpdated, this, &MainWindow::handleTournamentSnapshot, Qt::QueuedConnection);
+    connect(tournamentWorker_, &TournamentWorker::statusMessage, this, &MainWindow::updateStatus, Qt::QueuedConnection);
+    tournamentThread_->start();
 
     analysisThread_ = new QThread(this);
     analysisWorker_ = new AnalysisWorker;
@@ -333,6 +368,12 @@ void MainWindow::saveEngineRegistry() {
 
 void MainWindow::launchNewGameDialog() {
     stopAnalysis();
+    tournamentMode_ = false;
+    latestTournamentSnapshot_ = {};
+    selectedTournamentGameIndex_ = -1;
+    if (tournamentWorker_ != nullptr) {
+        QMetaObject::invokeMethod(tournamentWorker_, "stopTournament", Qt::QueuedConnection);
+    }
 
     NewGameDialog dialog(preferences_, engines_, this);
     if (dialog.exec() != QDialog::Accepted) {
@@ -352,7 +393,42 @@ void MainWindow::launchNewGameDialog() {
     startGame(request);
 }
 
+void MainWindow::launchNewTournamentDialog() {
+    stopAnalysis();
+    if (gameWorker_ != nullptr) {
+        QMetaObject::invokeMethod(gameWorker_, "stopGame", Qt::QueuedConnection);
+    }
+
+    NewTournamentDialog dialog(preferences_, engines_, this);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    const auto config = dialog.buildConfig();
+    if (!config.hasValue()) {
+        return;
+    }
+
+    tournamentMode_ = true;
+    latestTournamentSnapshot_ = {};
+    latestGameState_ = {};
+    selectedTournamentGameIndex_ = -1;
+    history_.clear();
+    boardWidget_->setLegalMoves({});
+    moveListPanel_->setMoves({});
+    engineOutputPanel_->clearLines();
+
+    tempo::gui::TournamentStartRequest request;
+    request.config = config.value();
+    QMetaObject::invokeMethod(
+        tournamentWorker_,
+        "startTournament",
+        Qt::QueuedConnection,
+        Q_ARG(tempo::gui::TournamentStartRequest, request));
+    updateStatus("Tournament started");
+}
+
 void MainWindow::startGame(const tempo::gui::GameStartRequest& request) {
+    tournamentMode_ = false;
     currentRequest_ = request;
     currentPly_ = 0;
     QMetaObject::invokeMethod(analysisWorker_, "stopAnalysis", Qt::QueuedConnection);
@@ -457,6 +533,49 @@ void MainWindow::handleGameState(const tempo::gui::GameStateUpdate& update) {
     refreshView();
 }
 
+void MainWindow::handleTournamentSnapshot(const tempo::tournament::TournamentSnapshot& snapshot) {
+    latestTournamentSnapshot_ = snapshot;
+    if (tournamentPanel_ != nullptr) {
+        tournamentPanel_->setSnapshot(snapshot);
+    }
+    if (selectedTournamentGameIndex_ < 0 && !snapshot.completedGames.empty()) {
+        showCompletedTournamentGame(static_cast<int>(snapshot.completedGames.size()) - 1);
+    }
+    if (!snapshot.statusMessage.empty()) {
+        updateStatus(QString::fromStdString(snapshot.statusMessage));
+    } else {
+        updateStatus("Tournament running");
+    }
+}
+
+void MainWindow::showCompletedTournamentGame(int index) {
+    if (index < 0 || index >= static_cast<int>(latestTournamentSnapshot_.completedGames.size())) {
+        return;
+    }
+
+    selectedTournamentGameIndex_ = index;
+    const auto& completed = latestTournamentSnapshot_.completedGames[static_cast<std::size_t>(index)];
+    currentRequest_.white.kind = tempo::match::PlayerKind::Engine;
+    currentRequest_.white.name = latestTournamentSnapshot_.config.participants[static_cast<std::size_t>(completed.whiteParticipantIndex)].name;
+    currentRequest_.black.kind = tempo::match::PlayerKind::Engine;
+    currentRequest_.black.name = latestTournamentSnapshot_.config.participants[static_cast<std::size_t>(completed.blackParticipantIndex)].name;
+    currentRequest_.startPosition = completed.startPosition;
+
+    latestGameState_ = {};
+    latestGameState_.snapshot.moves = completed.moves;
+    latestGameState_.snapshot.result = completed.result;
+    latestGameState_.snapshot.openingSource = completed.startPosition.openingSource;
+    tempo::core::Board board = completed.startPosition.board;
+    for (const auto& move : completed.moves) {
+        board.makeMove(move.move);
+    }
+    latestGameState_.snapshot.board = board;
+    latestGameState_.interactive = false;
+    latestGameState_.engineTurn = false;
+    currentPly_ = static_cast<int>(completed.moves.size());
+    refreshView();
+}
+
 void MainWindow::refreshView() {
     rebuildHistory();
     if (history_.empty()) {
@@ -495,6 +614,8 @@ void MainWindow::refreshView() {
 
     if (analysisActive_) {
         modeLabel_->setText("Mode: Analysis");
+    } else if (tournamentMode_) {
+        modeLabel_->setText("Mode: Tournament");
     } else if (currentGameHasSingleHuman()) {
         modeLabel_->setText("Mode: Human vs Engine");
     } else if (currentRequest_.white.kind == tempo::match::PlayerKind::Engine &&
@@ -542,6 +663,18 @@ void MainWindow::updateStatus(const QString& lastError) {
 void MainWindow::exportPgn() {
     const QString path = QFileDialog::getSaveFileName(this, "Export PGN", {}, "PGN Files (*.pgn)");
     if (path.isEmpty()) {
+        return;
+    }
+
+    if (tournamentMode_ &&
+        selectedTournamentGameIndex_ >= 0 &&
+        selectedTournamentGameIndex_ < static_cast<int>(latestTournamentSnapshot_.completedGames.size())) {
+        QFile file(path);
+        if (file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+            file.write(QByteArray::fromStdString(
+                latestTournamentSnapshot_.completedGames[static_cast<std::size_t>(selectedTournamentGameIndex_)].pgn));
+            updateStatus("Tournament game PGN exported");
+        }
         return;
     }
 
