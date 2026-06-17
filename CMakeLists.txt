@@ -7,6 +7,8 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 
+include(GNUInstallDirs)
+
 option(TEMPO_BUILD_TESTS "Build Tempo test targets" ON)
 option(TEMPO_WITH_SYZYGY "Build Tempo with vendored Syzygy/Fathom probing support" OFF)
 
@@ -113,6 +115,10 @@ add_executable(tempo_gui
   src/gui/types.hpp
   src/gui/board/board_widget.cpp
   src/gui/board/board_widget.hpp
+  src/gui/board/asset_search.cpp
+  src/gui/board/asset_search.hpp
+  src/gui/board/board_theme_registry.cpp
+  src/gui/board/board_theme_registry.hpp
   src/gui/board/piece_set_registry.cpp
   src/gui/board/piece_set_registry.hpp
   src/gui/panels/engine_output_panel.cpp
@@ -140,6 +146,32 @@ target_include_directories(tempo_gui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_options(tempo_gui PRIVATE ${TEMPO_WARNING_FLAGS})
 target_link_libraries(tempo_gui PRIVATE tempo_tournament tempo_pgn tempo_match tempo_engine tempo_core Qt6::Core Qt6::Widgets Qt6::Svg)
 
+set(TEMPO_GUI_RUNTIME_ASSET_DIR "$<TARGET_FILE_DIR:tempo_gui>/assets")
+add_custom_command(TARGET tempo_gui POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${TEMPO_GUI_RUNTIME_ASSET_DIR}"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/assets/LILA_COPYING.md" "${TEMPO_GUI_RUNTIME_ASSET_DIR}/LILA_COPYING.md"
+  COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/piece" "${TEMPO_GUI_RUNTIME_ASSET_DIR}/piece"
+  COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/board" "${TEMPO_GUI_RUNTIME_ASSET_DIR}/board"
+  COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/sound" "${TEMPO_GUI_RUNTIME_ASSET_DIR}/sound"
+  COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/font" "${TEMPO_GUI_RUNTIME_ASSET_DIR}/font"
+)
+
+install(TARGETS tempo_gui
+  BUNDLE DESTINATION .
+  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+)
+install(DIRECTORY
+  "${CMAKE_CURRENT_SOURCE_DIR}/assets/piece"
+  "${CMAKE_CURRENT_SOURCE_DIR}/assets/board"
+  "${CMAKE_CURRENT_SOURCE_DIR}/assets/sound"
+  "${CMAKE_CURRENT_SOURCE_DIR}/assets/font"
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/tempo/assets
+)
+install(FILES
+  "${CMAKE_CURRENT_SOURCE_DIR}/assets/LILA_COPYING.md"
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/tempo/assets
+)
+
 add_executable(tempo_mock_engine
   tests/mock_engine/main.cpp
 )
@@ -148,6 +180,20 @@ target_compile_features(tempo_mock_engine PRIVATE cxx_std_17)
 target_compile_options(tempo_mock_engine PRIVATE ${TEMPO_WARNING_FLAGS})
 target_include_directories(tempo_mock_engine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(tempo_mock_engine PRIVATE tempo_core)
+
+add_executable(tempo_gui_asset_smoke
+  tests/gui_asset_smoke.cpp
+  src/gui/board/asset_search.cpp
+  src/gui/board/board_theme_registry.cpp
+  src/gui/board/board_widget.cpp
+  src/gui/board/piece_set_registry.cpp
+  src/gui/settings.cpp
+)
+
+target_compile_features(tempo_gui_asset_smoke PRIVATE cxx_std_17)
+target_compile_options(tempo_gui_asset_smoke PRIVATE ${TEMPO_WARNING_FLAGS})
+target_include_directories(tempo_gui_asset_smoke PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(tempo_gui_asset_smoke PRIVATE tempo_core Qt6::Core Qt6::Widgets Qt6::Svg)
 
 if(TEMPO_BUILD_TESTS)
   find_package(GTest QUIET)

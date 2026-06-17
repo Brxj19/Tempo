@@ -13,16 +13,11 @@ enum class AppTheme {
     Dark
 };
 
-enum class BoardThemePreset {
-    Classic,
-    Forest,
-    Slate
-};
-
 struct GuiPreferences {
     AppTheme appTheme = AppTheme::Light;
-    BoardThemePreset boardTheme = BoardThemePreset::Classic;
+    QString boardTheme = "classic";
     QString pieceSet = "rhosgfx";
+    QString assetRoot;
     int defaultBaseMinutes = 5;
     int defaultIncrementSeconds = 0;
     int lowTimeWarningSeconds = 10;

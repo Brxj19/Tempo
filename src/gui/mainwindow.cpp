@@ -21,6 +21,8 @@
 
 #include "engine/option.hpp"
 #include "gui/analysis_worker.hpp"
+#include "gui/board/asset_search.hpp"
+#include "gui/board/board_theme_registry.hpp"
 #include "gui/board/board_widget.hpp"
 #include "gui/board/piece_set_registry.hpp"
 #include "gui/dialogs/engine_manager_dialog.hpp"
@@ -324,8 +326,11 @@ void MainWindow::saveWindowState() {
 }
 
 void MainWindow::applyPreferences() {
-    boardWidget_->setThemePreset(preferences_.boardTheme);
-    preferences_.pieceSet = resolveBundledPieceSetId(preferences_.pieceSet);
+    preferences_.assetRoot = normalizeAssetRoot(preferences_.assetRoot);
+    preferences_.boardTheme = resolveBoardThemeId(preferences_.boardTheme, preferences_.assetRoot);
+    preferences_.pieceSet = resolvePieceSetId(preferences_.pieceSet, preferences_.assetRoot);
+    boardWidget_->setAssetRoot(preferences_.assetRoot);
+    boardWidget_->setBoardTheme(preferences_.boardTheme);
     boardWidget_->setPieceSet(preferences_.pieceSet);
     if (!currentGameHasSingleHuman()) {
         currentBoardFlipped_ = preferences_.boardFlipped;
