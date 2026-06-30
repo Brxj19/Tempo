@@ -6,18 +6,23 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QCloseEvent>
+#include <QDialogButtonBox>
 #include <QDockWidget>
 #include <QFile>
 #include <QFileDialog>
+#include <QFormLayout>
 #include <QInputDialog>
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QSettings>
 #include <QStatusBar>
+#include <QStyle>
+#include <QStyleHints>
 #include <QTextStream>
 #include <QThread>
 #include <QToolBar>
+#include <QVBoxLayout>
 
 #include "engine/option.hpp"
 #include "gui/analysis_worker.hpp"
@@ -35,6 +40,7 @@
 #include "gui/panels/engine_output_panel.hpp"
 #include "gui/panels/move_list_panel.hpp"
 #include "gui/panels/tournament_panel.hpp"
+#include "gui/style_manager.hpp"
 #include "gui/tournament_worker.hpp"
 #include "gui/types.hpp"
 #include "pgn/pgn.hpp"
@@ -66,6 +72,11 @@ MainWindow::MainWindow(QWidget* parent)
     createWorkers();
     restoreWindowState();
     applyPreferences();
+    connect(qApp->styleHints(), &QStyleHints::colorSchemeChanged, this, [this]() {
+        if (preferences_.appTheme == AppTheme::FollowSystem) {
+            applyPreferences();
+        }
+    });
 
     setWindowTitle("Tempo");
 
@@ -121,15 +132,62 @@ void MainWindow::createActions() {
     stopAnalysisAction_ = new QAction("Stop Analysis", this);
     flipBoardAction_ = new QAction("Flip Board", this);
     flipBoardAction_->setCheckable(true);
+    resetLayoutAction_ = new QAction("Reset Layout", this);
+    shortcutsAction_ = new QAction("Keyboard Shortcuts", this);
     firstMoveAction_ = new QAction("First", this);
     previousMoveAction_ = new QAction("Previous", this);
     nextMoveAction_ = new QAction("Next", this);
     lastMoveAction_ = new QAction("Last", this);
 
+    newGameAction_->setShortcut(QKeySequence::New);
+    preferencesAction_->setShortcut(QKeySequence::Preferences);
+    flipBoardAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_F));
+    startAnalysisAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_A));
+    stopAnalysisAction_->setShortcut(QKeySequence(Qt::SHIFT | Qt::CTRL | Qt::Key_A));
+    positionEditorAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));
+    exportPgnAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S));
+    copyFenAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C));
+    copyEpdAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_C));
+    resetLayoutAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_L));
+    shortcutsAction_->setShortcut(QKeySequence(Qt::Key_Question));
     firstMoveAction_->setShortcut(QKeySequence(Qt::Key_Home));
     previousMoveAction_->setShortcut(QKeySequence(Qt::Key_Left));
     nextMoveAction_->setShortcut(QKeySequence(Qt::Key_Right));
     lastMoveAction_->setShortcut(QKeySequence(Qt::Key_End));
+
+    const QList<QAction*> allActions = {
+        newGameAction_, newTournamentAction_, stopTournamentAction_, exportPgnAction_,
+        copyFenAction_, copyEpdAction_, positionEditorAction_, preferencesAction_,
+        engineManagerAction_, startAnalysisAction_, stopAnalysisAction_, flipBoardAction_,
+        resetLayoutAction_, shortcutsAction_, firstMoveAction_, previousMoveAction_,
+        nextMoveAction_, lastMoveAction_
+    };
+    for (QAction* action : allActions) {
+        const QString shortcut = action->shortcut().isEmpty()
+            ? QString{}
+            : QStringLiteral(" (%1)").arg(action->shortcut().toString(QKeySequence::NativeText));
+        action->setToolTip(action->text() + shortcut);
+        action->setStatusTip(action->text() + shortcut);
+    }
+
+    newGameAction_->setIcon(style()->standardIcon(QStyle::SP_FileDialogNewFolder));
+    newTournamentAction_->setIcon(style()->standardIcon(QStyle::SP_ComputerIcon));
+    stopTournamentAction_->setIcon(style()->standardIcon(QStyle::SP_BrowserStop));
+    exportPgnAction_->setIcon(style()->standardIcon(QStyle::SP_DialogSaveButton));
+    copyFenAction_->setIcon(style()->standardIcon(QStyle::SP_FileDialogDetailedView));
+    copyEpdAction_->setIcon(style()->standardIcon(QStyle::SP_FileDialogInfoView));
+    positionEditorAction_->setIcon(style()->standardIcon(QStyle::SP_DialogOpenButton));
+    preferencesAction_->setIcon(style()->standardIcon(QStyle::SP_FileDialogContentsView));
+    engineManagerAction_->setIcon(style()->standardIcon(QStyle::SP_CommandLink));
+    startAnalysisAction_->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
+    stopAnalysisAction_->setIcon(style()->standardIcon(QStyle::SP_MediaStop));
+    flipBoardAction_->setIcon(style()->standardIcon(QStyle::SP_BrowserReload));
+    resetLayoutAction_->setIcon(style()->standardIcon(QStyle::SP_TitleBarNormalButton));
+    shortcutsAction_->setIcon(style()->standardIcon(QStyle::SP_MessageBoxQuestion));
+    firstMoveAction_->setIcon(style()->standardIcon(QStyle::SP_MediaSkipBackward));
+    previousMoveAction_->setIcon(style()->standardIcon(QStyle::SP_MediaSeekBackward));
+    nextMoveAction_->setIcon(style()->standardIcon(QStyle::SP_MediaSeekForward));
+    lastMoveAction_->setIcon(style()->standardIcon(QStyle::SP_MediaSkipForward));
 
     connect(newGameAction_, &QAction::triggered, this, &MainWindow::launchNewGameDialog);
     connect(newTournamentAction_, &QAction::triggered, this, &MainWindow::launchNewTournamentDialog);
@@ -166,8 +224,15 @@ void MainWindow::createActions() {
         startGame(request);
     });
     connect(preferencesAction_, &QAction::triggered, this, [this]() {
+        const GuiPreferences originalPreferences = preferences_;
         PreferencesDialog dialog(preferences_, this);
+        connect(&dialog, &PreferencesDialog::preferencesChanged, this, [this](const GuiPreferences& livePreferences) {
+            preferences_ = livePreferences;
+            applyPreferences();
+        });
         if (dialog.exec() != QDialog::Accepted) {
+            preferences_ = originalPreferences;
+            applyPreferences();
             return;
         }
         preferences_ = dialog.preferences();
@@ -180,6 +245,14 @@ void MainWindow::createActions() {
         savePreferences(*settings_, preferences_);
         boardWidget_->setBoardFlipped(checked);
     });
+    connect(resetLayoutAction_, &QAction::triggered, this, [this]() {
+        restoreState(QByteArray{});
+        for (QDockWidget* dock : findChildren<QDockWidget*>()) {
+            dock->show();
+        }
+        updateStatus("Layout reset");
+    });
+    connect(shortcutsAction_, &QAction::triggered, this, &MainWindow::showShortcutsOverlay);
     connect(firstMoveAction_, &QAction::triggered, this, [this]() { navigateToPly(0); });
     connect(previousMoveAction_, &QAction::triggered, this, [this]() { navigateToPly(currentPly_ - 1); });
     connect(nextMoveAction_, &QAction::triggered, this, [this]() { navigateToPly(currentPly_ + 1); });
@@ -192,6 +265,7 @@ void MainWindow::createMenus() {
     auto* fileMenu = menuBar()->addMenu("&File");
     fileMenu->addAction(newGameAction_);
     fileMenu->addAction(newTournamentAction_);
+    fileMenu->addAction(stopTournamentAction_);
     fileMenu->addAction(exportPgnAction_);
     fileMenu->addAction(copyFenAction_);
     fileMenu->addAction(copyEpdAction_);
@@ -205,6 +279,7 @@ void MainWindow::createMenus() {
 
     auto* viewMenu = menuBar()->addMenu("&View");
     viewMenu->addAction(flipBoardAction_);
+    viewMenu->addAction(resetLayoutAction_);
     viewMenu->addAction(positionEditorAction_);
     viewMenu->addAction(preferencesAction_);
 
@@ -213,6 +288,9 @@ void MainWindow::createMenus() {
     navigateMenu->addAction(previousMoveAction_);
     navigateMenu->addAction(nextMoveAction_);
     navigateMenu->addAction(lastMoveAction_);
+
+    auto* helpMenu = menuBar()->addMenu("&Help");
+    helpMenu->addAction(shortcutsAction_);
 }
 
 void MainWindow::createToolBar() {
@@ -222,6 +300,7 @@ void MainWindow::createToolBar() {
     toolbar->addAction(newTournamentAction_);
     toolbar->addAction(engineManagerAction_);
     toolbar->addAction(startAnalysisAction_);
+    toolbar->addAction(stopAnalysisAction_);
     toolbar->addSeparator();
     toolbar->addAction(firstMoveAction_);
     toolbar->addAction(previousMoveAction_);
@@ -229,6 +308,7 @@ void MainWindow::createToolBar() {
     toolbar->addAction(lastMoveAction_);
     toolbar->addSeparator();
     toolbar->addAction(flipBoardAction_);
+    toolbar->addAction(resetLayoutAction_);
 }
 
 void MainWindow::createDocks() {
@@ -329,25 +409,51 @@ void MainWindow::applyPreferences() {
     preferences_.assetRoot = normalizeAssetRoot(preferences_.assetRoot);
     preferences_.boardTheme = resolveBoardThemeId(preferences_.boardTheme, preferences_.assetRoot);
     preferences_.pieceSet = resolvePieceSetId(preferences_.pieceSet, preferences_.assetRoot);
+    applyApplicationStyle(preferences_);
     boardWidget_->setAssetRoot(preferences_.assetRoot);
     boardWidget_->setBoardTheme(preferences_.boardTheme);
     boardWidget_->setPieceSet(preferences_.pieceSet);
+    boardWidget_->setShowCoordinates(preferences_.showCoordinates);
+    boardWidget_->setShowMoveHints(preferences_.showMoveHints);
+    boardWidget_->setShowSquareHighlights(preferences_.showSquareHighlights);
+    boardWidget_->setHighContrastBoard(preferences_.highContrastBoard);
+    boardWidget_->setAnimateMoves(preferences_.animateMoves);
     if (!currentGameHasSingleHuman()) {
         currentBoardFlipped_ = preferences_.boardFlipped;
     }
     flipBoardAction_->setChecked(currentBoardFlipped_);
     boardWidget_->setBoardFlipped(currentBoardFlipped_);
 
-    if (preferences_.appTheme == AppTheme::Dark) {
-        qApp->setStyleSheet(
-            "QMainWindow, QDialog { background: #20252b; color: #f8f9fa; }"
-            "QMenuBar, QMenu, QToolBar, QDockWidget, QStatusBar, QLabel, QTableWidget { color: #f8f9fa; }"
-            "QTableWidget { background: #2b3037; gridline-color: #4b5563; }");
-    } else {
-        qApp->setStyleSheet({});
-    }
-
     refreshView();
+}
+
+void MainWindow::showShortcutsOverlay() {
+    auto* dialog = new QDialog(this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle("Keyboard Shortcuts");
+
+    auto* layout = new QVBoxLayout(dialog);
+    auto* form = new QFormLayout;
+    const QList<QAction*> actions = {
+        newGameAction_, newTournamentAction_, startAnalysisAction_, stopAnalysisAction_,
+        positionEditorAction_, preferencesAction_, flipBoardAction_, firstMoveAction_,
+        previousMoveAction_, nextMoveAction_, lastMoveAction_, exportPgnAction_,
+        copyFenAction_, copyEpdAction_, resetLayoutAction_
+    };
+    for (QAction* action : actions) {
+        if (action->shortcut().isEmpty()) {
+            continue;
+        }
+        form->addRow(action->shortcut().toString(QKeySequence::NativeText), new QLabel(action->text(), dialog));
+    }
+    layout->addLayout(form);
+
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::close);
+    connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::close);
+    layout->addWidget(buttons);
+    dialog->setModal(false);
+    dialog->show();
 }
 
 void MainWindow::loadEngineRegistry() {
@@ -458,6 +564,7 @@ void MainWindow::startGame(const tempo::gui::GameStartRequest& request) {
 
 void MainWindow::startAnalysis() {
     if (engines_.empty()) {
+        engineOutputPanel_->setStatusMessage("No engines registered. Add one in Engine Manager to analyze.");
         QMessageBox::information(this, "No Engines", "Register an engine first.");
         return;
     }
@@ -493,6 +600,7 @@ void MainWindow::startAnalysis() {
 
     analysisActive_ = true;
     engineOutputPanel_->clearLines();
+    engineOutputPanel_->setStatusMessage("Engine is analyzing the current position...");
     tempo::gui::AnalysisStartRequest request;
     request.engine = *it;
     request.multiPv = multiPv;
@@ -628,6 +736,16 @@ void MainWindow::refreshView() {
         modeLabel_->setText("Mode: Engine Match");
     } else {
         modeLabel_->setText("Mode: Hotseat");
+    }
+
+    if (analysisActive_) {
+        engineOutputPanel_->setStatusMessage("Engine is analyzing the current position...");
+    } else if (latestGameState_.engineTurn) {
+        engineOutputPanel_->setStatusMessage("Engine is thinking...");
+    } else if (engines_.empty()) {
+        engineOutputPanel_->setStatusMessage("No engines registered yet.");
+    } else {
+        engineOutputPanel_->setStatusMessage("No engine output for the current position.");
     }
 
     updateStatus();

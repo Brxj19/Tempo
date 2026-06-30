@@ -7,6 +7,7 @@
 class QLabel;
 class QListWidget;
 class QTableWidget;
+class QStackedWidget;
 
 namespace tempo::gui {
 
@@ -22,6 +23,7 @@ signals:
     void completedGameSelected(int index);
 
 private:
+    QLabel* emptyLabel_ = nullptr;
     QLabel* summaryLabel_ = nullptr;
     QLabel* sprtLabel_ = nullptr;
     QTableWidget* standingsTable_ = nullptr;

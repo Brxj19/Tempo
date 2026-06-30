@@ -11,22 +11,32 @@ namespace tempo::gui {
 TournamentPanel::TournamentPanel(QWidget* parent)
     : QWidget(parent) {
     auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(12, 12, 12, 12);
+    layout->setSpacing(8);
 
+    emptyLabel_ = new QLabel("No tournament running.", this);
+    emptyLabel_->setProperty("tempoRole", "secondary");
+    emptyLabel_->setWordWrap(true);
     summaryLabel_ = new QLabel(this);
+    summaryLabel_->setProperty("tempoRole", "chip");
     sprtLabel_ = new QLabel(this);
+    sprtLabel_->setProperty("tempoRole", "secondary");
     standingsTable_ = new QTableWidget(this);
     standingsTable_->setColumnCount(6);
     standingsTable_->setHorizontalHeaderLabels({"Engine", "Pts", "Games", "W", "D", "L"});
     standingsTable_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     standingsTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    standingsTable_->setAlternatingRowColors(true);
 
     crosstableTable_ = new QTableWidget(this);
     crosstableTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     crosstableTable_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    crosstableTable_->setAlternatingRowColors(true);
 
     runningList_ = new QListWidget(this);
     completedList_ = new QListWidget(this);
 
+    layout->addWidget(emptyLabel_);
     layout->addWidget(summaryLabel_);
     layout->addWidget(sprtLabel_);
     layout->addWidget(new QLabel("Standings", this));
@@ -43,9 +53,28 @@ TournamentPanel::TournamentPanel(QWidget* parent)
             emit completedGameSelected(row);
         }
     });
+
+    summaryLabel_->hide();
+    sprtLabel_->hide();
+    standingsTable_->hide();
+    crosstableTable_->hide();
+    runningList_->hide();
+    completedList_->hide();
 }
 
 void TournamentPanel::setSnapshot(const tempo::tournament::TournamentSnapshot& snapshot) {
+    const bool active = snapshot.scheduledGames > 0;
+    emptyLabel_->setVisible(!active);
+    summaryLabel_->setVisible(active);
+    sprtLabel_->setVisible(active);
+    standingsTable_->setVisible(active);
+    crosstableTable_->setVisible(active);
+    runningList_->setVisible(active);
+    completedList_->setVisible(active);
+    if (!active) {
+        return;
+    }
+
     summaryLabel_->setText(QString("Completed %1 / %2")
         .arg(snapshot.completedGamesCount)
         .arg(snapshot.scheduledGames));

@@ -45,6 +45,7 @@ private:
     void restoreWindowState();
     void saveWindowState();
     void applyPreferences();
+    void showShortcutsOverlay();
     void loadEngineRegistry();
     void saveEngineRegistry();
     void launchNewGameDialog();
@@ -108,6 +109,8 @@ private:
     QAction* startAnalysisAction_ = nullptr;
     QAction* stopAnalysisAction_ = nullptr;
     QAction* flipBoardAction_ = nullptr;
+    QAction* resetLayoutAction_ = nullptr;
+    QAction* shortcutsAction_ = nullptr;
     QAction* firstMoveAction_ = nullptr;
     QAction* previousMoveAction_ = nullptr;
     QAction* nextMoveAction_ = nullptr;

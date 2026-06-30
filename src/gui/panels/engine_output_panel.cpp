@@ -1,6 +1,7 @@
 #include "gui/panels/engine_output_panel.hpp"
 
 #include <QHeaderView>
+#include <QLabel>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -8,7 +9,13 @@ namespace tempo::gui {
 
 EngineOutputPanel::EngineOutputPanel(QWidget* parent) : QWidget(parent) {
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setContentsMargins(12, 12, 12, 12);
+    layout->setSpacing(8);
+
+    placeholderLabel_ = new QLabel("No engine output yet.", this);
+    placeholderLabel_->setProperty("tempoRole", "secondary");
+    placeholderLabel_->setWordWrap(true);
+    layout->addWidget(placeholderLabel_);
 
     table_ = new QTableWidget(this);
     table_->setColumnCount(8);
@@ -23,11 +30,20 @@ EngineOutputPanel::EngineOutputPanel(QWidget* parent) : QWidget(parent) {
     table_->horizontalHeader()->setSectionResizeMode(7, QHeaderView::Stretch);
     table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table_->setSelectionMode(QAbstractItemView::NoSelection);
+    table_->setAlternatingRowColors(true);
     layout->addWidget(table_);
+
+    updatePlaceholderVisibility();
 }
 
 void EngineOutputPanel::clearLines() {
     table_->setRowCount(0);
+    setStatusMessage("No engine output yet.");
+}
+
+void EngineOutputPanel::setStatusMessage(const QString& message) {
+    placeholderLabel_->setText(message);
+    updatePlaceholderVisibility();
 }
 
 void EngineOutputPanel::updateLine(const tempo::gui::EngineOutputLine& line) {
@@ -51,6 +67,7 @@ void EngineOutputPanel::updateLine(const tempo::gui::EngineOutputLine& line) {
         }
         item->setText(values[column]);
     }
+    updatePlaceholderVisibility();
 }
 
 int EngineOutputPanel::rowForLine(const QString& source, int multiPv) {
@@ -67,6 +84,12 @@ int EngineOutputPanel::rowForLine(const QString& source, int multiPv) {
     const int row = table_->rowCount();
     table_->insertRow(row);
     return row;
+}
+
+void EngineOutputPanel::updatePlaceholderVisibility() {
+    const bool empty = table_->rowCount() == 0;
+    placeholderLabel_->setVisible(empty);
+    table_->setVisible(!empty);
 }
 
 }  // namespace tempo::gui

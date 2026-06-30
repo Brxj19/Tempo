@@ -8,7 +8,7 @@ namespace tempo::gui {
 
 MoveListPanel::MoveListPanel(QWidget* parent) : QWidget(parent) {
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setContentsMargins(12, 12, 12, 12);
 
     table_ = new QTableWidget(this);
     table_->setColumnCount(2);
@@ -17,6 +17,7 @@ MoveListPanel::MoveListPanel(QWidget* parent) : QWidget(parent) {
     table_->verticalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     table_->setSelectionBehavior(QAbstractItemView::SelectItems);
     table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table_->setAlternatingRowColors(true);
     layout->addWidget(table_);
 
     connect(table_, &QTableWidget::cellClicked, this, [this](int row, int column) {

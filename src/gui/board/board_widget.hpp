@@ -16,6 +16,7 @@
 #include "core/board.hpp"
 #include "gui/board/board_theme_registry.hpp"
 #include "gui/board/piece_set_registry.hpp"
+#include "gui/style_manager.hpp"
 
 class QPainter;
 
@@ -28,6 +29,12 @@ public:
     enum class InteractionMode {
         Play,
         Edit
+    };
+
+    enum class InteractionState {
+        Idle,
+        Selected,
+        Dragging
     };
 
     explicit BoardWidget(QWidget* parent = nullptr);
@@ -43,6 +50,11 @@ public:
     void setAssetRoot(const QString& assetRoot);
     void setEditPieces(const std::array<tempo::core::Piece, 64>& pieces);
     void setEditSideToMove(tempo::core::Color sideToMove);
+    void setShowCoordinates(bool enabled);
+    void setShowMoveHints(bool enabled);
+    void setShowSquareHighlights(bool enabled);
+    void setHighContrastBoard(bool enabled);
+    void setAnimateMoves(bool enabled);
 
 signals:
     void moveRequested(const tempo::core::Move& move);
@@ -68,6 +80,9 @@ private:
     [[nodiscard]] std::optional<tempo::core::Move> chooseMove(
         const std::vector<tempo::core::Move>& candidates,
         const QPoint& screenPoint);
+    void resetTransientState();
+    void clearSelection();
+    void selectSquare(tempo::core::Square square);
     void handlePlayPress(tempo::core::Square square);
     void handlePlayRelease(tempo::core::Square square, const QPoint& screenPoint);
     [[nodiscard]] tempo::core::Piece pieceAtForDisplay(tempo::core::Square square) const;
@@ -81,13 +96,21 @@ private:
     std::optional<tempo::core::Move> lastMove_;
     std::optional<tempo::core::Square> selectedSquare_;
     std::optional<tempo::core::Square> dragSquare_;
+    std::optional<tempo::core::Square> hoveredSquare_;
+    std::optional<tempo::core::Square> pressedSquare_;
+    std::optional<tempo::core::Square> selectionBeforePress_;
     std::optional<tempo::core::Piece> draggedPiece_;
     QPoint pressPosition_;
     QPoint dragPosition_;
-    bool dragging_ = false;
+    InteractionState interactionState_ = InteractionState::Idle;
     bool boardFlipped_ = false;
     bool interactive_ = true;
     InteractionMode mode_ = InteractionMode::Play;
+    bool showCoordinates_ = true;
+    bool showMoveHints_ = true;
+    bool showSquareHighlights_ = true;
+    bool highContrastBoard_ = false;
+    bool animateMoves_ = true;
     QString boardThemeId_ = "classic";
     QString pieceSetId_;
     QString assetRoot_;

@@ -1,20 +1,33 @@
 #include "gui/panels/clock_panel.hpp"
 
+#include <QApplication>
 #include <QGridLayout>
 #include <QLabel>
+#include <QStyle>
 
 namespace tempo::gui {
 
 ClockPanel::ClockPanel(QWidget* parent) : QWidget(parent) {
     auto* layout = new QGridLayout(this);
+    layout->setContentsMargins(12, 12, 12, 12);
+    layout->setHorizontalSpacing(12);
+    layout->setVerticalSpacing(12);
     whiteName_ = new QLabel("White", this);
     whiteClock_ = new QLabel("--:--", this);
     blackName_ = new QLabel("Black", this);
     blackClock_ = new QLabel("--:--", this);
+    whiteName_->setProperty("tempoRole", "secondary");
+    blackName_->setProperty("tempoRole", "secondary");
+    whiteClock_->setProperty("tempoRole", "clock");
+    blackClock_->setProperty("tempoRole", "clock");
 
     QFont font = whiteClock_->font();
     font.setPointSizeF(font.pointSizeF() + 4.0);
     font.setBold(true);
+    const QString monoFamily = qApp->property("tempo/monoFontFamily").toString();
+    if (!monoFamily.isEmpty()) {
+        font.setFamily(monoFamily);
+    }
     whiteClock_->setFont(font);
     blackClock_->setFont(font);
 
@@ -60,11 +73,12 @@ void ClockPanel::applyWarningStyle(
     const tempo::match::ClockState& state,
     int thresholdMs,
     bool active) {
-    if (active && state.remainingMs.has_value() && *state.remainingMs <= thresholdMs) {
-        label->setStyleSheet("color: #d62828;");
-    } else {
-        label->setStyleSheet({});
-    }
+    label->setProperty("tempoActive", active);
+    label->setProperty(
+        "tempoWarning",
+        active && state.remainingMs.has_value() && *state.remainingMs <= thresholdMs);
+    label->style()->unpolish(label);
+    label->style()->polish(label);
 }
 
 }  // namespace tempo::gui

@@ -235,6 +235,9 @@ std::vector<PieceSet> discoverPieceSets(const QString& userAssetRoot) {
 
 QString defaultPieceSetId(const QString& userAssetRoot) {
     const auto pieceSets = discoverPieceSets(userAssetRoot);
+    if (const PieceSet* pieceSet = findPieceSetById(pieceSets, QStringLiteral("cburnett"))) {
+        return pieceSet->id;
+    }
     if (const PieceSet* pieceSet = findPieceSetById(pieceSets, QStringLiteral("rhosgfx"))) {
         return pieceSet->id;
     }
