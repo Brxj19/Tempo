@@ -8,6 +8,7 @@
 #include "gui/settings.hpp"
 
 class QComboBox;
+class QLabel;
 class QLineEdit;
 class QSpinBox;
 
@@ -55,6 +56,7 @@ private:
     QSpinBox* winThresholdSpin_ = nullptr;
     QSpinBox* winStreakSpin_ = nullptr;
     QSpinBox* maxMovesSpin_ = nullptr;
+    QLabel* validationLabel_ = nullptr;
 };
 
 }  // namespace tempo::gui

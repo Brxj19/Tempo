@@ -13,6 +13,7 @@
 #include <QListView>
 #include <QListWidget>
 #include <QPushButton>
+#include <QSlider>
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QVBoxLayout>
@@ -82,6 +83,8 @@ PreferencesDialog::PreferencesDialog(const GuiPreferences& preferences, QWidget*
       initialPreferences_(preferences) {
     setWindowTitle("Preferences");
     resize(1120, 760);
+    setAccessibleName(QStringLiteral("Preferences dialog"));
+    setAccessibleDescription(QStringLiteral("Adjust application, board, clock, and sound preferences with a live board preview."));
 
     auto* rootLayout = new QVBoxLayout(this);
     auto* bodyLayout = new QHBoxLayout;
@@ -92,6 +95,7 @@ PreferencesDialog::PreferencesDialog(const GuiPreferences& preferences, QWidget*
     categoryList_->setProperty("tempoRole", "sidebar");
     categoryList_->setFixedWidth(180);
     categoryList_->addItems({"Display", "Board && Pieces", "Clock", "Sound"});
+    categoryList_->setAccessibleName(QStringLiteral("Preference categories"));
     bodyLayout->addWidget(categoryList_);
 
     pageStack_ = new QStackedWidget(this);
@@ -105,6 +109,7 @@ PreferencesDialog::PreferencesDialog(const GuiPreferences& preferences, QWidget*
         preferences.appTheme == AppTheme::FollowSystem ? 0 :
         preferences.appTheme == AppTheme::Light ? 1 : 2);
     displayLayout->addRow("App Theme", appThemeBox_);
+    appThemeBox_->setAccessibleName(QStringLiteral("Application theme"));
     pageStack_->addWidget(displayPage);
 
     auto* boardPage = new QWidget(this);
@@ -113,6 +118,7 @@ PreferencesDialog::PreferencesDialog(const GuiPreferences& preferences, QWidget*
     auto* selectorsLayout = new QVBoxLayout;
     auto* assetPathLayout = new QHBoxLayout;
     assetRootEdit_ = new QLineEdit(preferences.assetRoot, boardPage);
+    assetRootEdit_->setAccessibleName(QStringLiteral("External asset root"));
     auto* browseButton = new QPushButton("Browse…", boardPage);
     auto* clearButton = new QPushButton("Clear", boardPage);
     assetPathLayout->addWidget(new QLabel("External Asset Root", boardPage));
@@ -123,10 +129,12 @@ PreferencesDialog::PreferencesDialog(const GuiPreferences& preferences, QWidget*
 
     selectorsLayout->addWidget(new QLabel("Piece Sets", boardPage));
     pieceSetList_ = createIconList(boardPage);
+    pieceSetList_->setAccessibleName(QStringLiteral("Piece set picker"));
     selectorsLayout->addWidget(pieceSetList_, 1);
 
     selectorsLayout->addWidget(new QLabel("Board Themes", boardPage));
     boardThemeList_ = createIconList(boardPage);
+    boardThemeList_->setAccessibleName(QStringLiteral("Board theme picker"));
     selectorsLayout->addWidget(boardThemeList_, 1);
     boardLayout->addLayout(selectorsLayout, 2);
 
@@ -138,6 +146,7 @@ PreferencesDialog::PreferencesDialog(const GuiPreferences& preferences, QWidget*
     previewBoard_->setLastMove(previewLastMove());
     previewBoard_->setInteractive(false);
     previewBoard_->setMinimumSize(360, 360);
+    previewBoard_->setAccessibleName(QStringLiteral("Preferences preview board"));
     previewLayout->addWidget(previewBoard_, 1);
 
     auto* previewOptions = new QFormLayout;
@@ -151,11 +160,26 @@ PreferencesDialog::PreferencesDialog(const GuiPreferences& preferences, QWidget*
     highContrastCheck_->setChecked(preferences.highContrastBoard);
     animateMovesCheck_ = new QCheckBox("Animate Moves", previewGroup);
     animateMovesCheck_->setChecked(preferences.animateMoves);
+    boardScaleSlider_ = new QSlider(Qt::Horizontal, previewGroup);
+    boardScaleSlider_->setRange(72, 100);
+    boardScaleSlider_->setValue(preferences.boardScalePercent);
+    boardScaleSlider_->setTickPosition(QSlider::TicksBelow);
+    boardScaleSlider_->setTickInterval(4);
+    boardScaleSpin_ = new QSpinBox(previewGroup);
+    boardScaleSpin_->setRange(72, 100);
+    boardScaleSpin_->setSuffix("%");
+    boardScaleSpin_->setValue(preferences.boardScalePercent);
+    auto* boardScaleRow = new QWidget(previewGroup);
+    auto* boardScaleLayout = new QHBoxLayout(boardScaleRow);
+    boardScaleLayout->setContentsMargins(0, 0, 0, 0);
+    boardScaleLayout->addWidget(boardScaleSlider_, 1);
+    boardScaleLayout->addWidget(boardScaleSpin_);
     previewOptions->addRow(showCoordinatesCheck_);
     previewOptions->addRow(showMoveHintsCheck_);
     previewOptions->addRow(showHighlightsCheck_);
     previewOptions->addRow(highContrastCheck_);
     previewOptions->addRow(animateMovesCheck_);
+    previewOptions->addRow("Board Size", boardScaleRow);
     previewLayout->addLayout(previewOptions);
     previewLayout->addWidget(new QLabel(
         "Theme, piece set, board theme, coordinates, hints, highlights, contrast, and animation all update instantly here.",
@@ -193,6 +217,12 @@ PreferencesDialog::PreferencesDialog(const GuiPreferences& preferences, QWidget*
     soundLayout->addRow(soundMutedCheck_);
     soundLayout->addRow("Sound Set", soundSetBox_);
     soundLayout->addRow("Volume", soundVolumeSpin_);
+    auto* soundNote = new QLabel(
+        "Tempo uses the bundled sound sets when playback support is available. If this build cannot play audio, these settings still persist and the app stays silent instead of failing.",
+        soundPage);
+    soundNote->setWordWrap(true);
+    soundNote->setProperty("tempoRole", "secondary");
+    soundLayout->addRow(soundNote);
     pageStack_->addWidget(soundPage);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
@@ -232,6 +262,9 @@ PreferencesDialog::PreferencesDialog(const GuiPreferences& preferences, QWidget*
     connect(showHighlightsCheck_, &QCheckBox::toggled, this, [this]() { updatePreview(); emitLivePreferences(); });
     connect(highContrastCheck_, &QCheckBox::toggled, this, [this]() { updatePreview(); emitLivePreferences(); });
     connect(animateMovesCheck_, &QCheckBox::toggled, this, [this]() { updatePreview(); emitLivePreferences(); });
+    connect(boardScaleSlider_, &QSlider::valueChanged, boardScaleSpin_, &QSpinBox::setValue);
+    connect(boardScaleSpin_, QOverload<int>::of(&QSpinBox::valueChanged), boardScaleSlider_, &QSlider::setValue);
+    connect(boardScaleSlider_, &QSlider::valueChanged, this, [this]() { updatePreview(); emitLivePreferences(); });
     connect(baseMinutesSpin_, QOverload<int>::of(&QSpinBox::valueChanged), this, &PreferencesDialog::emitLivePreferences);
     connect(incrementSecondsSpin_, QOverload<int>::of(&QSpinBox::valueChanged), this, &PreferencesDialog::emitLivePreferences);
     connect(lowTimeWarningSpin_, QOverload<int>::of(&QSpinBox::valueChanged), this, &PreferencesDialog::emitLivePreferences);
@@ -239,9 +272,35 @@ PreferencesDialog::PreferencesDialog(const GuiPreferences& preferences, QWidget*
     connect(soundMutedCheck_, &QCheckBox::toggled, this, &PreferencesDialog::emitLivePreferences);
     connect(soundSetBox_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &PreferencesDialog::emitLivePreferences);
     connect(soundVolumeSpin_, QOverload<int>::of(&QSpinBox::valueChanged), this, &PreferencesDialog::emitLivePreferences);
+    connect(soundEnabledCheck_, &QCheckBox::toggled, this, [this](bool enabled) {
+        soundMutedCheck_->setEnabled(enabled);
+        soundSetBox_->setEnabled(enabled);
+        soundVolumeSpin_->setEnabled(enabled);
+    });
+    soundMutedCheck_->setEnabled(soundEnabledCheck_->isChecked());
+    soundSetBox_->setEnabled(soundEnabledCheck_->isChecked());
+    soundVolumeSpin_->setEnabled(soundEnabledCheck_->isChecked());
 
     categoryList_->setCurrentRow(0);
     rebuildAssetLists();
+
+    QWidget::setTabOrder(categoryList_, appThemeBox_);
+    QWidget::setTabOrder(appThemeBox_, assetRootEdit_);
+    QWidget::setTabOrder(assetRootEdit_, pieceSetList_);
+    QWidget::setTabOrder(pieceSetList_, boardThemeList_);
+    QWidget::setTabOrder(boardThemeList_, showCoordinatesCheck_);
+    QWidget::setTabOrder(showCoordinatesCheck_, showMoveHintsCheck_);
+    QWidget::setTabOrder(showMoveHintsCheck_, showHighlightsCheck_);
+    QWidget::setTabOrder(showHighlightsCheck_, highContrastCheck_);
+    QWidget::setTabOrder(highContrastCheck_, animateMovesCheck_);
+    QWidget::setTabOrder(animateMovesCheck_, boardScaleSlider_);
+    QWidget::setTabOrder(boardScaleSlider_, baseMinutesSpin_);
+    QWidget::setTabOrder(baseMinutesSpin_, incrementSecondsSpin_);
+    QWidget::setTabOrder(incrementSecondsSpin_, lowTimeWarningSpin_);
+    QWidget::setTabOrder(lowTimeWarningSpin_, soundEnabledCheck_);
+    QWidget::setTabOrder(soundEnabledCheck_, soundMutedCheck_);
+    QWidget::setTabOrder(soundMutedCheck_, soundSetBox_);
+    QWidget::setTabOrder(soundSetBox_, soundVolumeSpin_);
 }
 
 GuiPreferences PreferencesDialog::preferences() const {
@@ -277,6 +336,7 @@ GuiPreferences PreferencesDialog::currentPreferences() const {
     updated.showSquareHighlights = showHighlightsCheck_->isChecked();
     updated.highContrastBoard = highContrastCheck_->isChecked();
     updated.animateMoves = animateMovesCheck_->isChecked();
+    updated.boardScalePercent = boardScaleSlider_->value();
     updated.soundsEnabled = soundEnabledCheck_->isChecked();
     updated.soundsMuted = soundMutedCheck_->isChecked();
     updated.soundVolume = soundVolumeSpin_->value();
@@ -327,6 +387,7 @@ void PreferencesDialog::updatePreview() {
     previewBoard_->setShowSquareHighlights(prefs.showSquareHighlights);
     previewBoard_->setHighContrastBoard(prefs.highContrastBoard);
     previewBoard_->setAnimateMoves(prefs.animateMoves);
+    previewBoard_->setBoardScalePercent(prefs.boardScalePercent);
 }
 
 void PreferencesDialog::selectItemById(QListWidget* listWidget, const QString& id) {

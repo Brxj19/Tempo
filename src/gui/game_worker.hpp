@@ -25,6 +25,7 @@ signals:
 public slots:
     void startGame(const tempo::gui::GameStartRequest& request);
     void submitHumanMove(const tempo::core::Move& move);
+    void resign(tempo::core::Color side);
     void stopGame();
     void exportPgn(const QString& path);
 

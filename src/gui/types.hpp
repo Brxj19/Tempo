@@ -61,6 +61,8 @@ struct EngineProbeResult {
 };
 
 inline void registerGuiMetaTypes() {
+    qRegisterMetaType<tempo::core::Move>("tempo::core::Move");
+    qRegisterMetaType<tempo::core::Color>("tempo::core::Color");
     qRegisterMetaType<tempo::gui::GameStartRequest>("tempo::gui::GameStartRequest");
     qRegisterMetaType<tempo::gui::GameStateUpdate>("tempo::gui::GameStateUpdate");
     qRegisterMetaType<tempo::gui::AnalysisStartRequest>("tempo::gui::AnalysisStartRequest");
@@ -74,6 +76,8 @@ inline void registerGuiMetaTypes() {
 
 }  // namespace tempo::gui
 
+Q_DECLARE_METATYPE(tempo::core::Move)
+Q_DECLARE_METATYPE(tempo::core::Color)
 Q_DECLARE_METATYPE(tempo::gui::GameStartRequest)
 Q_DECLARE_METATYPE(tempo::gui::GameStateUpdate)
 Q_DECLARE_METATYPE(tempo::gui::AnalysisStartRequest)

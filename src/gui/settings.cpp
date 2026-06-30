@@ -35,6 +35,7 @@ GuiPreferences loadPreferences(QSettings& settings) {
     preferences.showSquareHighlights = settings.value("preferences/showSquareHighlights", preferences.showSquareHighlights).toBool();
     preferences.highContrastBoard = settings.value("preferences/highContrastBoard", preferences.highContrastBoard).toBool();
     preferences.animateMoves = settings.value("preferences/animateMoves", preferences.animateMoves).toBool();
+    preferences.boardScalePercent = settings.value("preferences/boardScalePercent", preferences.boardScalePercent).toInt();
     preferences.soundsEnabled = settings.value("preferences/soundsEnabled", preferences.soundsEnabled).toBool();
     preferences.soundsMuted = settings.value("preferences/soundsMuted", preferences.soundsMuted).toBool();
     preferences.soundVolume = settings.value("preferences/soundVolume", preferences.soundVolume).toInt();
@@ -62,6 +63,7 @@ void savePreferences(QSettings& settings, const GuiPreferences& preferences) {
     settings.setValue("preferences/showSquareHighlights", preferences.showSquareHighlights);
     settings.setValue("preferences/highContrastBoard", preferences.highContrastBoard);
     settings.setValue("preferences/animateMoves", preferences.animateMoves);
+    settings.setValue("preferences/boardScalePercent", preferences.boardScalePercent);
     settings.setValue("preferences/soundsEnabled", preferences.soundsEnabled);
     settings.setValue("preferences/soundsMuted", preferences.soundsMuted);
     settings.setValue("preferences/soundVolume", preferences.soundVolume);

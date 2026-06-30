@@ -18,7 +18,8 @@ Use this checklist when manually verifying the Qt Widgets GUI after engine integ
 ## Phase 7.5 Theme / Preferences
 
 - Open Preferences and confirm the category sidebar switches between Display, Board & Pieces, Clock, and Sound pages.
-- On the Board & Pieces page, change the piece set, board theme, coordinates toggle, move-hint toggle, highlight toggle, high-contrast toggle, and animation toggle; confirm the embedded preview board updates immediately for each change.
+- On the Board & Pieces page, change the piece set, board theme, coordinates toggle, move-hint toggle, highlight toggle, high-contrast toggle, animation toggle, and board-size control; confirm the embedded preview board updates immediately for each change.
+- Pick at least one colour theme and one texture theme and confirm both render correctly in the embedded preview and the main board.
 - Change App Theme to Follow System, Light, and Dark; confirm the main window updates live with no restart.
 - Change sound enable/mute/set/volume controls and confirm the values persist after closing and reopening the app.
 - Change board/piece/theme preferences, close the dialog with Cancel, and confirm the main window returns to the prior settings.
@@ -28,9 +29,16 @@ Use this checklist when manually verifying the Qt Widgets GUI after engine integ
 
 - Confirm toolbar and menu actions all show an icon and tooltip.
 - Press `?` and confirm the keyboard-shortcuts overlay appears.
+- Press `F1` and confirm the same keyboard-shortcuts overlay appears.
 - Confirm move list, clocks, engine output, and tournament panels all show sensible empty/busy text when idle.
 - Start analysis or a human-vs-engine game and confirm the engine output panel switches from its empty state to live rows once output arrives.
 - Confirm the low-time clock warning uses the emphasized warning style and the active side is visually distinguished.
+
+## Phase 7.5 Accessibility
+
+- Use only the keyboard to move focus through the board, move list, and the main dialog controls; confirm the focus ring is always visible.
+- With the board focused, use `Shift` + arrow keys to move the board focus square, `Enter` or `Space` to select/play, and `Esc` to clear; confirm the board is fully operable without the mouse.
+- Use the move list with the keyboard and confirm changing the selected move updates the displayed board position.
 
 ## Responsiveness
 

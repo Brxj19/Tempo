@@ -53,6 +53,12 @@ int orientedRank(tempo::core::Square square, bool flipped) {
     return flipped ? rank : 7 - rank;
 }
 
+tempo::core::Square squareFromOriented(int orientedFileIndex, int orientedRankIndex, bool flipped) {
+    const int file = flipped ? 7 - orientedFileIndex : orientedFileIndex;
+    const int rank = flipped ? orientedRankIndex : 7 - orientedRankIndex;
+    return tempo::core::makeSquare(file, rank);
+}
+
 }  // namespace
 
 BoardWidget::BoardWidget(QWidget* parent)
@@ -60,12 +66,33 @@ BoardWidget::BoardWidget(QWidget* parent)
       board_(tempo::core::standardRules().initialBoard()),
       pieceSetId_(defaultPieceSetId()) {
     setMouseTracking(true);
+    setFocusPolicy(Qt::StrongFocus);
+    setAccessibleName(QStringLiteral("Chess board"));
+    setAccessibleDescription(QStringLiteral("Interactive board. Use Shift plus arrow keys to move focus, Enter or Space to select and play, and Escape to clear the current selection."));
     resolveCurrentAssets();
+    keyboardFocusSquare_ = tempo::core::Square::E2;
 }
 
 void BoardWidget::setBoard(const tempo::core::Board& board) {
+    const bool boardChanged =
+        board_.zobrist() != board.zobrist() ||
+        board_.halfmoveClock() != board.halfmoveClock() ||
+        board_.fullmoveNumber() != board.fullmoveNumber() ||
+        board_.variant() != board.variant();
+    if (boardChanged) {
+        stopPieceAnimation();
+    }
     board_ = board;
-    resetTransientState();
+    if (!keyboardFocusSquare_.has_value() || !tempo::core::isValidSquare(*keyboardFocusSquare_)) {
+        if (const auto kingSquare = board_.kingSquare(board_.sideToMove()); kingSquare.has_value()) {
+            keyboardFocusSquare_ = *kingSquare;
+        } else {
+            keyboardFocusSquare_ = tempo::core::Square::E4;
+        }
+    }
+    if (boardChanged) {
+        resetTransientState();
+    }
     update();
 }
 
@@ -169,7 +196,29 @@ void BoardWidget::setHighContrastBoard(bool enabled) {
 
 void BoardWidget::setAnimateMoves(bool enabled) {
     animateMoves_ = enabled;
-    Q_UNUSED(animateMoves_);
+}
+
+void BoardWidget::setBoardScalePercent(int scalePercent) {
+    boardScalePercent_ = std::clamp(scalePercent, 72, 100);
+    updateGeometry();
+    update();
+}
+
+void BoardWidget::animateMove(const tempo::core::Move& move) {
+    if (!animateMoves_) {
+        return;
+    }
+
+    const tempo::core::Piece movedPiece = board_.pieceAt(move.to);
+    if (movedPiece.isNone()) {
+        return;
+    }
+
+    startPieceAnimation(
+        movedPiece,
+        move.to,
+        squareRect(move.from).center(),
+        squareRect(move.to).center());
 }
 
 void BoardWidget::paintEvent(QPaintEvent*) {
@@ -210,7 +259,7 @@ void BoardWidget::paintEvent(QPaintEvent*) {
                 for (int file = 0; file < 8; ++file) {
                     const tempo::core::Square square = tempo::core::makeSquare(file, rank);
                     const QRect squareBox = squareRect(square);
-                    const QColor baseColor = ((file + rank) % 2 == 0) ? effectiveLightSquare : effectiveDarkSquare;
+                    const QColor baseColor = ((file + rank) % 2 == 0) ? effectiveDarkSquare : effectiveLightSquare;
                     painter.fillRect(squareBox, baseColor);
                 }
             }
@@ -220,7 +269,7 @@ void BoardWidget::paintEvent(QPaintEvent*) {
             for (int file = 0; file < 8; ++file) {
                 const tempo::core::Square square = tempo::core::makeSquare(file, rank);
                 const QRect squareBox = squareRect(square);
-                const QColor baseColor = ((file + rank) % 2 == 0) ? effectiveLightSquare : effectiveDarkSquare;
+                const QColor baseColor = ((file + rank) % 2 == 0) ? effectiveDarkSquare : effectiveLightSquare;
                 painter.fillRect(squareBox, baseColor);
             }
         }
@@ -244,29 +293,34 @@ void BoardWidget::paintEvent(QPaintEvent*) {
             drawSquareHighlight(*selectedSquare_, selectedColor);
         }
         if (showMoveHints_) {
-        for (const tempo::core::Move& move : movesFrom(*selectedSquare_)) {
-            const QRect squareBox = squareRect(move.to);
-            const bool capture =
-                move.type == tempo::core::MoveType::EnPassant ||
-                !pieceAtForDisplay(move.to).isNone();
-            if (capture) {
-                const int inset = std::max(3, size / 12);
-                painter.setBrush(Qt::NoBrush);
-                painter.setPen(QPen(captureHintColor, std::max(3, size / 18)));
-                painter.drawEllipse(squareBox.adjusted(inset, inset, -inset, -inset));
-            } else {
-                const int radius = std::max(6, size / 8);
-                painter.setBrush(quietHintColor);
-                painter.setPen(Qt::NoPen);
-                painter.drawEllipse(squareBox.center(), radius, radius);
+            for (const tempo::core::Move& move : movesFrom(*selectedSquare_)) {
+                const QRect squareBox = squareRect(move.to);
+                const bool capture =
+                    move.type == tempo::core::MoveType::EnPassant ||
+                    !pieceAtForDisplay(move.to).isNone();
+                if (capture) {
+                    const int inset = std::max(3, size / 12);
+                    painter.setBrush(Qt::NoBrush);
+                    painter.setPen(QPen(captureHintColor, std::max(3, size / 18)));
+                    painter.drawEllipse(squareBox.adjusted(inset, inset, -inset, -inset));
+                } else {
+                    const int radius = std::max(6, size / 8);
+                    painter.setBrush(quietHintColor);
+                    painter.setPen(Qt::NoPen);
+                    painter.drawEllipse(squareBox.center(), radius, radius);
+                }
             }
-        }
         }
     }
     if (showSquareHighlights_ &&
         interactionState_ == InteractionState::Dragging &&
         hoveredSquare_.has_value()) {
         drawSquareHighlight(*hoveredSquare_, hoverColor);
+    }
+    if (hasFocus() && keyboardFocusSquare_.has_value()) {
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(tokens.accent, std::max(2, size / 18)));
+        painter.drawRect(squareRect(*keyboardFocusSquare_).adjusted(2, 2, -2, -2));
     }
 
     if (showCoordinates_) {
@@ -294,6 +348,9 @@ void BoardWidget::paintEvent(QPaintEvent*) {
                 continue;
             }
 
+            if (animatedHiddenSquare_.has_value() && *animatedHiddenSquare_ == square) {
+                continue;
+            }
             if (interactionState_ == InteractionState::Dragging &&
                 dragSquare_.has_value() &&
                 *dragSquare_ == square) {
@@ -308,6 +365,14 @@ void BoardWidget::paintEvent(QPaintEvent*) {
         QRect dragRect(dragPosition_.x() - size / 2, dragPosition_.y() - size / 2, size, size);
         drawPiece(painter, dragRect, *draggedPiece_, true);
     }
+    if (animatedPiece_.has_value()) {
+        QRect animationRect(
+            static_cast<int>(animatedPieceCenter_.x()) - size / 2,
+            static_cast<int>(animatedPieceCenter_.y()) - size / 2,
+            size,
+            size);
+        drawPiece(painter, animationRect, *animatedPiece_);
+    }
 }
 
 void BoardWidget::mousePressEvent(QMouseEvent* event) {
@@ -315,6 +380,9 @@ void BoardWidget::mousePressEvent(QMouseEvent* event) {
     if (!tempo::core::isValidSquare(square) || !interactive_) {
         return;
     }
+
+    setFocus(Qt::MouseFocusReason);
+    setKeyboardFocusSquare(square);
 
     if (mode_ == InteractionMode::Edit) {
         emit squareActivated(square);
@@ -329,7 +397,11 @@ void BoardWidget::mousePressEvent(QMouseEvent* event) {
 }
 
 void BoardWidget::mouseMoveEvent(QMouseEvent* event) {
-    if (!interactive_ || mode_ != InteractionMode::Play || !dragSquare_.has_value()) {
+    if (!interactive_ ||
+        mode_ != InteractionMode::Play ||
+        !dragSquare_.has_value() ||
+        !pressedSquare_.has_value() ||
+        (event->buttons() & Qt::LeftButton) == 0) {
         return;
     }
 
@@ -354,15 +426,100 @@ void BoardWidget::mouseReleaseEvent(QMouseEvent* event) {
 
     const tempo::core::Square square = squareAt(event->pos());
     handlePlayRelease(square, event->globalPosition().toPoint());
+    pressedSquare_.reset();
+    selectionBeforePress_.reset();
+}
+
+void BoardWidget::keyPressEvent(QKeyEvent* event) {
+    if (mode_ == InteractionMode::Edit || !interactive_) {
+        QWidget::keyPressEvent(event);
+        return;
+    }
+
+    if (!keyboardFocusSquare_.has_value()) {
+        keyboardFocusSquare_ = tempo::core::Square::E2;
+    }
+
+    switch (event->key()) {
+    case Qt::Key_Escape:
+        clearSelection();
+        update();
+        event->accept();
+        return;
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+    case Qt::Key_Space: {
+        const tempo::core::Square target = *keyboardFocusSquare_;
+        if (selectedSquare_.has_value()) {
+            const auto move = chooseMove(movesFromTo(*selectedSquare_, target), mapToGlobal(squareRect(target).center()));
+            if (move.has_value()) {
+                emit moveRequested(*move, false);
+                clearSelection();
+            } else if (canSelectSquare(target)) {
+                selectSquare(target);
+            } else {
+                clearSelection();
+            }
+        } else if (canSelectSquare(target)) {
+            selectSquare(target);
+        }
+        update();
+        event->accept();
+        return;
+    }
+    case Qt::Key_Left:
+    case Qt::Key_Right:
+    case Qt::Key_Up:
+    case Qt::Key_Down:
+        if (!(event->modifiers() & Qt::ShiftModifier)) {
+            QWidget::keyPressEvent(event);
+            return;
+        }
+        break;
+    default:
+        QWidget::keyPressEvent(event);
+        return;
+    }
+
+    int fileDelta = 0;
+    int rankDelta = 0;
+    if (event->key() == Qt::Key_Left) {
+        fileDelta = -1;
+    } else if (event->key() == Qt::Key_Right) {
+        fileDelta = 1;
+    } else if (event->key() == Qt::Key_Up) {
+        rankDelta = -1;
+    } else if (event->key() == Qt::Key_Down) {
+        rankDelta = 1;
+    }
+
+    setKeyboardFocusSquare(nextKeyboardSquare(fileDelta, rankDelta));
+    update();
+    event->accept();
+}
+
+void BoardWidget::focusInEvent(QFocusEvent* event) {
+    if (!keyboardFocusSquare_.has_value()) {
+        keyboardFocusSquare_ = tempo::core::Square::E2;
+    }
+    QWidget::focusInEvent(event);
+    update();
+}
+
+void BoardWidget::focusOutEvent(QFocusEvent* event) {
+    QWidget::focusOutEvent(event);
+    update();
 }
 
 QSize BoardWidget::minimumSizeHint() const {
-    return QSize(320, 320);
+    const int base = std::max(320, static_cast<int>(480 * (boardScalePercent_ / 100.0)));
+    return QSize(base, base);
 }
 
 QRect BoardWidget::boardRect() const {
     const int margin = 24;
-    const int side = std::min(width() - margin * 2, height() - margin * 2);
+    const int availableSide = std::max(160, std::min(width() - margin * 2, height() - margin * 2));
+    const int side = std::max(160, static_cast<int>(availableSide * (boardScalePercent_ / 100.0)));
     const int left = (width() - side) / 2;
     const int top = (height() - side) / 2;
     return QRect(left, top, side, side);
@@ -495,10 +652,68 @@ void BoardWidget::clearSelection() {
 
 void BoardWidget::selectSquare(tempo::core::Square square) {
     selectedSquare_ = square;
+    keyboardFocusSquare_ = square;
     dragSquare_ = square;
     draggedPiece_ = board_.pieceAt(square);
     hoveredSquare_.reset();
     interactionState_ = InteractionState::Selected;
+}
+
+void BoardWidget::setKeyboardFocusSquare(tempo::core::Square square) {
+    if (tempo::core::isValidSquare(square)) {
+        keyboardFocusSquare_ = square;
+    }
+}
+
+tempo::core::Square BoardWidget::nextKeyboardSquare(int orientedFileDelta, int orientedRankDelta) const {
+    const tempo::core::Square current = keyboardFocusSquare_.value_or(tempo::core::Square::E2);
+    const int currentFile = orientedFile(current, boardFlipped_);
+    const int currentRank = orientedRank(current, boardFlipped_);
+    const int nextFile = std::clamp(currentFile + orientedFileDelta, 0, 7);
+    const int nextRank = std::clamp(currentRank + orientedRankDelta, 0, 7);
+    return squareFromOriented(nextFile, nextRank, boardFlipped_);
+}
+
+void BoardWidget::startSnapbackAnimation(
+    tempo::core::Piece piece,
+    tempo::core::Square originSquare,
+    const QPoint& fromPoint) {
+    startPieceAnimation(piece, originSquare, fromPoint, squareRect(originSquare).center());
+}
+
+void BoardWidget::startPieceAnimation(
+    tempo::core::Piece piece,
+    tempo::core::Square hiddenSquare,
+    QPointF fromCenter,
+    QPointF toCenter) {
+    stopPieceAnimation();
+
+    animatedPiece_ = piece;
+    animatedHiddenSquare_ = hiddenSquare;
+    animatedPieceCenter_ = fromCenter;
+    pieceAnimation_ = std::make_unique<QVariantAnimation>(this);
+    pieceAnimation_->setDuration(animateMoves_ ? 140 : 90);
+    pieceAnimation_->setStartValue(0.0);
+    pieceAnimation_->setEndValue(1.0);
+    connect(pieceAnimation_.get(), &QVariantAnimation::valueChanged, this, [this, fromCenter, toCenter](const QVariant& value) {
+        const qreal progress = value.toReal();
+        animatedPieceCenter_ = fromCenter + (toCenter - fromCenter) * progress;
+        update();
+    });
+    connect(pieceAnimation_.get(), &QVariantAnimation::finished, this, [this]() {
+        stopPieceAnimation();
+        update();
+    });
+    pieceAnimation_->start();
+}
+
+void BoardWidget::stopPieceAnimation() {
+    if (pieceAnimation_ != nullptr) {
+        pieceAnimation_->stop();
+        pieceAnimation_.reset();
+    }
+    animatedPiece_.reset();
+    animatedHiddenSquare_.reset();
 }
 
 void BoardWidget::handlePlayPress(tempo::core::Square square) {
@@ -525,8 +740,9 @@ void BoardWidget::handlePlayRelease(tempo::core::Square square, const QPoint& sc
         if (validReleaseSquare && dragSquare_.has_value()) {
             const auto move = chooseMove(movesFromTo(*dragSquare_, square), screenPoint);
             if (move.has_value()) {
-                emit moveRequested(*move);
-                clearSelection();
+                dragPosition_ = squareRect(square).center();
+                hoveredSquare_.reset();
+                emit moveRequested(*move, true);
                 update();
                 return;
             }
@@ -534,10 +750,16 @@ void BoardWidget::handlePlayRelease(tempo::core::Square square, const QPoint& sc
             if (square == *dragSquare_) {
                 interactionState_ = InteractionState::Selected;
             } else {
-                clearSelection();
+                if (draggedPiece_.has_value()) {
+                    startSnapbackAnimation(*draggedPiece_, *dragSquare_, dragPosition_);
+                }
+                interactionState_ = InteractionState::Selected;
             }
         } else {
-            clearSelection();
+            if (dragSquare_.has_value() && draggedPiece_.has_value()) {
+                startSnapbackAnimation(*draggedPiece_, *dragSquare_, dragPosition_);
+            }
+            interactionState_ = InteractionState::Selected;
         }
         hoveredSquare_.reset();
         dragSquare_ = selectedSquare_;
@@ -549,7 +771,7 @@ void BoardWidget::handlePlayRelease(tempo::core::Square square, const QPoint& sc
     if (validReleaseSquare) {
         const auto move = chooseMove(movesFromTo(*selectedSquare_, square), screenPoint);
         if (move.has_value()) {
-            emit moveRequested(*move);
+            emit moveRequested(*move, false);
             clearSelection();
             update();
             return;

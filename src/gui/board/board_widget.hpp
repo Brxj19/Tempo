@@ -7,8 +7,11 @@
 #include <vector>
 
 #include <QColor>
+#include <QFocusEvent>
+#include <QKeyEvent>
 #include <QPixmap>
 #include <QPoint>
+#include <QVariantAnimation>
 #include <QWidget>
 
 #include <QtSvg/QSvgRenderer>
@@ -55,9 +58,11 @@ public:
     void setShowSquareHighlights(bool enabled);
     void setHighContrastBoard(bool enabled);
     void setAnimateMoves(bool enabled);
+    void setBoardScalePercent(int scalePercent);
+    void animateMove(const tempo::core::Move& move);
 
 signals:
-    void moveRequested(const tempo::core::Move& move);
+    void moveRequested(const tempo::core::Move& move, bool viaDrag);
     void squareActivated(tempo::core::Square square);
 
 protected:
@@ -65,6 +70,9 @@ protected:
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+    void focusInEvent(QFocusEvent* event) override;
+    void focusOutEvent(QFocusEvent* event) override;
     QSize minimumSizeHint() const override;
 
 private:
@@ -83,6 +91,11 @@ private:
     void resetTransientState();
     void clearSelection();
     void selectSquare(tempo::core::Square square);
+    void setKeyboardFocusSquare(tempo::core::Square square);
+    [[nodiscard]] tempo::core::Square nextKeyboardSquare(int orientedFileDelta, int orientedRankDelta) const;
+    void startSnapbackAnimation(tempo::core::Piece piece, tempo::core::Square originSquare, const QPoint& fromPoint);
+    void startPieceAnimation(tempo::core::Piece piece, tempo::core::Square hiddenSquare, QPointF fromCenter, QPointF toCenter);
+    void stopPieceAnimation();
     void handlePlayPress(tempo::core::Square square);
     void handlePlayRelease(tempo::core::Square square, const QPoint& screenPoint);
     [[nodiscard]] tempo::core::Piece pieceAtForDisplay(tempo::core::Square square) const;
@@ -99,6 +112,7 @@ private:
     std::optional<tempo::core::Square> hoveredSquare_;
     std::optional<tempo::core::Square> pressedSquare_;
     std::optional<tempo::core::Square> selectionBeforePress_;
+    std::optional<tempo::core::Square> keyboardFocusSquare_;
     std::optional<tempo::core::Piece> draggedPiece_;
     QPoint pressPosition_;
     QPoint dragPosition_;
@@ -111,11 +125,16 @@ private:
     bool showSquareHighlights_ = true;
     bool highContrastBoard_ = false;
     bool animateMoves_ = true;
+    int boardScalePercent_ = 92;
     QString boardThemeId_ = "classic";
     QString pieceSetId_;
     QString assetRoot_;
     std::array<tempo::core::Piece, 64> editPieces_{};
     tempo::core::Color editSideToMove_ = tempo::core::Color::White;
+    std::unique_ptr<QVariantAnimation> pieceAnimation_;
+    std::optional<tempo::core::Piece> animatedPiece_;
+    std::optional<tempo::core::Square> animatedHiddenSquare_;
+    QPointF animatedPieceCenter_;
     std::optional<BoardThemeDefinition> currentBoardTheme_;
     std::optional<PieceSet> currentPieceSet_;
     std::map<QString, std::unique_ptr<QSvgRenderer>> rendererCache_;

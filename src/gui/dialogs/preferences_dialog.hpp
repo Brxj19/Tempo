@@ -8,6 +8,7 @@ class QComboBox;
 class QCheckBox;
 class QLineEdit;
 class QListWidget;
+class QSlider;
 class QSpinBox;
 class QStackedWidget;
 
@@ -49,6 +50,8 @@ private:
     QCheckBox* showHighlightsCheck_ = nullptr;
     QCheckBox* highContrastCheck_ = nullptr;
     QCheckBox* animateMovesCheck_ = nullptr;
+    QSlider* boardScaleSlider_ = nullptr;
+    QSpinBox* boardScaleSpin_ = nullptr;
     QCheckBox* soundEnabledCheck_ = nullptr;
     QCheckBox* soundMutedCheck_ = nullptr;
     QComboBox* soundSetBox_ = nullptr;

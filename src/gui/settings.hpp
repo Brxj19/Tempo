@@ -28,6 +28,7 @@ struct GuiPreferences {
     bool showSquareHighlights = true;
     bool highContrastBoard = false;
     bool animateMoves = true;
+    int boardScalePercent = 92;
     bool soundsEnabled = false;
     bool soundsMuted = false;
     int soundVolume = 60;

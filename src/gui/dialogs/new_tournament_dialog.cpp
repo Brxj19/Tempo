@@ -2,17 +2,20 @@
 
 #include <QCheckBox>
 #include <QComboBox>
-#include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QGroupBox>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QVBoxLayout>
+
+#include "gui/dialogs/dialog_chrome.hpp"
 
 namespace tempo::gui {
 
@@ -23,10 +26,19 @@ NewTournamentDialog::NewTournamentDialog(
     : QDialog(parent),
       engines_(engines) {
     setWindowTitle("New Tournament");
+    setAccessibleName(QStringLiteral("New tournament dialog"));
+    resize(760, 820);
 
     auto* layout = new QVBoxLayout(this);
+    layout->setSpacing(12);
+    layout->addWidget(createDialogHeader(
+        "New Tournament",
+        "Pick the engines, pairing format, and tournament controls for a new run.",
+        this));
+
     enginesList_ = new QListWidget(this);
     enginesList_->setSelectionMode(QAbstractItemView::NoSelection);
+    enginesList_->setAccessibleName(QStringLiteral("Tournament engine list"));
     for (const auto& engine : engines_) {
         auto* item = new QListWidgetItem(
             QString::fromStdString(engine.name.empty() ? engine.detectedName : engine.name),
@@ -34,8 +46,11 @@ NewTournamentDialog::NewTournamentDialog(
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
         item->setCheckState(Qt::Unchecked);
     }
+    auto* participantsGroup = new QGroupBox("Participants", this);
+    auto* participantsLayout = new QVBoxLayout(participantsGroup);
+    participantsLayout->addWidget(new QLabel("Select at least two engines for the tournament.", participantsGroup));
+    participantsLayout->addWidget(enginesList_);
 
-    auto* form = new QFormLayout;
     typeBox_ = new QComboBox(this);
     typeBox_->addItems({"Round Robin", "Gauntlet", "Knockout", "Swiss"});
     gamesSpin_ = new QSpinBox(this);
@@ -110,36 +125,83 @@ NewTournamentDialog::NewTournamentDialog(
     maxMovesSpin_->setRange(0, 1000);
     maxMovesSpin_->setValue(0);
 
-    form->addRow("Type", typeBox_);
-    form->addRow("Games / Encounter", gamesSpin_);
-    form->addRow("Rounds (0=default)", roundsSpin_);
-    form->addRow("Concurrency", concurrencySpin_);
-    form->addRow("Base (min)", baseMinutesSpin_);
-    form->addRow("Increment (sec)", incrementSecondsSpin_);
-    form->addRow("Openings", openingsRow);
-    form->addRow("Opening Format", openingsFormatBox_);
-    form->addRow("Opening Order", openingsOrderBox_);
-    form->addRow("Reverse Pairs", reversePairsCheck_);
-    form->addRow("Draw Threshold (cp)", drawThresholdSpin_);
-    form->addRow("Draw Streak", drawStreakSpin_);
-    form->addRow("Draw Min Moves", drawMinMovesSpin_);
-    form->addRow("Win Threshold (cp)", winThresholdSpin_);
-    form->addRow("Win Streak", winStreakSpin_);
-    form->addRow("Max Moves (0=off)", maxMovesSpin_);
-    form->addRow("SPRT", sprtEnabledCheck_);
-    form->addRow("Use Pentanomial", pentanomialCheck_);
-    form->addRow("elo0", elo0Spin_);
-    form->addRow("elo1", elo1Spin_);
-    form->addRow("alpha", alphaSpin_);
-    form->addRow("beta", betaSpin_);
+    auto* formatGroup = new QGroupBox("Format && Time Control", this);
+    auto* formatForm = new QFormLayout(formatGroup);
+    formatForm->addRow("Type", typeBox_);
+    formatForm->addRow("Games / Encounter", gamesSpin_);
+    formatForm->addRow("Rounds (0=default)", roundsSpin_);
+    formatForm->addRow("Concurrency", concurrencySpin_);
+    formatForm->addRow("Base (min)", baseMinutesSpin_);
+    formatForm->addRow("Increment (sec)", incrementSecondsSpin_);
 
-    layout->addWidget(enginesList_);
-    layout->addLayout(form);
+    auto* openingsGroup = new QGroupBox("Opening Suite", this);
+    auto* openingsForm = new QFormLayout(openingsGroup);
+    openingsForm->addRow("Openings", openingsRow);
+    openingsForm->addRow("Opening Format", openingsFormatBox_);
+    openingsForm->addRow("Opening Order", openingsOrderBox_);
+    openingsForm->addRow("Reverse Pairs", reversePairsCheck_);
 
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    connect(buttons, &QDialogButtonBox::accepted, this, &NewTournamentDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, this, &NewTournamentDialog::reject);
-    layout->addWidget(buttons);
+    auto* adjudicationGroup = new QGroupBox("Adjudication", this);
+    auto* adjudicationForm = new QFormLayout(adjudicationGroup);
+    adjudicationForm->addRow("Draw Threshold (cp)", drawThresholdSpin_);
+    adjudicationForm->addRow("Draw Streak", drawStreakSpin_);
+    adjudicationForm->addRow("Draw Min Moves", drawMinMovesSpin_);
+    adjudicationForm->addRow("Win Threshold (cp)", winThresholdSpin_);
+    adjudicationForm->addRow("Win Streak", winStreakSpin_);
+    adjudicationForm->addRow("Max Moves (0=off)", maxMovesSpin_);
+
+    auto* sprtGroup = new QGroupBox("SPRT", this);
+    auto* sprtForm = new QFormLayout(sprtGroup);
+    sprtForm->addRow("SPRT", sprtEnabledCheck_);
+    sprtForm->addRow("Use Pentanomial", pentanomialCheck_);
+    sprtForm->addRow("elo0", elo0Spin_);
+    sprtForm->addRow("elo1", elo1Spin_);
+    sprtForm->addRow("alpha", alphaSpin_);
+    sprtForm->addRow("beta", betaSpin_);
+
+    layout->addWidget(participantsGroup);
+    layout->addWidget(formatGroup);
+    layout->addWidget(openingsGroup);
+    layout->addWidget(adjudicationGroup);
+    layout->addWidget(sprtGroup);
+
+    validationLabel_ = new QLabel(this);
+    validationLabel_->setProperty("tempoRole", "danger");
+    validationLabel_->setWordWrap(true);
+    validationLabel_->setVisible(false);
+    layout->addWidget(validationLabel_);
+    layout->addStretch(1);
+
+    auto* cancelButton = new QPushButton("Cancel", this);
+    auto* primaryButton = new QPushButton("Start Tournament", this);
+    connect(primaryButton, &QPushButton::clicked, this, &NewTournamentDialog::accept);
+    connect(cancelButton, &QPushButton::clicked, this, &NewTournamentDialog::reject);
+    layout->addLayout(createDialogButtonRow(cancelButton, primaryButton));
+
+    QWidget::setTabOrder(enginesList_, typeBox_);
+    QWidget::setTabOrder(typeBox_, gamesSpin_);
+    QWidget::setTabOrder(gamesSpin_, roundsSpin_);
+    QWidget::setTabOrder(roundsSpin_, concurrencySpin_);
+    QWidget::setTabOrder(concurrencySpin_, baseMinutesSpin_);
+    QWidget::setTabOrder(baseMinutesSpin_, incrementSecondsSpin_);
+    QWidget::setTabOrder(incrementSecondsSpin_, openingsPathEdit_);
+    QWidget::setTabOrder(openingsPathEdit_, openingsFormatBox_);
+    QWidget::setTabOrder(openingsFormatBox_, openingsOrderBox_);
+    QWidget::setTabOrder(openingsOrderBox_, reversePairsCheck_);
+    QWidget::setTabOrder(reversePairsCheck_, drawThresholdSpin_);
+    QWidget::setTabOrder(drawThresholdSpin_, drawStreakSpin_);
+    QWidget::setTabOrder(drawStreakSpin_, drawMinMovesSpin_);
+    QWidget::setTabOrder(drawMinMovesSpin_, winThresholdSpin_);
+    QWidget::setTabOrder(winThresholdSpin_, winStreakSpin_);
+    QWidget::setTabOrder(winStreakSpin_, maxMovesSpin_);
+    QWidget::setTabOrder(maxMovesSpin_, sprtEnabledCheck_);
+    QWidget::setTabOrder(sprtEnabledCheck_, pentanomialCheck_);
+    QWidget::setTabOrder(pentanomialCheck_, elo0Spin_);
+    QWidget::setTabOrder(elo0Spin_, elo1Spin_);
+    QWidget::setTabOrder(elo1Spin_, alphaSpin_);
+    QWidget::setTabOrder(alphaSpin_, betaSpin_);
+    QWidget::setTabOrder(betaSpin_, cancelButton);
+    QWidget::setTabOrder(cancelButton, primaryButton);
 }
 
 tempo::core::Expected<tempo::tournament::TournamentConfig, QString> NewTournamentDialog::buildConfig() const {
@@ -211,9 +273,13 @@ tempo::core::Expected<tempo::tournament::TournamentConfig, QString> NewTournamen
 void NewTournamentDialog::accept() {
     const auto config = buildConfig();
     if (!config.hasValue()) {
+        validationLabel_->setText(config.error());
+        validationLabel_->setVisible(true);
         QMessageBox::warning(this, "Invalid Tournament", config.error());
         return;
     }
+    validationLabel_->clear();
+    validationLabel_->setVisible(false);
     QDialog::accept();
 }
 
