@@ -1,14 +1,18 @@
 #include "gui/dialogs/new_game_dialog.hpp"
 
 #include <QComboBox>
-#include <QDialogButtonBox>
 #include <QFormLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QSpinBox>
 #include <QVBoxLayout>
 
 #include "core/variant.hpp"
+#include "gui/dialogs/dialog_chrome.hpp"
 
 namespace tempo::gui {
 
@@ -19,14 +23,22 @@ NewGameDialog::NewGameDialog(
     : QDialog(parent),
       engines_(engines) {
     setWindowTitle("New Game");
+    setAccessibleName(QStringLiteral("New game dialog"));
+    resize(640, 720);
 
     auto* layout = new QVBoxLayout(this);
-    auto* form = new QFormLayout;
+    layout->setSpacing(12);
+    layout->addWidget(createDialogHeader(
+        "New Game",
+        "Configure the players, starting position, and time control for a hotseat or engine game.",
+        this));
 
     whitePlayerBox_ = new QComboBox(this);
     whitePlayerBox_->addItems({"Human", "Engine"});
     blackPlayerBox_ = new QComboBox(this);
     blackPlayerBox_->addItems({"Human", "Engine"});
+    whiteNameEdit_ = new QLineEdit("White", this);
+    blackNameEdit_ = new QLineEdit("Black", this);
     whiteEngineBox_ = new QComboBox(this);
     blackEngineBox_ = new QComboBox(this);
     for (const auto& engine : engines_) {
@@ -73,23 +85,46 @@ NewGameDialog::NewGameDialog(
     maxMovesSpin_->setRange(0, 500);
     maxMovesSpin_->setValue(0);
 
-    form->addRow("White", whitePlayerBox_);
-    form->addRow("White Engine", whiteEngineBox_);
-    form->addRow("Black", blackPlayerBox_);
-    form->addRow("Black Engine", blackEngineBox_);
-    form->addRow("Variant", variantBox_);
-    form->addRow("Start", startModeBox_);
-    form->addRow("FEN", fenEdit_);
-    form->addRow("Chess960 SP", chess960Spin_);
-    form->addRow("Base (min)", baseMinutesSpin_);
-    form->addRow("Increment (sec)", incrementSecondsSpin_);
-    form->addRow("Draw Threshold (cp)", drawThresholdSpin_);
-    form->addRow("Draw Streak", drawStreakSpin_);
-    form->addRow("Draw Min Move", drawMinMovesSpin_);
-    form->addRow("Win Threshold (cp)", winThresholdSpin_);
-    form->addRow("Win Streak", winStreakSpin_);
-    form->addRow("Max Moves (0=off)", maxMovesSpin_);
-    layout->addLayout(form);
+    auto* playersGroup = new QGroupBox("Players", this);
+    auto* playersForm = new QFormLayout(playersGroup);
+    playersForm->addRow("White", whitePlayerBox_);
+    playersForm->addRow("White Name", whiteNameEdit_);
+    playersForm->addRow("White Engine", whiteEngineBox_);
+    playersForm->addRow("Black", blackPlayerBox_);
+    playersForm->addRow("Black Name", blackNameEdit_);
+    playersForm->addRow("Black Engine", blackEngineBox_);
+    layout->addWidget(playersGroup);
+
+    auto* startGroup = new QGroupBox("Start Position", this);
+    auto* startForm = new QFormLayout(startGroup);
+    startForm->addRow("Variant", variantBox_);
+    startForm->addRow("Start", startModeBox_);
+    startForm->addRow("FEN", fenEdit_);
+    startForm->addRow("Chess960 SP", chess960Spin_);
+    layout->addWidget(startGroup);
+
+    auto* clockGroup = new QGroupBox("Clock", this);
+    auto* clockForm = new QFormLayout(clockGroup);
+    clockForm->addRow("Base (min)", baseMinutesSpin_);
+    clockForm->addRow("Increment (sec)", incrementSecondsSpin_);
+    layout->addWidget(clockGroup);
+
+    auto* adjudicationGroup = new QGroupBox("Adjudication", this);
+    auto* adjudicationForm = new QFormLayout(adjudicationGroup);
+    adjudicationForm->addRow("Draw Threshold (cp)", drawThresholdSpin_);
+    adjudicationForm->addRow("Draw Streak", drawStreakSpin_);
+    adjudicationForm->addRow("Draw Min Move", drawMinMovesSpin_);
+    adjudicationForm->addRow("Win Threshold (cp)", winThresholdSpin_);
+    adjudicationForm->addRow("Win Streak", winStreakSpin_);
+    adjudicationForm->addRow("Max Moves (0=off)", maxMovesSpin_);
+    layout->addWidget(adjudicationGroup);
+
+    validationLabel_ = new QLabel(this);
+    validationLabel_->setProperty("tempoRole", "danger");
+    validationLabel_->setWordWrap(true);
+    validationLabel_->setVisible(false);
+    layout->addWidget(validationLabel_);
+    layout->addStretch(1);
 
     auto updateVisibility = [this]() {
         fenEdit_->setEnabled(startModeBox_->currentIndex() == 1);
@@ -108,21 +143,45 @@ NewGameDialog::NewGameDialog(
     connect(blackPlayerBox_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, updateVisibility);
     updateVisibility();
 
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    connect(buttons, &QDialogButtonBox::accepted, this, &NewGameDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, this, &NewGameDialog::reject);
-    layout->addWidget(buttons);
+    auto* cancelButton = new QPushButton("Cancel", this);
+    auto* primaryButton = new QPushButton("Start Game", this);
+    connect(primaryButton, &QPushButton::clicked, this, &NewGameDialog::accept);
+    connect(cancelButton, &QPushButton::clicked, this, &NewGameDialog::reject);
+    layout->addLayout(createDialogButtonRow(cancelButton, primaryButton));
+
+    QWidget::setTabOrder(whitePlayerBox_, whiteNameEdit_);
+    QWidget::setTabOrder(whiteNameEdit_, whiteEngineBox_);
+    QWidget::setTabOrder(whiteEngineBox_, blackPlayerBox_);
+    QWidget::setTabOrder(blackPlayerBox_, blackNameEdit_);
+    QWidget::setTabOrder(blackNameEdit_, blackEngineBox_);
+    QWidget::setTabOrder(blackEngineBox_, variantBox_);
+    QWidget::setTabOrder(variantBox_, startModeBox_);
+    QWidget::setTabOrder(startModeBox_, fenEdit_);
+    QWidget::setTabOrder(fenEdit_, chess960Spin_);
+    QWidget::setTabOrder(chess960Spin_, baseMinutesSpin_);
+    QWidget::setTabOrder(baseMinutesSpin_, incrementSecondsSpin_);
+    QWidget::setTabOrder(incrementSecondsSpin_, drawThresholdSpin_);
+    QWidget::setTabOrder(drawThresholdSpin_, drawStreakSpin_);
+    QWidget::setTabOrder(drawStreakSpin_, drawMinMovesSpin_);
+    QWidget::setTabOrder(drawMinMovesSpin_, winThresholdSpin_);
+    QWidget::setTabOrder(winThresholdSpin_, winStreakSpin_);
+    QWidget::setTabOrder(winStreakSpin_, maxMovesSpin_);
+    QWidget::setTabOrder(maxMovesSpin_, cancelButton);
+    QWidget::setTabOrder(cancelButton, primaryButton);
 }
 
 tempo::core::Expected<tempo::match::PlayerSpec, QString> NewGameDialog::buildPlayer(int sideIndex) const {
     const bool isWhite = sideIndex == 0;
     const QComboBox* playerBox = isWhite ? whitePlayerBox_ : blackPlayerBox_;
     const QComboBox* engineBox = isWhite ? whiteEngineBox_ : blackEngineBox_;
+    const QString enteredName = (isWhite ? whiteNameEdit_ : blackNameEdit_)->text().trimmed();
+    const std::string fallbackName = isWhite ? "White" : "Black";
+    const std::string displayName = enteredName.isEmpty() ? fallbackName : enteredName.toStdString();
 
     if (playerBox->currentIndex() == 0) {
         return tempo::match::PlayerSpec{
             tempo::match::PlayerKind::Human,
-            isWhite ? "White" : "Black",
+            displayName,
             std::nullopt};
     }
 
@@ -132,7 +191,8 @@ tempo::core::Expected<tempo::match::PlayerSpec, QString> NewGameDialog::buildPla
     }
 
     const auto& definition = engines_[static_cast<std::size_t>(engineBox->currentIndex())];
-    const std::string name = definition.name.empty() ? definition.detectedName : definition.name;
+    const std::string engineName = definition.name.empty() ? definition.detectedName : definition.name;
+    const std::string name = enteredName.isEmpty() ? engineName : displayName;
     return tempo::match::PlayerSpec{tempo::match::PlayerKind::Engine, name, definition};
 }
 
@@ -181,10 +241,14 @@ tempo::core::Expected<NewGameDialog::Config, QString> NewGameDialog::buildConfig
 void NewGameDialog::accept() {
     const auto config = buildConfig();
     if (!config.hasValue()) {
+        validationLabel_->setText(config.error());
+        validationLabel_->setVisible(true);
         QMessageBox::warning(this, "Invalid Start Position", config.error());
         return;
     }
 
+    validationLabel_->clear();
+    validationLabel_->setVisible(false);
     QDialog::accept();
 }
 

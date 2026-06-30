@@ -31,6 +31,11 @@ void GameWorker::submitHumanMove(const tempo::core::Move& move) {
     QTimer::singleShot(0, this, &GameWorker::processEngineTurnIfNeeded);
 }
 
+void GameWorker::resign(tempo::core::Color side) {
+    game_.resign(side);
+    emitState();
+}
+
 void GameWorker::stopGame() {
     tickTimer_->stop();
     game_.stop();

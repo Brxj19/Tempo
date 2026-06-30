@@ -9,19 +9,30 @@ class QSettings;
 namespace tempo::gui {
 
 enum class AppTheme {
+    FollowSystem,
     Light,
     Dark
 };
 
 struct GuiPreferences {
-    AppTheme appTheme = AppTheme::Light;
-    QString boardTheme = "classic";
-    QString pieceSet = "rhosgfx";
+    AppTheme appTheme = AppTheme::FollowSystem;
+    QString boardTheme = "texture/wood";
+    QString pieceSet = "cburnett";
     QString assetRoot;
     int defaultBaseMinutes = 5;
     int defaultIncrementSeconds = 0;
     int lowTimeWarningSeconds = 10;
     bool boardFlipped = false;
+    bool showCoordinates = true;
+    bool showMoveHints = true;
+    bool showSquareHighlights = true;
+    bool highContrastBoard = false;
+    bool animateMoves = true;
+    int boardScalePercent = 92;
+    bool soundsEnabled = false;
+    bool soundsMuted = false;
+    int soundVolume = 60;
+    QString soundSet = "standard";
 };
 
 [[nodiscard]] GuiPreferences loadPreferences(QSettings& settings);

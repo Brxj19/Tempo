@@ -65,17 +65,21 @@ QJsonObject toJson(const EngineDefinition& engine) {
 
 core::Expected<EngineDefinition, std::string> fromJson(const QJsonObject& object) {
     EngineDefinition engine;
+    const TimeoutPolicy defaultTimeouts;
     engine.name = object["name"].toString().toStdString();
     engine.detectedName = object["detectedName"].toString().toStdString();
     engine.detectedAuthor = object["detectedAuthor"].toString().toStdString();
     engine.executablePath = object["executablePath"].toString().toStdString();
     engine.workingDirectory = object["workingDirectory"].toString().toStdString();
-    engine.timeoutPolicy.startMs = object["timeoutStartMs"].toInt(1000);
-    engine.timeoutPolicy.handshakeMs = object["timeoutHandshakeMs"].toInt(1000);
-    engine.timeoutPolicy.readyMs = object["timeoutReadyMs"].toInt(1000);
-    engine.timeoutPolicy.searchMs = object["timeoutSearchMs"].toInt(1000);
-    engine.timeoutPolicy.quitMs = object["timeoutQuitMs"].toInt(1000);
-    engine.timeoutPolicy.ioPollMs = object["timeoutIoPollMs"].toInt(50);
+    engine.timeoutPolicy.startMs = object["timeoutStartMs"].toInt(defaultTimeouts.startMs);
+    engine.timeoutPolicy.handshakeMs = object["timeoutHandshakeMs"].toInt(defaultTimeouts.handshakeMs);
+    engine.timeoutPolicy.readyMs = object["timeoutReadyMs"].toInt(defaultTimeouts.readyMs);
+    engine.timeoutPolicy.searchMs = object["timeoutSearchMs"].toInt(defaultTimeouts.searchMs);
+    engine.timeoutPolicy.quitMs = object["timeoutQuitMs"].toInt(defaultTimeouts.quitMs);
+    engine.timeoutPolicy.ioPollMs = object["timeoutIoPollMs"].toInt(defaultTimeouts.ioPollMs);
+    if (engine.timeoutPolicy.searchMs <= 1000) {
+        engine.timeoutPolicy.searchMs = defaultTimeouts.searchMs;
+    }
     engine.transcriptEnabled = object["transcriptEnabled"].toBool(false);
     engine.transcriptPath = object["transcriptPath"].toString().toStdString();
 

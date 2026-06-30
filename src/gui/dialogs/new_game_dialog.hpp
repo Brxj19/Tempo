@@ -8,6 +8,7 @@
 #include "gui/settings.hpp"
 
 class QComboBox;
+class QLabel;
 class QLineEdit;
 class QSpinBox;
 
@@ -41,6 +42,8 @@ private:
     std::vector<tempo::engine::EngineDefinition> engines_;
     QComboBox* whitePlayerBox_ = nullptr;
     QComboBox* blackPlayerBox_ = nullptr;
+    QLineEdit* whiteNameEdit_ = nullptr;
+    QLineEdit* blackNameEdit_ = nullptr;
     QComboBox* whiteEngineBox_ = nullptr;
     QComboBox* blackEngineBox_ = nullptr;
     QComboBox* variantBox_ = nullptr;
@@ -55,6 +58,7 @@ private:
     QSpinBox* winThresholdSpin_ = nullptr;
     QSpinBox* winStreakSpin_ = nullptr;
     QSpinBox* maxMovesSpin_ = nullptr;
+    QLabel* validationLabel_ = nullptr;
 };
 
 }  // namespace tempo::gui

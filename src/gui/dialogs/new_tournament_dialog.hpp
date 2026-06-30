@@ -9,6 +9,7 @@
 
 class QCheckBox;
 class QComboBox;
+class QLabel;
 class QLineEdit;
 class QListWidget;
 class QSpinBox;
@@ -56,6 +57,7 @@ private:
     QSpinBox* winThresholdSpin_ = nullptr;
     QSpinBox* winStreakSpin_ = nullptr;
     QSpinBox* maxMovesSpin_ = nullptr;
+    QLabel* validationLabel_ = nullptr;
 };
 
 }  // namespace tempo::gui

@@ -1,6 +1,44 @@
-# Phase 5b GUI Smoke Checklist
+# Tempo GUI Smoke Checklist
 
-Use this checklist when manually verifying worker-thread engine integration in the Qt Widgets GUI.
+Use this checklist when manually verifying the Qt Widgets GUI after engine integration and the Phase 7.5 UI/UX pass.
+
+## Phase 7.5 Board Input
+
+- Start a hotseat game from the default start position.
+- Click a movable piece once and confirm the legal-target hints stay visible after the selecting click completes.
+- Click a legal target square and confirm the move is made.
+- Click the selected piece again and confirm the selection clears.
+- Click one own piece, then click a different own piece, and confirm the selection transfers and the new hints are shown.
+- Click a selected piece, drag past the drag threshold, and confirm the piece follows the cursor while hints remain visible.
+- Drop the dragged piece on a legal target and confirm the move is made.
+- Start a drag and drop back on the origin square; confirm the piece snaps back and remains selected with hints still visible.
+- Reach a promotion and confirm the promotion picker appears for both click-to-move and drag-and-drop input paths.
+- Flip the board while a piece is selected and confirm the selection and hints survive the repaint.
+
+## Phase 7.5 Theme / Preferences
+
+- Open Preferences and confirm the category sidebar switches between Display, Board & Pieces, Clock, and Sound pages.
+- On the Board & Pieces page, change the piece set, board theme, coordinates toggle, move-hint toggle, highlight toggle, high-contrast toggle, animation toggle, and board-size control; confirm the embedded preview board updates immediately for each change.
+- Pick at least one colour theme and one texture theme and confirm both render correctly in the embedded preview and the main board.
+- Change App Theme to Follow System, Light, and Dark; confirm the main window updates live with no restart.
+- Change sound enable/mute/set/volume controls and confirm the values persist after closing and reopening the app.
+- Change board/piece/theme preferences, close the dialog with Cancel, and confirm the main window returns to the prior settings.
+- Reopen Preferences, apply the same changes with OK, restart the app, and confirm they persist.
+
+## Phase 7.5 Shell / Panels
+
+- Confirm toolbar and menu actions all show an icon and tooltip.
+- Press `?` and confirm the keyboard-shortcuts overlay appears.
+- Press `F1` and confirm the same keyboard-shortcuts overlay appears.
+- Confirm move list, clocks, engine output, and tournament panels all show sensible empty/busy text when idle.
+- Start analysis or a human-vs-engine game and confirm the engine output panel switches from its empty state to live rows once output arrives.
+- Confirm the low-time clock warning uses the emphasized warning style and the active side is visually distinguished.
+
+## Phase 7.5 Accessibility
+
+- Use only the keyboard to move focus through the board, move list, and the main dialog controls; confirm the focus ring is always visible.
+- With the board focused, use `Shift` + arrow keys to move the board focus square, `Enter` or `Space` to select/play, and `Esc` to clear; confirm the board is fully operable without the mouse.
+- Use the move list with the keyboard and confirm changing the selected move updates the displayed board position.
 
 ## Responsiveness
 

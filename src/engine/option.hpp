@@ -10,10 +10,10 @@
 namespace tempo::engine {
 
 struct TimeoutPolicy {
-    int startMs = 1000;
-    int handshakeMs = 1000;
-    int readyMs = 1000;
-    int searchMs = 1000;
+    int startMs = 5000;
+    int handshakeMs = 5000;
+    int readyMs = 5000;
+    int searchMs = 30000;
     int quitMs = 1000;
     int ioPollMs = 50;
 };

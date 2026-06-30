@@ -177,6 +177,10 @@ std::vector<BoardThemeDefinition> discoverBoardThemes(const QString& userAssetRo
 
 QString defaultBoardThemeId(const QString& userAssetRoot) {
     const auto boardThemes = discoverBoardThemes(userAssetRoot);
+    const BoardThemeDefinition* woodTexture = findById(boardThemes, QStringLiteral("texture/wood"));
+    if (woodTexture != nullptr) {
+        return woodTexture->id;
+    }
     const BoardThemeDefinition* preferred = findById(boardThemes, QStringLiteral("classic"));
     if (preferred != nullptr) {
         return preferred->id;

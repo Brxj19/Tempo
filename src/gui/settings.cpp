@@ -12,9 +12,14 @@ namespace tempo::gui {
 
 GuiPreferences loadPreferences(QSettings& settings) {
     GuiPreferences preferences;
-    preferences.appTheme = settings.value("preferences/appTheme", "light").toString() == "dark"
-        ? AppTheme::Dark
-        : AppTheme::Light;
+    const QString appTheme = settings.value("preferences/appTheme", "system").toString();
+    if (appTheme == "dark") {
+        preferences.appTheme = AppTheme::Dark;
+    } else if (appTheme == "light") {
+        preferences.appTheme = AppTheme::Light;
+    } else {
+        preferences.appTheme = AppTheme::FollowSystem;
+    }
 
     preferences.assetRoot = settings.value("preferences/assetRoot", preferences.assetRoot).toString();
     preferences.boardTheme = settings.value("preferences/boardTheme", preferences.boardTheme).toString();
@@ -25,11 +30,27 @@ GuiPreferences loadPreferences(QSettings& settings) {
     preferences.defaultIncrementSeconds = settings.value("preferences/defaultIncrementSeconds", preferences.defaultIncrementSeconds).toInt();
     preferences.lowTimeWarningSeconds = settings.value("preferences/lowTimeWarningSeconds", preferences.lowTimeWarningSeconds).toInt();
     preferences.boardFlipped = settings.value("preferences/boardFlipped", preferences.boardFlipped).toBool();
+    preferences.showCoordinates = settings.value("preferences/showCoordinates", preferences.showCoordinates).toBool();
+    preferences.showMoveHints = settings.value("preferences/showMoveHints", preferences.showMoveHints).toBool();
+    preferences.showSquareHighlights = settings.value("preferences/showSquareHighlights", preferences.showSquareHighlights).toBool();
+    preferences.highContrastBoard = settings.value("preferences/highContrastBoard", preferences.highContrastBoard).toBool();
+    preferences.animateMoves = settings.value("preferences/animateMoves", preferences.animateMoves).toBool();
+    preferences.boardScalePercent = settings.value("preferences/boardScalePercent", preferences.boardScalePercent).toInt();
+    preferences.soundsEnabled = settings.value("preferences/soundsEnabled", preferences.soundsEnabled).toBool();
+    preferences.soundsMuted = settings.value("preferences/soundsMuted", preferences.soundsMuted).toBool();
+    preferences.soundVolume = settings.value("preferences/soundVolume", preferences.soundVolume).toInt();
+    preferences.soundSet = settings.value("preferences/soundSet", preferences.soundSet).toString();
     return preferences;
 }
 
 void savePreferences(QSettings& settings, const GuiPreferences& preferences) {
-    settings.setValue("preferences/appTheme", preferences.appTheme == AppTheme::Dark ? "dark" : "light");
+    QString appTheme = "system";
+    if (preferences.appTheme == AppTheme::Dark) {
+        appTheme = "dark";
+    } else if (preferences.appTheme == AppTheme::Light) {
+        appTheme = "light";
+    }
+    settings.setValue("preferences/appTheme", appTheme);
     settings.setValue("preferences/assetRoot", normalizeAssetRoot(preferences.assetRoot));
     settings.setValue("preferences/boardTheme", resolveBoardThemeId(preferences.boardTheme, preferences.assetRoot));
     settings.setValue("preferences/pieceSet", resolvePieceSetId(preferences.pieceSet, preferences.assetRoot));
@@ -37,6 +58,16 @@ void savePreferences(QSettings& settings, const GuiPreferences& preferences) {
     settings.setValue("preferences/defaultIncrementSeconds", preferences.defaultIncrementSeconds);
     settings.setValue("preferences/lowTimeWarningSeconds", preferences.lowTimeWarningSeconds);
     settings.setValue("preferences/boardFlipped", preferences.boardFlipped);
+    settings.setValue("preferences/showCoordinates", preferences.showCoordinates);
+    settings.setValue("preferences/showMoveHints", preferences.showMoveHints);
+    settings.setValue("preferences/showSquareHighlights", preferences.showSquareHighlights);
+    settings.setValue("preferences/highContrastBoard", preferences.highContrastBoard);
+    settings.setValue("preferences/animateMoves", preferences.animateMoves);
+    settings.setValue("preferences/boardScalePercent", preferences.boardScalePercent);
+    settings.setValue("preferences/soundsEnabled", preferences.soundsEnabled);
+    settings.setValue("preferences/soundsMuted", preferences.soundsMuted);
+    settings.setValue("preferences/soundVolume", preferences.soundVolume);
+    settings.setValue("preferences/soundSet", preferences.soundSet);
 }
 
 tempo::match::TimeControl defaultTimeControl(const GuiPreferences& preferences) {

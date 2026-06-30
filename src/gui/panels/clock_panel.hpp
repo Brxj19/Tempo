@@ -2,6 +2,7 @@
 
 #include <QWidget>
 
+#include "core/board.hpp"
 #include "match/clock.hpp"
 
 class QLabel;

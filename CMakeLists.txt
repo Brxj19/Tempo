@@ -238,4 +238,21 @@ if(TEMPO_BUILD_TESTS)
   add_dependencies(tempo_tests tempo_mock_engine)
 
   gtest_discover_tests(tempo_tests)
+
+  add_executable(tempo_gui_board_input_smoke
+    tests/gui_board_input_smoke.cpp
+    src/gui/board/asset_search.cpp
+    src/gui/board/board_theme_registry.cpp
+    src/gui/board/board_widget.cpp
+    src/gui/board/piece_set_registry.cpp
+    src/gui/settings.cpp
+  )
+
+  target_compile_features(tempo_gui_board_input_smoke PRIVATE cxx_std_17)
+  target_compile_options(tempo_gui_board_input_smoke PRIVATE ${TEMPO_WARNING_FLAGS})
+  target_include_directories(tempo_gui_board_input_smoke PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_link_libraries(tempo_gui_board_input_smoke PRIVATE tempo_core Qt6::Core Qt6::Widgets Qt6::Svg)
+
+  add_test(NAME GuiBoardInputSmoke COMMAND tempo_gui_board_input_smoke)
+  set_tests_properties(GuiBoardInputSmoke PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()

@@ -19,6 +19,7 @@
 #include <QThread>
 #include <QVBoxLayout>
 
+#include "gui/dialogs/dialog_chrome.hpp"
 #include "gui/engine_support.hpp"
 #include "gui/types.hpp"
 
@@ -62,8 +63,14 @@ public:
         : QDialog(parent),
           definition_(definition) {
         setWindowTitle("Engine");
+        resize(640, 680);
 
         auto* layout = new QVBoxLayout(this);
+        layout->setSpacing(12);
+        layout->addWidget(createDialogHeader(
+            "Engine",
+            "Register an engine, test its handshake, and review the typed options Tempo discovered.",
+            this));
         auto* form = new QFormLayout;
 
         nameEdit_ = new QLineEdit(QString::fromStdString(definition.name), this);
@@ -109,10 +116,11 @@ public:
         form->addRow("Options", optionWrapper);
         layout->addLayout(form);
 
-        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-        layout->addWidget(buttons);
-        connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
-        connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+        auto* cancelButton = new QPushButton("Cancel", this);
+        auto* primaryButton = new QPushButton("Save Engine", this);
+        connect(primaryButton, &QPushButton::clicked, this, &QDialog::accept);
+        connect(cancelButton, &QPushButton::clicked, this, &QDialog::reject);
+        layout->addLayout(createDialogButtonRow(cancelButton, primaryButton));
 
         connect(browseButton, &QPushButton::clicked, this, [this]() {
             const QString path = QFileDialog::getOpenFileName(this, "Engine Executable");
@@ -284,9 +292,16 @@ EngineManagerDialog::EngineManagerDialog(
     : QDialog(parent),
       engines_(engines) {
     setWindowTitle("Engine Manager");
+    resize(560, 520);
 
     auto* layout = new QVBoxLayout(this);
+    layout->setSpacing(12);
+    layout->addWidget(createDialogHeader(
+        "Engine Manager",
+        "Add, inspect, and edit engines. Options are rendered from the protocol-advertised types discovered at test launch.",
+        this));
     listWidget_ = new QListWidget(this);
+    listWidget_->setAccessibleName(QStringLiteral("Registered engines"));
     layout->addWidget(listWidget_);
 
     auto* buttonsRow = new QHBoxLayout;
@@ -298,9 +313,9 @@ EngineManagerDialog::EngineManagerDialog(
     buttonsRow->addWidget(removeButton);
     layout->addLayout(buttonsRow);
 
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    layout->addWidget(buttons);
+    auto* closeButton = new QPushButton("Close", this);
+    connect(closeButton, &QPushButton::clicked, this, &QDialog::reject);
+    layout->addLayout(createDialogButtonRow(nullptr, closeButton));
 
     connect(addButton, &QPushButton::clicked, this, [this]() {
         EngineEditorDialog dialog(tempo::engine::EngineDefinition{}, this);
@@ -308,7 +323,10 @@ EngineManagerDialog::EngineManagerDialog(
             return;
         }
         engines_.push_back(dialog.definition());
+        modified_ = true;
+        lastChangeMessage_ = "Engine added";
         refreshList();
+        listWidget_->setCurrentRow(listWidget_->count() - 1);
     });
     connect(editButton, &QPushButton::clicked, this, [this]() {
         const int row = listWidget_->currentRow();
@@ -320,6 +338,8 @@ EngineManagerDialog::EngineManagerDialog(
             return;
         }
         engines_[static_cast<std::size_t>(row)] = dialog.definition();
+        modified_ = true;
+        lastChangeMessage_ = "Engine updated";
         refreshList();
         listWidget_->setCurrentRow(row);
     });
@@ -329,6 +349,8 @@ EngineManagerDialog::EngineManagerDialog(
             return;
         }
         engines_.erase(engines_.begin() + row);
+        modified_ = true;
+        lastChangeMessage_ = "Engine removed";
         refreshList();
     });
 
@@ -337,6 +359,14 @@ EngineManagerDialog::EngineManagerDialog(
 
 const std::vector<tempo::engine::EngineDefinition>& EngineManagerDialog::engines() const {
     return engines_;
+}
+
+bool EngineManagerDialog::wasModified() const {
+    return modified_;
+}
+
+QString EngineManagerDialog::lastChangeMessage() const {
+    return lastChangeMessage_;
 }
 
 void EngineManagerDialog::refreshList() {
