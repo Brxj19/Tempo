@@ -8,6 +8,7 @@
 
 #include <QColor>
 #include <QFocusEvent>
+#include <QIcon>
 #include <QKeyEvent>
 #include <QPixmap>
 #include <QPoint>
@@ -100,6 +101,7 @@ private:
     void handlePlayRelease(tempo::core::Square square, const QPoint& screenPoint);
     [[nodiscard]] tempo::core::Piece pieceAtForDisplay(tempo::core::Square square) const;
     QSvgRenderer* rendererForPiece(tempo::core::Piece piece);
+    [[nodiscard]] QIcon iconForPiece(tempo::core::Piece piece);
     [[nodiscard]] QPixmap texturePixmap(const QSize& size);
     void resolveCurrentAssets();
     void drawPiece(QPainter& painter, const QRect& squareRect, tempo::core::Piece piece, bool translucent = false);

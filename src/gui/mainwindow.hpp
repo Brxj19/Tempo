@@ -12,6 +12,7 @@
 #include "gui/types.hpp"
 
 class QLabel;
+class QFrame;
 class QSettings;
 class QThread;
 class QAction;
@@ -63,6 +64,7 @@ private:
     void handleTournamentSnapshot(const tempo::tournament::TournamentSnapshot& snapshot);
     void showCompletedTournamentGame(int index);
     void refreshView();
+    void updateBoardPlayerCards(const tempo::core::Board& board);
     void rebuildHistory();
     void navigateToPly(int ply);
     void updateStatus(const QString& lastError = {});
@@ -100,6 +102,13 @@ private:
     QThread* analysisThread_ = nullptr;
     AnalysisWorker* analysisWorker_ = nullptr;
 
+    QWidget* boardShell_ = nullptr;
+    QFrame* topPlayerCard_ = nullptr;
+    QLabel* topPlayerNameLabel_ = nullptr;
+    QLabel* topPlayerMaterialLabel_ = nullptr;
+    QFrame* bottomPlayerCard_ = nullptr;
+    QLabel* bottomPlayerNameLabel_ = nullptr;
+    QLabel* bottomPlayerMaterialLabel_ = nullptr;
     BoardWidget* boardWidget_ = nullptr;
     MoveListPanel* moveListPanel_ = nullptr;
     ClockPanel* clockPanel_ = nullptr;

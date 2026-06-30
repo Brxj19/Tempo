@@ -123,6 +123,10 @@ void BoardWidget::setInteractive(bool interactive) {
 }
 
 void BoardWidget::setInteractionMode(InteractionMode mode) {
+    if (mode_ == mode) {
+        return;
+    }
+
     mode_ = mode;
     clearSelection();
     update();
@@ -199,7 +203,7 @@ void BoardWidget::setAnimateMoves(bool enabled) {
 }
 
 void BoardWidget::setBoardScalePercent(int scalePercent) {
-    boardScalePercent_ = std::clamp(scalePercent, 72, 100);
+    boardScalePercent_ = std::clamp(scalePercent, 72, 112);
     updateGeometry();
     update();
 }
@@ -512,14 +516,15 @@ void BoardWidget::focusOutEvent(QFocusEvent* event) {
 }
 
 QSize BoardWidget::minimumSizeHint() const {
-    const int base = std::max(320, static_cast<int>(480 * (boardScalePercent_ / 100.0)));
+    const int base = std::max(360, static_cast<int>(560 * (boardScalePercent_ / 100.0)));
     return QSize(base, base);
 }
 
 QRect BoardWidget::boardRect() const {
-    const int margin = 24;
+    const int margin = 12;
     const int availableSide = std::max(160, std::min(width() - margin * 2, height() - margin * 2));
-    const int side = std::max(160, static_cast<int>(availableSide * (boardScalePercent_ / 100.0)));
+    const int scaledSide = static_cast<int>(availableSide * (boardScalePercent_ / 100.0));
+    const int side = std::clamp(scaledSide, 160, std::min(width(), height()));
     const int left = (width() - side) / 2;
     const int top = (height() - side) / 2;
     return QRect(left, top, side, side);
@@ -599,25 +604,27 @@ std::optional<tempo::core::Move> BoardWidget::chooseMove(
 
     QMenu menu(this);
     for (const tempo::core::Move& move : candidates) {
-        QString label = "Promote to ";
+        QString label;
         switch (move.promotion) {
         case tempo::core::PieceType::Knight:
-            label += "Knight";
+            label = "Knight";
             break;
         case tempo::core::PieceType::Bishop:
-            label += "Bishop";
+            label = "Bishop";
             break;
         case tempo::core::PieceType::Rook:
-            label += "Rook";
+            label = "Rook";
             break;
         case tempo::core::PieceType::Queen:
-            label += "Queen";
+            label = "Queen";
             break;
         default:
-            label += "Piece";
+            label = "Piece";
             break;
         }
-        QAction* action = menu.addAction(label);
+        const tempo::core::Color color = board_.pieceAt(move.from).color;
+        QAction* action = menu.addAction(iconForPiece({move.promotion, color}), label);
+        action->setToolTip(QStringLiteral("Promote to %1").arg(label));
         action->setData(static_cast<int>(move.promotion));
     }
 
@@ -827,6 +834,15 @@ QSvgRenderer* BoardWidget::rendererForPiece(tempo::core::Piece piece) {
     }
 
     return it->second.get();
+}
+
+QIcon BoardWidget::iconForPiece(tempo::core::Piece piece) {
+    QPixmap pixmap(48, 48);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    drawPiece(painter, pixmap.rect(), piece);
+    painter.end();
+    return QIcon(pixmap);
 }
 
 QPixmap BoardWidget::texturePixmap(const QSize& size) {

@@ -37,6 +37,8 @@ NewGameDialog::NewGameDialog(
     whitePlayerBox_->addItems({"Human", "Engine"});
     blackPlayerBox_ = new QComboBox(this);
     blackPlayerBox_->addItems({"Human", "Engine"});
+    whiteNameEdit_ = new QLineEdit("White", this);
+    blackNameEdit_ = new QLineEdit("Black", this);
     whiteEngineBox_ = new QComboBox(this);
     blackEngineBox_ = new QComboBox(this);
     for (const auto& engine : engines_) {
@@ -86,8 +88,10 @@ NewGameDialog::NewGameDialog(
     auto* playersGroup = new QGroupBox("Players", this);
     auto* playersForm = new QFormLayout(playersGroup);
     playersForm->addRow("White", whitePlayerBox_);
+    playersForm->addRow("White Name", whiteNameEdit_);
     playersForm->addRow("White Engine", whiteEngineBox_);
     playersForm->addRow("Black", blackPlayerBox_);
+    playersForm->addRow("Black Name", blackNameEdit_);
     playersForm->addRow("Black Engine", blackEngineBox_);
     layout->addWidget(playersGroup);
 
@@ -145,9 +149,11 @@ NewGameDialog::NewGameDialog(
     connect(cancelButton, &QPushButton::clicked, this, &NewGameDialog::reject);
     layout->addLayout(createDialogButtonRow(cancelButton, primaryButton));
 
-    QWidget::setTabOrder(whitePlayerBox_, whiteEngineBox_);
+    QWidget::setTabOrder(whitePlayerBox_, whiteNameEdit_);
+    QWidget::setTabOrder(whiteNameEdit_, whiteEngineBox_);
     QWidget::setTabOrder(whiteEngineBox_, blackPlayerBox_);
-    QWidget::setTabOrder(blackPlayerBox_, blackEngineBox_);
+    QWidget::setTabOrder(blackPlayerBox_, blackNameEdit_);
+    QWidget::setTabOrder(blackNameEdit_, blackEngineBox_);
     QWidget::setTabOrder(blackEngineBox_, variantBox_);
     QWidget::setTabOrder(variantBox_, startModeBox_);
     QWidget::setTabOrder(startModeBox_, fenEdit_);
@@ -168,11 +174,14 @@ tempo::core::Expected<tempo::match::PlayerSpec, QString> NewGameDialog::buildPla
     const bool isWhite = sideIndex == 0;
     const QComboBox* playerBox = isWhite ? whitePlayerBox_ : blackPlayerBox_;
     const QComboBox* engineBox = isWhite ? whiteEngineBox_ : blackEngineBox_;
+    const QString enteredName = (isWhite ? whiteNameEdit_ : blackNameEdit_)->text().trimmed();
+    const std::string fallbackName = isWhite ? "White" : "Black";
+    const std::string displayName = enteredName.isEmpty() ? fallbackName : enteredName.toStdString();
 
     if (playerBox->currentIndex() == 0) {
         return tempo::match::PlayerSpec{
             tempo::match::PlayerKind::Human,
-            isWhite ? "White" : "Black",
+            displayName,
             std::nullopt};
     }
 
@@ -182,7 +191,8 @@ tempo::core::Expected<tempo::match::PlayerSpec, QString> NewGameDialog::buildPla
     }
 
     const auto& definition = engines_[static_cast<std::size_t>(engineBox->currentIndex())];
-    const std::string name = definition.name.empty() ? definition.detectedName : definition.name;
+    const std::string engineName = definition.name.empty() ? definition.detectedName : definition.name;
+    const std::string name = enteredName.isEmpty() ? engineName : displayName;
     return tempo::match::PlayerSpec{tempo::match::PlayerKind::Engine, name, definition};
 }
 

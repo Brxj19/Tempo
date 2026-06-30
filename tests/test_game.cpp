@@ -2,6 +2,7 @@
 #include <string>
 #include <thread>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 
@@ -255,6 +256,45 @@ TEST(GameTest, HumanVsEngineTurnHandoffUsesValidatedGameFlow) {
     game.processEngineTurn();
 
     EXPECT_FALSE(error.has_value());
+    ASSERT_EQ(game.moveRecords().size(), 2U);
+    EXPECT_EQ(game.moveRecords().front().san, "e4");
+    EXPECT_EQ(game.moveRecords().back().side, tempo::core::Color::Black);
+    EXPECT_TRUE(game.isHumanTurn());
+}
+
+TEST(GameTest, ExternalStockfishCanReplyToHumanMoveWhenConfigured) {
+    const char* stockfishPath = std::getenv("TEMPO_STOCKFISH_PATH");
+    if (stockfishPath == nullptr || std::string(stockfishPath).empty()) {
+        GTEST_SKIP() << "Set TEMPO_STOCKFISH_PATH to run the external Stockfish integration check";
+    }
+
+    tempo::engine::EngineDefinition stockfish;
+    stockfish.name = "Stockfish";
+    stockfish.executablePath = stockfishPath;
+    stockfish.protocol = tempo::engine::EngineProtocol::Uci;
+
+    Game game;
+    std::optional<GameError> error;
+    game.errorOccurred.connect([&](const GameError& gameError) { error = gameError; });
+
+    TimeControl timeControl;
+    timeControl.periods = {{0, 60000, false}};
+    game.start(
+        makeHumanPlayer("White"),
+        PlayerSpec{PlayerKind::Engine, "Stockfish", stockfish},
+        timeControl,
+        StartPosition::standard());
+
+    ASSERT_TRUE(game.isRunning());
+    auto legal = tempo::core::moveFromUci("e2e4", game.snapshot().board);
+    ASSERT_TRUE(legal.hasValue());
+    game.submitHumanMove(legal.value());
+
+    ASSERT_FALSE(error.has_value()) << error->message;
+    ASSERT_TRUE(game.isEngineTurn());
+    game.processEngineTurn();
+
+    ASSERT_FALSE(error.has_value()) << error->message;
     ASSERT_EQ(game.moveRecords().size(), 2U);
     EXPECT_EQ(game.moveRecords().front().san, "e4");
     EXPECT_EQ(game.moveRecords().back().side, tempo::core::Color::Black);

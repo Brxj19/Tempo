@@ -42,6 +42,8 @@ private:
     std::vector<tempo::engine::EngineDefinition> engines_;
     QComboBox* whitePlayerBox_ = nullptr;
     QComboBox* blackPlayerBox_ = nullptr;
+    QLineEdit* whiteNameEdit_ = nullptr;
+    QLineEdit* blackNameEdit_ = nullptr;
     QComboBox* whiteEngineBox_ = nullptr;
     QComboBox* blackEngineBox_ = nullptr;
     QComboBox* variantBox_ = nullptr;

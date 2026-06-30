@@ -12,6 +12,9 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QFrame>
+#include <QGridLayout>
+#include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
 #include <QMenuBar>
@@ -52,6 +55,99 @@
 namespace tempo::gui {
 namespace {
 
+QString glyphForCapturedPiece(tempo::core::Color color, tempo::core::PieceType type) {
+    const tempo::core::Piece piece{type, color};
+    switch (piece.type) {
+    case tempo::core::PieceType::King:
+        return piece.color == tempo::core::Color::White ? QStringLiteral("\u2654") : QStringLiteral("\u265A");
+    case tempo::core::PieceType::Queen:
+        return piece.color == tempo::core::Color::White ? QStringLiteral("\u2655") : QStringLiteral("\u265B");
+    case tempo::core::PieceType::Rook:
+        return piece.color == tempo::core::Color::White ? QStringLiteral("\u2656") : QStringLiteral("\u265C");
+    case tempo::core::PieceType::Bishop:
+        return piece.color == tempo::core::Color::White ? QStringLiteral("\u2657") : QStringLiteral("\u265D");
+    case tempo::core::PieceType::Knight:
+        return piece.color == tempo::core::Color::White ? QStringLiteral("\u2658") : QStringLiteral("\u265E");
+    case tempo::core::PieceType::Pawn:
+        return piece.color == tempo::core::Color::White ? QStringLiteral("\u2659") : QStringLiteral("\u265F");
+    case tempo::core::PieceType::None:
+        return {};
+    }
+
+    return {};
+}
+
+QString materialAdvantageText(const tempo::core::Board& board, tempo::core::Color side) {
+    std::array<int, 7> whiteCounts{};
+    std::array<int, 7> blackCounts{};
+    for (int rank = 0; rank < 8; ++rank) {
+        for (int file = 0; file < 8; ++file) {
+            const tempo::core::Piece piece = board.pieceAt(tempo::core::makeSquare(file, rank));
+            if (piece.isNone()) {
+                continue;
+            }
+            auto& counts = piece.color == tempo::core::Color::White ? whiteCounts : blackCounts;
+            ++counts[static_cast<int>(piece.type)];
+        }
+    }
+
+    const std::array<tempo::core::PieceType, 5> order = {
+        tempo::core::PieceType::Queen,
+        tempo::core::PieceType::Rook,
+        tempo::core::PieceType::Bishop,
+        tempo::core::PieceType::Knight,
+        tempo::core::PieceType::Pawn
+    };
+
+    QStringList icons;
+    for (const tempo::core::PieceType type : order) {
+        const int index = static_cast<int>(type);
+        const int whiteCount = whiteCounts[index];
+        const int blackCount = blackCounts[index];
+        const int diff = side == tempo::core::Color::White ? whiteCount - blackCount : blackCount - whiteCount;
+        if (diff <= 0) {
+            continue;
+        }
+
+        const tempo::core::Color capturedColor =
+            side == tempo::core::Color::White ? tempo::core::Color::Black : tempo::core::Color::White;
+        for (int count = 0; count < diff; ++count) {
+            icons.push_back(glyphForCapturedPiece(capturedColor, type));
+        }
+    }
+
+    return icons.join(' ');
+}
+
+QFrame* createPlayerCard(QWidget* parent, QLabel*& nameLabel, QLabel*& materialLabel) {
+    auto* card = new QFrame(parent);
+    card->setObjectName(QStringLiteral("board_player_card"));
+    card->setProperty("tempoRole", "panel");
+    card->setFrameShape(QFrame::NoFrame);
+
+    auto* layout = new QVBoxLayout(card);
+    layout->setContentsMargins(10, 6, 10, 6);
+    layout->setSpacing(2);
+
+    nameLabel = new QLabel(card);
+    nameLabel->setProperty("tempoRole", "secondary");
+    materialLabel = new QLabel(card);
+    materialLabel->setProperty("tempoRole", "muted");
+
+    QFont materialFont = materialLabel->font();
+    const QString monoFamily = qApp->property("tempo/monoFontFamily").toString();
+    if (!monoFamily.isEmpty()) {
+        materialFont.setFamily(monoFamily);
+    }
+    materialFont.setPointSizeF(materialFont.pointSizeF() + 1.0);
+    materialLabel->setFont(materialFont);
+    materialLabel->setMinimumHeight(materialLabel->fontMetrics().height() + 4);
+
+    layout->addWidget(nameLabel);
+    layout->addWidget(materialLabel);
+    return card;
+}
+
 tempo::match::GameResult mapBoardResult(tempo::core::GameResult result) {
     using CoreResult = tempo::core::GameResult;
     using MatchOutcome = tempo::match::GameOutcome;
@@ -89,9 +185,19 @@ MainWindow::MainWindow(QWidget* parent)
     preferences_ = loadPreferences(*settings_);
     loadEngineRegistry();
 
-    boardWidget_ = new BoardWidget(this);
+    boardShell_ = new QWidget(this);
+    auto* boardShellLayout = new QVBoxLayout(boardShell_);
+    boardShellLayout->setContentsMargins(10, 10, 10, 10);
+    boardShellLayout->setSpacing(6);
+
+    topPlayerCard_ = createPlayerCard(boardShell_, topPlayerNameLabel_, topPlayerMaterialLabel_);
+    bottomPlayerCard_ = createPlayerCard(boardShell_, bottomPlayerNameLabel_, bottomPlayerMaterialLabel_);
+    boardWidget_ = new BoardWidget(boardShell_);
     boardWidget_->setAccessibleName(QStringLiteral("Main chess board"));
-    setCentralWidget(boardWidget_);
+    boardShellLayout->addWidget(topPlayerCard_, 0, Qt::AlignLeft);
+    boardShellLayout->addWidget(boardWidget_, 1);
+    boardShellLayout->addWidget(bottomPlayerCard_, 0, Qt::AlignLeft);
+    setCentralWidget(boardShell_);
 
     createActions();
     createMenus();
@@ -1006,6 +1112,7 @@ void MainWindow::refreshView() {
     } else {
         boardWidget_->setLastMove(std::nullopt);
     }
+    updateBoardPlayerCards(board);
 
     moveListPanel_->setMoves(latestGameState_.snapshot.moves);
     moveListPanel_->setCurrentPly(currentPly_);
@@ -1013,7 +1120,6 @@ void MainWindow::refreshView() {
     const QString whiteName = QString::fromStdString(currentRequest_.white.name.empty() ? "White" : currentRequest_.white.name);
     const QString blackName = QString::fromStdString(currentRequest_.black.name.empty() ? "Black" : currentRequest_.black.name);
     clockPanel_->setPlayers(whiteName, blackName);
-    clockPanel_->setBoardContext(board);
     clockPanel_->setClockStates(
         latestGameState_.snapshot.whiteClock,
         latestGameState_.snapshot.blackClock,
@@ -1062,6 +1168,20 @@ void MainWindow::refreshView() {
     updateStatus();
 }
 
+void MainWindow::updateBoardPlayerCards(const tempo::core::Board& board) {
+    const QString whiteName = QString::fromStdString(currentRequest_.white.name.empty() ? "White" : currentRequest_.white.name);
+    const QString blackName = QString::fromStdString(currentRequest_.black.name.empty() ? "Black" : currentRequest_.black.name);
+    const tempo::core::Color topColor = currentBoardFlipped_ ? tempo::core::Color::White : tempo::core::Color::Black;
+    const tempo::core::Color bottomColor = currentBoardFlipped_ ? tempo::core::Color::Black : tempo::core::Color::White;
+
+    auto applyCard = [&](QLabel* nameLabel, QLabel* materialLabel, tempo::core::Color color) {
+        nameLabel->setText(color == tempo::core::Color::White ? whiteName : blackName);
+        materialLabel->setText(materialAdvantageText(board, color));
+    };
+    applyCard(topPlayerNameLabel_, topPlayerMaterialLabel_, topColor);
+    applyCard(bottomPlayerNameLabel_, bottomPlayerMaterialLabel_, bottomColor);
+}
+
 void MainWindow::rebuildHistory() {
     history_.clear();
     history_.push_back(currentRequest_.startPosition.board);
@@ -1074,8 +1194,22 @@ void MainWindow::rebuildHistory() {
 }
 
 void MainWindow::navigateToPly(int ply) {
+    const int previousPly = currentPly_;
     currentPly_ = std::clamp(ply, 0, static_cast<int>(latestGameState_.snapshot.moves.size()));
     refreshView();
+    if (currentPly_ > previousPly && currentPly_ > 0 &&
+        currentPly_ <= static_cast<int>(latestGameState_.snapshot.moves.size())) {
+        const tempo::match::MoveRecord& record =
+            latestGameState_.snapshot.moves[static_cast<std::size_t>(currentPly_ - 1)];
+        const tempo::core::Board boardAfterMove = displayedBoard();
+        if (boardAfterMove.isInCheck(boardAfterMove.sideToMove())) {
+            soundPlayer_.play(SoundCue::Check);
+        } else if (tempo::core::isCaptureMove(record.move)) {
+            soundPlayer_.play(SoundCue::Capture);
+        } else {
+            soundPlayer_.play(SoundCue::Move);
+        }
+    }
     pushAnalysisPosition();
 }
 
