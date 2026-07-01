@@ -1,0 +1,39 @@
+---
+title: Release Notes
+description: Public release-note area for Tempo.
+sidebar:
+  order: 2
+---
+
+## What you will learn
+
+Release notes summarize user-visible changes by version.
+
+## Before you begin
+
+Tempo has not published a stable v1.0 release yet.
+
+## Basic example
+
+### Unreleased
+
+- Public documentation site foundation.
+- Desktop and CLI user documentation.
+- Contributor documentation and docs automation.
+
+## Options and behaviour
+
+Release notes should group changes by user impact: desktop app, CLI, engine hosting, tournament runner, documentation, packaging, and licensing.
+
+## Common workflows
+
+When merging a user-visible feature, add a concise release-note bullet in the same merge request.
+
+## Troubleshooting
+
+Avoid internal implementation-only details unless they affect users or contributors.
+
+## Related pages
+
+- [Release Process](/developers/release-process/)
+- [Versioned Documentation](/project/versioned-documentation/)

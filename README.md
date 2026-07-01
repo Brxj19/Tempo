@@ -10,6 +10,19 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
+## Documentation Website
+
+The public documentation site lives in `website/` and uses Astro + Starlight.
+
+```bash
+cd website
+npm ci
+npm run generate:screenshots
+npm run generate:cli-reference
+npm run check
+npm run build
+```
+
 ## Licensing
 
 Tempo code must remain under a GPL-compatible license because the bundled lila asset pack includes GPL-covered assets such as `cburnett`.

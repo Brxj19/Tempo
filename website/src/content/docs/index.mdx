@@ -1,0 +1,55 @@
+---
+title: Tempo documentation
+description: Learn Tempo, the chess GUI, engine host, tournament runner, and tempo-cli.
+hero:
+  tagline: A focused workspace for serious chess work.
+  actions:
+    - text: Get Started
+      link: /getting-started/what-is-tempo/
+      icon: right-arrow
+      variant: primary
+    - text: Build from Source
+      link: /getting-started/build-from-source/
+    - text: Explore the CLI
+      link: /cli/overview/
+    - text: View on GitLab
+      link: https://gitlab.com/Brxj19/tempo
+---
+
+import FeatureGrid from '../../components/FeatureGrid.astro';
+import CommandExample from '../../components/CommandExample.astro';
+
+Tempo is a chess GUI, engine host, and tournament runner built for serious analysis and reproducible testing.
+
+Play and analyse games in a focused desktop workspace. Run engine matches, round robins, SPRT tests, perft checks, and automated regression tests from the command line.
+
+![Tempo desktop main window with board, move list, clocks, and engine output.](../../assets/screenshots/gui-main-window.svg)
+
+<FeatureGrid features={[
+  { title: 'Desktop Chess Workspace', body: 'Play, analyse, inspect positions, and work with PGN files.' },
+  { title: 'Engine Management', body: 'Run UCI and XBoard engines with configurable options and time controls.' },
+  { title: 'Tournament Runner', body: 'Execute round robin, gauntlet, knockout, and Swiss events.' },
+  { title: 'SPRT and Regression Testing', body: 'Compare engine changes with reproducible, CI-friendly testing.' },
+  { title: 'Terminal Dashboard', body: 'Observe long-running matches and tournaments through a focused TUI.' },
+  { title: 'Open Source and Offline First', body: 'Build locally, keep control of your engines and data, and contribute through GitLab.' },
+]} />
+
+<CommandExample
+  title="Run a reproducible engine match"
+  command={`tempo-cli match \\
+  --engine cmd=./new-engine name="New Engine" \\
+  --engine cmd=./base-engine name="Base Engine" \\
+  --tc nodes=10000 \\
+  --games 100 \\
+  --seed 42 \\
+  --pgnout results.pgn`}
+  explanation="This runs a reproducible 100-game fixed-nodes match and writes the resulting games to results.pgn."
+/>
+
+## Choose your path
+
+| I want to... | Start here |
+| --- | --- |
+| Build Tempo and play a game | [Getting Started](/getting-started/what-is-tempo/) |
+| Run an engine match or tournament | [CLI Overview](/cli/overview/) |
+| Contribute safely | [Developer Guide](/developers/architecture/) |

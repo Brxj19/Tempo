@@ -1,0 +1,19 @@
+---
+interface Props {
+  title?: string;
+}
+
+const { title = 'Tempo architecture' } = Astro.props;
+---
+
+<figure class="terminal-block">
+  <figcaption class="terminal-block__title">{title}</figcaption>
+  <pre><code>{`Application
+├── GUI
+├── CLI
+├── Engine host
+├── Match runner
+├── Tournament runner
+├── PGN tools
+└── Core chess library`}</code></pre>
+</figure>
