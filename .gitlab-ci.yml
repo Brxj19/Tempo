@@ -1,0 +1,54 @@
+stages:
+  - check
+  - build
+  - deploy
+
+default:
+  image: node:22-bookworm
+  variables:
+    ASTRO_TELEMETRY_DISABLED: "1"
+  cache:
+    key:
+      files:
+        - website/package-lock.json
+    paths:
+      - website/.npm/
+
+docs:check:
+  stage: check
+  script:
+    - cd website
+    - npm ci --cache .npm --prefer-offline
+    - npm run generate:cli-reference
+    - npm run generate:screenshots
+    - npm run check
+    - npm run check:links
+
+docs:build:
+  stage: build
+  script:
+    - cd website
+    - npm ci --cache .npm --prefer-offline
+    - npm run generate:cli-reference
+    - npm run generate:screenshots
+    - npm run build
+  artifacts:
+    paths:
+      - website/dist
+
+pages:
+  stage: deploy
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+  script:
+    - cd website
+    - npm ci --cache .npm --prefer-offline
+    - npm run generate:cli-reference
+    - npm run generate:screenshots
+    - npm run build
+    - cd ..
+    - rm -rf public
+    - cp -r website/dist public
+  artifacts:
+    paths:
+      - public

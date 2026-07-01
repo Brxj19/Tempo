@@ -1,0 +1,67 @@
+{
+  "version": "0.1.0",
+  "generatedFrom": "website/src/data/cli-reference.json",
+  "globalFlags": [
+    { "flag": "--format text|jsonl", "description": "Select human text or JSON Lines event output for match and tournament runs." },
+    { "flag": "--color auto|always|never", "description": "Control rich terminal colour." },
+    { "flag": "--no-color", "description": "Disable ANSI output." },
+    { "flag": "--tui", "description": "Open the full-screen terminal dashboard when stderr is a TTY." },
+    { "flag": "--quiet", "description": "Suppress nonessential text output." },
+    { "flag": "--debug", "description": "Enable engine transcript logging." },
+    { "flag": "--seed <n>", "description": "Seed deterministic openings, pairings, and random choices." },
+    { "flag": "--help", "description": "Show command help." },
+    { "flag": "--version", "description": "Print the version string." }
+  ],
+  "commands": [
+    {
+      "name": "match",
+      "summary": "Run a two-engine match with optional SPRT and PGN output.",
+      "usage": "tempo-cli match --engine <spec> --engine <spec> [options]",
+      "required": ["--engine cmd=<path> [name=<label>] [proto=uci|xboard] repeated exactly twice"],
+      "options": [
+        "--games <n>",
+        "--tc <spec>",
+        "--concurrency <n>",
+        "--seed <n>",
+        "--openings file=<path> [format=epd|pgn] [plies=<n>]",
+        "--sprt elo0=<n> elo1=<n> alpha=<f> beta=<f>",
+        "--pgnout <file>",
+        "--recover",
+        "--resume"
+      ],
+      "example": "tempo-cli match --engine cmd=./new name=New --engine cmd=./base name=Base --tc nodes=1000 --games 20 --seed 42 --pgnout match.pgn --format jsonl"
+    },
+    {
+      "name": "tournament",
+      "summary": "Run a multi-engine round-robin, gauntlet, knockout, or Swiss event.",
+      "usage": "tempo-cli tournament --engine <spec> --engine <spec> [options]",
+      "required": ["--engine cmd=<path> [name=<label>] repeated two or more times"],
+      "options": [
+        "--type round-robin|gauntlet|knockout|swiss",
+        "--rounds <n>",
+        "--games <n>",
+        "--tc <spec>",
+        "--concurrency <n>",
+        "--seed <n>",
+        "--pgnout <file>"
+      ],
+      "example": "tempo-cli tournament --type round-robin --engine cmd=./a --engine cmd=./b --rounds 2 --tc 60+0.6 --concurrency 2 --tui"
+    },
+    {
+      "name": "perft",
+      "summary": "Run core legal-move tree counts.",
+      "usage": "tempo-cli perft [--fen <fen>] [--depth <n>] [--divide]",
+      "required": [],
+      "options": ["--fen <fen>", "--depth <n>", "--divide"],
+      "example": "tempo-cli perft --depth 5"
+    },
+    {
+      "name": "pgn",
+      "summary": "Validate, count, or extract positions from PGN files.",
+      "usage": "tempo-cli pgn validate|count|extract <file> [options]",
+      "required": ["validate|count|extract <file>"],
+      "options": ["--ply <n>", "--format fen|epd"],
+      "example": "tempo-cli pgn validate games.pgn"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+---
+interface Props {
+  title: string;
+  command: string;
+  explanation: string;
+  output?: string;
+  note?: string;
+}
+
+const { title, command, explanation, output, note } = Astro.props;
+---
+
+<section class="command-example">
+  <div class="command-example__title">{title}</div>
+  <pre><code>{command}</code></pre>
+  <div class="command-example__body">
+    <p>{explanation}</p>
+    {output && <><strong>Expected output</strong><pre><code>{output}</code></pre></>}
+    {note && <p><strong>Note:</strong> {note}</p>}
+  </div>
+</section>

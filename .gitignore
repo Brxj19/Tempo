@@ -12,8 +12,15 @@ docs/*
 !docs/Lichess_UX_Analysis_for_Tempo.md
 !docs/tempo_cli.md
 !docs/CLI_DESIGN.md
+!docs/web-docs.md
 assets/fide/
 assets/flags/
+
+# Web documentation site
+website/node_modules/
+website/dist/
+website/.astro/
+public/
 # CMake
 CMakeCache.txt
 CMakeFiles/

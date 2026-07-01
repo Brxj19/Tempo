@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="620" viewBox="0 0 1280 620" role="img" aria-label="tempo-cli JSON Lines output">
+  <defs>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="20" stdDeviation="22" flood-color="#000" flood-opacity="0.28"/></filter>
+    <style>
+      .title{font:700 28px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fill:#e8e6e3}
+      .label{font:650 17px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fill:#e8e6e3}
+      .text{font:500 15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fill:#a8a39c}
+      .tiny{font:500 12px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fill:#766f67}
+      .mono{font:500 15px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#e8e6e3}
+      .panel{fill:#24221f;stroke:#3a3733;stroke-width:1.5}
+      .raised{fill:#2d2a26;stroke:#3a3733;stroke-width:1.5}
+    </style>
+  </defs>
+  <rect width="100%" height="100%" fill="#1b1a18"/>
+  <rect x="70" y="58" width="1140" height="504" rx="18" fill="#11100f" stroke="#3a3733" filter="url(#shadow)"/><text x="104" y="110" class="mono">$ tempo-cli match --engine cmd=./new --engine cmd=./base --tc nodes=1000 --games 2 --format jsonl</text><text x="104" y="168" class="mono" fill="#7fa650">{"type":"run_started","run_type":"match","total_games":2}</text><text x="104" y="214" class="mono">{"type":"game_started","game":{"number":1,"white":"New","black":"Base"}}</text><text x="104" y="260" class="mono">{"type":"game_finished","game":{"number":1,"result":"1-0","moves":54}}</text><text x="104" y="306" class="mono">{"type":"snapshot","completed_games":1,"running_games":1}</text><text x="104" y="352" class="mono">{"type":"run_completed","completed_games":2,"score":{"wins":1,"losses":1}}</text><text x="104" y="424" class="mono" fill="#a8a39c">PGN is written only through --pgnout. Progress and warnings stay on stderr.</text>
+</svg>

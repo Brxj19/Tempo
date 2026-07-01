@@ -1,0 +1,9 @@
+---
+interface Props {
+  keys: string;
+}
+
+const { keys } = Astro.props;
+---
+
+<kbd class="key-hint">{keys}</kbd>
