@@ -1,0 +1,126 @@
+.tempo-hero {
+  display: grid;
+  gap: 1.25rem;
+  padding: 1.5rem;
+  border: 1px solid var(--tempo-border);
+  border-radius: 1rem;
+  background: linear-gradient(135deg, var(--tempo-surface), var(--tempo-surface-raised));
+}
+
+.tempo-actions,
+.tempo-paths {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.tempo-button {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--tempo-border);
+  border-radius: 999px;
+  padding: 0.55rem 0.85rem;
+  background: var(--tempo-surface);
+  color: var(--tempo-text-primary);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.tempo-button.primary {
+  border-color: var(--tempo-accent);
+  background: var(--tempo-accent);
+  color: white;
+}
+
+.feature-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 1rem;
+  margin: 1.5rem 0;
+}
+
+.feature-card,
+.command-example,
+.terminal-block {
+  border: 1px solid var(--tempo-border);
+  border-radius: 0.85rem;
+  background: var(--tempo-surface);
+}
+
+.feature-card {
+  padding: 1rem;
+}
+
+.feature-card h3 {
+  margin-top: 0;
+}
+
+.terminal-block {
+  overflow: hidden;
+  margin: 1rem 0;
+}
+
+.terminal-block__title,
+.command-example__title {
+  padding: 0.65rem 0.85rem;
+  border-bottom: 1px solid var(--tempo-border);
+  color: var(--tempo-text-secondary);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.terminal-block pre,
+.command-example pre {
+  margin: 0;
+  padding: 1rem;
+  overflow-x: auto;
+  background: #151412;
+  color: #ece8df;
+}
+
+.command-example {
+  margin: 1rem 0;
+}
+
+.command-example__body {
+  padding: 0.85rem;
+  color: var(--tempo-text-secondary);
+}
+
+.key-hint,
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--tempo-border);
+  border-radius: 0.4rem;
+  padding: 0.08rem 0.35rem;
+  background: var(--tempo-surface-raised);
+  font-family: var(--sl-font-mono);
+  font-size: 0.85em;
+}
+
+.status-badge {
+  border-radius: 999px;
+  font-family: var(--sl-font);
+  font-weight: 700;
+}
+
+.status-badge[data-status='Stable'] {
+  color: var(--tempo-positive);
+}
+
+.status-badge[data-status='Experimental'],
+.status-badge[data-status='Planned'] {
+  color: var(--tempo-warning);
+}
+
+.status-badge[data-status='Deprecated'] {
+  color: var(--tempo-danger);
+}
+
+.sl-markdown-content img[src*="screenshots/"] {
+  border: 1px solid var(--tempo-border);
+  border-radius: 0.9rem;
+  box-shadow: 0 18px 48px color-mix(in srgb, #000 22%, transparent);
+  background: var(--tempo-surface);
+}

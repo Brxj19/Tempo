@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-label="tempo-cli TUI dashboard">
+  <defs>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="20" stdDeviation="22" flood-color="#000" flood-opacity="0.28"/></filter>
+    <style>
+      .title{font:700 28px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fill:#e8e6e3}
+      .label{font:650 17px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fill:#e8e6e3}
+      .text{font:500 15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fill:#a8a39c}
+      .tiny{font:500 12px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fill:#766f67}
+      .mono{font:500 15px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#e8e6e3}
+      .panel{fill:#24221f;stroke:#3a3733;stroke-width:1.5}
+      .raised{fill:#2d2a26;stroke:#3a3733;stroke-width:1.5}
+    </style>
+  </defs>
+  <rect width="100%" height="100%" fill="#1b1a18"/>
+  <rect x="78" y="58" width="1124" height="604" rx="18" fill="#10100f" stroke="#3a3733" filter="url(#shadow)"/><text x="116" y="112" class="mono">┌ Tempo · match · 2 engines · nodes/10000 · c=2 ┐</text><text x="116" y="158" class="mono" fill="#7fa650">RUNNING</text><text x="116" y="206" class="mono">› game  7   SF-A vs SF-B   round 1</text><text x="116" y="246" class="mono">  game  8   SF-B vs SF-A   round 1</text><text x="116" y="312" class="mono">Score  +3 −2 =1   Elo +44.1 ±92.0   LOS 74.3%</text><text x="116" y="372" class="mono">Progress  [████████████░░░░░░░░░░░░░░]  6 / 10  ETA 34s</text><text x="116" y="450" class="mono">EVENT LOG</text><text x="116" y="492" class="mono">· game 6 finished | result=1/2-1/2 | reason=max moves</text><text x="116" y="562" class="mono" fill="#a8a39c">q quit · p pause · r resume · j/k select · d details · l log · ? help</text>
+</svg>

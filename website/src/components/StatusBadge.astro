@@ -1,0 +1,9 @@
+---
+interface Props {
+  status: 'Stable' | 'Experimental' | 'Planned' | 'Deprecated' | 'GUI' | 'CLI' | 'Developer';
+}
+
+const { status } = Astro.props;
+---
+
+<span class="status-badge" data-status={status}>{status}</span>

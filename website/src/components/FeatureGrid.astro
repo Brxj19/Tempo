@@ -1,0 +1,21 @@
+---
+interface Feature {
+  title: string;
+  body: string;
+}
+
+interface Props {
+  features: Feature[];
+}
+
+const { features } = Astro.props;
+---
+
+<div class="feature-grid">
+  {features.map((feature) => (
+    <article class="feature-card">
+      <h3>{feature.title}</h3>
+      <p>{feature.body}</p>
+    </article>
+  ))}
+</div>

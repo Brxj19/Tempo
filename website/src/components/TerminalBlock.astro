@@ -1,0 +1,14 @@
+---
+interface Props {
+  title?: string;
+  state?: 'command' | 'success' | 'warning' | 'error' | 'tui';
+  code: string;
+}
+
+const { title = 'Terminal', state = 'command', code } = Astro.props;
+---
+
+<div class={`terminal-block terminal-block--${state}`}>
+  <div class="terminal-block__title">{title}</div>
+  <pre><code>{code}</code></pre>
+</div>
