@@ -1,17 +1,31 @@
 #include "gui/dialogs/position_editor_dialog.hpp"
 
+#include <vector>
+
+#include <QAbstractButton>
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPainter>
 #include <QPushButton>
+#include <QSizePolicy>
+#include <QStyle>
+#include <QToolButton>
 #include <QVBoxLayout>
 
+#include <QtSvg/QSvgRenderer>
+
 #include "gui/board/board_widget.hpp"
+#include "gui/board/piece_set_registry.hpp"
+#include "gui/dialogs/dialog_chrome.hpp"
 
 namespace tempo::gui {
 namespace {
@@ -34,36 +48,123 @@ QString pieceLabel(tempo::core::Piece piece) {
     return "Empty";
 }
 
-tempo::core::Piece pieceFromIndex(int index) {
-    if (index <= 0) {
+QIcon iconForPiece(
+    const QString& assetRoot,
+    const QString& pieceSetId,
+    tempo::core::Piece piece,
+    const QSize& size = QSize(44, 44)) {
+    const auto pieceSet = loadPieceSet(pieceSetId, assetRoot);
+    if (!pieceSet.has_value()) {
         return {};
     }
 
-    const tempo::core::Color color = index <= 6 ? tempo::core::Color::White : tempo::core::Color::Black;
-    const int offset = index <= 6 ? index : index - 6;
-    return tempo::core::Piece{static_cast<tempo::core::PieceType>(offset), color};
+    const QString path = pieceAssetPath(*pieceSet, piece);
+    QSvgRenderer renderer(path);
+    if (!renderer.isValid()) {
+        return {};
+    }
+
+    QPixmap pixmap(size);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    renderer.render(&painter, QRectF(QPointF(0, 0), QSizeF(size)));
+    return QIcon(pixmap);
+}
+
+std::vector<tempo::core::Piece> palettePieces() {
+    return {
+        {tempo::core::PieceType::King, tempo::core::Color::White},
+        {tempo::core::PieceType::Queen, tempo::core::Color::White},
+        {tempo::core::PieceType::Rook, tempo::core::Color::White},
+        {tempo::core::PieceType::Bishop, tempo::core::Color::White},
+        {tempo::core::PieceType::Knight, tempo::core::Color::White},
+        {tempo::core::PieceType::Pawn, tempo::core::Color::White},
+        {tempo::core::PieceType::King, tempo::core::Color::Black},
+        {tempo::core::PieceType::Queen, tempo::core::Color::Black},
+        {tempo::core::PieceType::Rook, tempo::core::Color::Black},
+        {tempo::core::PieceType::Bishop, tempo::core::Color::Black},
+        {tempo::core::PieceType::Knight, tempo::core::Color::Black},
+        {tempo::core::PieceType::Pawn, tempo::core::Color::Black},
+    };
 }
 
 }  // namespace
 
-PositionEditorDialog::PositionEditorDialog(const tempo::core::Board& initialBoard, QWidget* parent)
+PositionEditorDialog::PositionEditorDialog(
+    const tempo::core::Board& initialBoard,
+    const GuiPreferences& preferences,
+    QWidget* parent)
     : QDialog(parent) {
     setWindowTitle("Position Editor");
 
     auto* root = new QHBoxLayout(this);
+    root->setSpacing(16);
+
+    auto* boardColumn = new QWidget(this);
+    auto* boardColumnLayout = new QVBoxLayout(boardColumn);
+    boardColumnLayout->setContentsMargins(0, 0, 0, 0);
+    boardColumnLayout->setSpacing(10);
+
+    auto* paletteWrapper = new QWidget(boardColumn);
+    paletteWrapper->setProperty("tempoRole", "panel");
+    auto* paletteLayout = new QGridLayout(paletteWrapper);
+    paletteLayout->setContentsMargins(10, 8, 10, 8);
+    paletteLayout->setHorizontalSpacing(6);
+    paletteLayout->setVerticalSpacing(6);
+    pieceButtonGroup_ = new QButtonGroup(this);
+    pieceButtonGroup_->setExclusive(false);
+
+    int pieceIndex = 0;
+    const QString resolvedPieceSet = resolvePieceSetId(preferences.pieceSet, preferences.assetRoot);
+    for (const tempo::core::Piece piece : palettePieces()) {
+        auto* button = new QToolButton(paletteWrapper);
+        button->setCheckable(true);
+        button->setAutoRaise(false);
+        button->setIcon(iconForPiece(preferences.assetRoot, resolvedPieceSet, piece));
+        button->setIconSize(QSize(38, 38));
+        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        button->setToolTip(pieceLabel(piece));
+        button->setAccessibleName(QStringLiteral("Place %1").arg(pieceLabel(piece)));
+        pieceButtonGroup_->addButton(button, pieceIndex);
+        paletteLayout->addWidget(button, pieceIndex / 6, pieceIndex % 6);
+        ++pieceIndex;
+    }
+    auto* clearButton = new QPushButton("Empty", paletteWrapper);
+    clearButton->setToolTip("No piece selected: clicking a square clears it.");
+    paletteLayout->addWidget(clearButton, 2, 0, 1, 6);
+    boardColumnLayout->addWidget(paletteWrapper, 0, Qt::AlignHCenter);
+
     boardWidget_ = new BoardWidget(this);
+    boardWidget_->setAssetRoot(preferences.assetRoot);
+    boardWidget_->setPieceSet(resolvedPieceSet);
+    boardWidget_->setBoardTheme(preferences.boardTheme);
     boardWidget_->setInteractionMode(BoardWidget::InteractionMode::Edit);
     boardWidget_->setInteractive(true);
-    root->addWidget(boardWidget_, 1);
+    boardColumnLayout->addWidget(boardWidget_, 1);
 
-    auto* controls = new QVBoxLayout;
+    fenEdit_ = new QLineEdit(this);
+    fenEdit_->setMinimumWidth(720);
+    fenEdit_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    auto* applyFenButton = new QPushButton("Apply FEN", this);
+    auto* fenRow = new QHBoxLayout;
+    fenRow->setContentsMargins(0, 0, 0, 0);
+    fenRow->setSpacing(8);
+    fenRow->addWidget(new QLabel("FEN", this));
+    fenRow->addWidget(fenEdit_, 1);
+    fenRow->addWidget(applyFenButton);
+    boardColumnLayout->addLayout(fenRow);
+
+    validationLabel_ = new QLabel(this);
+    validationLabel_->setWordWrap(true);
+    validationLabel_->setProperty("tempoRole", "success");
+    boardColumnLayout->addWidget(validationLabel_);
+    root->addWidget(boardColumn, 1);
+
+    auto* controlsWidget = new QWidget(this);
+    auto* controls = new QVBoxLayout(controlsWidget);
+    controls->setContentsMargins(0, 0, 0, 0);
     auto* form = new QFormLayout;
-
-    pieceBox_ = new QComboBox(this);
-    pieceBox_->addItem("Empty");
-    for (int index = 1; index <= 12; ++index) {
-        pieceBox_->addItem(pieceLabel(pieceFromIndex(index)));
-    }
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 
     sideToMoveBox_ = new QComboBox(this);
     sideToMoveBox_->addItems({"White", "Black"});
@@ -84,12 +185,6 @@ PositionEditorDialog::PositionEditorDialog(const tempo::core::Board& initialBoar
         }
     }
 
-    fenEdit_ = new QLineEdit(this);
-    auto* applyFenButton = new QPushButton("Apply FEN", this);
-    validationLabel_ = new QLabel(this);
-    validationLabel_->setWordWrap(true);
-
-    form->addRow("Piece", pieceBox_);
     form->addRow("Side to Move", sideToMoveBox_);
     form->addRow("Variant", variantBox_);
     form->addRow("", whiteKingSide_);
@@ -97,25 +192,47 @@ PositionEditorDialog::PositionEditorDialog(const tempo::core::Board& initialBoar
     form->addRow("", blackKingSide_);
     form->addRow("", blackQueenSide_);
     form->addRow("En Passant", epSquareBox_);
-    form->addRow("FEN", fenEdit_);
-    form->addRow("", applyFenButton);
-    form->addRow("Validation", validationLabel_);
     controls->addLayout(form);
+    controls->addStretch(1);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     controls->addWidget(buttons);
-    root->addLayout(controls);
+    auto* controlsScrollArea = createDialogScrollArea(controlsWidget, this);
+    controlsScrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    root->addWidget(controlsScrollArea);
 
     connect(buttons, &QDialogButtonBox::accepted, this, &PositionEditorDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &PositionEditorDialog::reject);
+    connect(pieceButtonGroup_, &QButtonGroup::idClicked, this, [this](int id) {
+        QAbstractButton* clicked = pieceButtonGroup_->button(id);
+        for (QAbstractButton* button : pieceButtonGroup_->buttons()) {
+            if (button != clicked) {
+                button->setChecked(false);
+            }
+        }
+        if (clicked == nullptr || !clicked->isChecked()) {
+            setSelectedPiece(std::nullopt);
+            return;
+        }
+        setSelectedPiece(palettePieces()[static_cast<std::size_t>(id)]);
+    });
+    connect(clearButton, &QPushButton::clicked, this, [this]() {
+        for (QAbstractButton* button : pieceButtonGroup_->buttons()) {
+            button->setChecked(false);
+        }
+        setSelectedPiece(std::nullopt);
+    });
     connect(boardWidget_, &BoardWidget::squareActivated, this, [this](tempo::core::Square square) {
-        pieces_[static_cast<std::size_t>(tempo::core::squareIndex(square))] = pieceFromIndex(pieceBox_->currentIndex());
+        pieces_[static_cast<std::size_t>(tempo::core::squareIndex(square))] = selectedPiece_.value_or(tempo::core::Piece{});
         updateFenPreview();
     });
     connect(applyFenButton, &QPushButton::clicked, this, [this]() {
         auto board = tempo::core::Board::fromFen(fenEdit_->text().toStdString());
         if (!board.hasValue()) {
             validationLabel_->setText("Invalid FEN");
+            validationLabel_->setProperty("tempoRole", "danger");
+            validationLabel_->style()->unpolish(validationLabel_);
+            validationLabel_->style()->polish(validationLabel_);
             return;
         }
         setFromBoard(board.value());
@@ -131,6 +248,8 @@ PositionEditorDialog::PositionEditorDialog(const tempo::core::Board& initialBoar
     connect(epSquareBox_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, refresh);
 
     setFromBoard(initialBoard);
+    polishDialogControls(this);
+    fitDialogToScreen(this, QSize(1180, 740));
 }
 
 tempo::core::Expected<tempo::match::StartPosition, QString> PositionEditorDialog::startPosition() const {
@@ -173,6 +292,10 @@ void PositionEditorDialog::setFromBoard(const tempo::core::Board& board) {
     updateFenPreview();
 }
 
+void PositionEditorDialog::setSelectedPiece(std::optional<tempo::core::Piece> piece) {
+    selectedPiece_ = piece;
+}
+
 void PositionEditorDialog::updateBoardWidget() {
     boardWidget_->setEditPieces(pieces_);
     boardWidget_->setEditSideToMove(sideToMoveBox_->currentIndex() == 0 ? tempo::core::Color::White : tempo::core::Color::Black);
@@ -187,11 +310,17 @@ void PositionEditorDialog::updateFenPreview() {
     auto board = tempo::core::Board::fromFen(fen.toStdString());
     if (!error.isEmpty() || !board.hasValue()) {
         validationLabel_->setText(error.isEmpty() ? "Invalid position" : error);
+        validationLabel_->setProperty("tempoRole", "danger");
+        validationLabel_->style()->unpolish(validationLabel_);
+        validationLabel_->style()->polish(validationLabel_);
         currentBoard_.reset();
         return;
     }
 
     validationLabel_->setText("Position is valid");
+    validationLabel_->setProperty("tempoRole", "success");
+    validationLabel_->style()->unpolish(validationLabel_);
+    validationLabel_->style()->polish(validationLabel_);
     currentBoard_ = board.value();
 }
 

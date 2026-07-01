@@ -362,6 +362,9 @@ bool Game::setupEngines() {
         engineSlot.engine->errorOccurred.connect([this, side](const tempo::engine::EngineError& error) {
             slot(side).lastError = error;
         });
+        engineSlot.engine->transcriptLineReceived.connect([this, side](const std::string& line) {
+            transcriptUpdated.notify(EngineTranscriptUpdate{side, playerFor(side).name, line});
+        });
     };
 
     connectSignals(tempo::core::Color::White);

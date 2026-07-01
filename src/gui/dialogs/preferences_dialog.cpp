@@ -24,6 +24,7 @@
 #include "gui/board/board_theme_registry.hpp"
 #include "gui/board/board_widget.hpp"
 #include "gui/board/piece_set_registry.hpp"
+#include "gui/dialogs/dialog_chrome.hpp"
 
 namespace tempo::gui {
 namespace {
@@ -82,7 +83,6 @@ PreferencesDialog::PreferencesDialog(const GuiPreferences& preferences, QWidget*
     : QDialog(parent),
       initialPreferences_(preferences) {
     setWindowTitle("Preferences");
-    resize(1120, 760);
     setAccessibleName(QStringLiteral("Preferences dialog"));
     setAccessibleDescription(QStringLiteral("Adjust application, board, clock, and sound preferences with a live board preview."));
 
@@ -93,7 +93,7 @@ PreferencesDialog::PreferencesDialog(const GuiPreferences& preferences, QWidget*
     categoryList_ = new QListWidget(this);
     categoryList_->setObjectName("preferences_categories");
     categoryList_->setProperty("tempoRole", "sidebar");
-    categoryList_->setFixedWidth(180);
+    categoryList_->setFixedWidth(160);
     categoryList_->addItems({"Display", "Board && Pieces", "Clock", "Sound"});
     categoryList_->setAccessibleName(QStringLiteral("Preference categories"));
     bodyLayout->addWidget(categoryList_);
@@ -145,7 +145,7 @@ PreferencesDialog::PreferencesDialog(const GuiPreferences& preferences, QWidget*
     previewBoard_->setLegalMoves(previewBoardPosition().legalMoves());
     previewBoard_->setLastMove(previewLastMove());
     previewBoard_->setInteractive(false);
-    previewBoard_->setMinimumSize(360, 360);
+    previewBoard_->setMinimumSize(280, 280);
     previewBoard_->setAccessibleName(QStringLiteral("Preferences preview board"));
     previewLayout->addWidget(previewBoard_, 1);
 
@@ -283,6 +283,8 @@ PreferencesDialog::PreferencesDialog(const GuiPreferences& preferences, QWidget*
 
     categoryList_->setCurrentRow(0);
     rebuildAssetLists();
+    polishDialogControls(this);
+    fitDialogToScreen(this, QSize(1120, 760));
 
     QWidget::setTabOrder(categoryList_, appThemeBox_);
     QWidget::setTabOrder(appThemeBox_, assetRootEdit_);

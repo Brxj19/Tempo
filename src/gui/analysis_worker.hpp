@@ -17,6 +17,7 @@ public:
 
 signals:
     void engineOutputUpdated(const tempo::gui::EngineOutputLine& line);
+    void engineTranscriptLine(const QString& line);
     void statusMessage(const QString& message);
 
 public slots:

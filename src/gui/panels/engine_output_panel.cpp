@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include <QAbstractItemView>
 #include <QHeaderView>
 #include <QLabel>
 #include <QProgressBar>
@@ -59,14 +60,27 @@ EngineOutputPanel::EngineOutputPanel(QWidget* parent) : QWidget(parent) {
     table_ = new QTableWidget(this);
     table_->setColumnCount(8);
     table_->setHorizontalHeaderLabels({"Engine", "PV#", "Depth", "Score", "Nodes", "NPS", "Hash", "PV"});
-    table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-    table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-    table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
-    table_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
-    table_->horizontalHeader()->setSectionResizeMode(4, QHeaderView::ResizeToContents);
-    table_->horizontalHeader()->setSectionResizeMode(5, QHeaderView::ResizeToContents);
-    table_->horizontalHeader()->setSectionResizeMode(6, QHeaderView::ResizeToContents);
+    table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Interactive);
+    table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Fixed);
+    table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);
+    table_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Fixed);
+    table_->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Fixed);
+    table_->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Fixed);
+    table_->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Fixed);
     table_->horizontalHeader()->setSectionResizeMode(7, QHeaderView::Stretch);
+    table_->setColumnWidth(0, 150);
+    table_->setColumnWidth(1, 44);
+    table_->setColumnWidth(2, 58);
+    table_->setColumnWidth(3, 72);
+    table_->setColumnWidth(4, 92);
+    table_->setColumnWidth(5, 92);
+    table_->setColumnWidth(6, 62);
+    table_->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
+    table_->verticalHeader()->setDefaultSectionSize(28);
+    table_->setWordWrap(false);
+    table_->setTextElideMode(Qt::ElideRight);
+    table_->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    table_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table_->setSelectionMode(QAbstractItemView::NoSelection);
     table_->setAlternatingRowColors(true);
@@ -133,14 +147,19 @@ void EngineOutputPanel::updateLine(const tempo::gui::EngineOutputLine& line) {
         line.pvSan
     };
 
+    table_->setUpdatesEnabled(false);
     for (int column = 0; column < values.size(); ++column) {
         QTableWidgetItem* item = table_->item(row, column);
         if (item == nullptr) {
             item = new QTableWidgetItem;
             table_->setItem(row, column, item);
         }
-        item->setText(values[column]);
+        if (item->text() != values[column]) {
+            item->setText(values[column]);
+            item->setToolTip(values[column]);
+        }
     }
+    table_->setUpdatesEnabled(true);
     updatePlaceholderVisibility();
 }
 

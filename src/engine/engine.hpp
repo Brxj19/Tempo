@@ -123,6 +123,7 @@ public:
     Signal<SearchInfo> infoReceived;
     Signal<BestMove> bestMoveReceived;
     Signal<EngineError> errorOccurred;
+    Signal<std::string> transcriptLineReceived;
 };
 
 class TranscriptLogger;

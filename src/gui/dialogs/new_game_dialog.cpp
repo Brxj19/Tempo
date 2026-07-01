@@ -24,7 +24,6 @@ NewGameDialog::NewGameDialog(
       engines_(engines) {
     setWindowTitle("New Game");
     setAccessibleName(QStringLiteral("New game dialog"));
-    resize(640, 720);
 
     auto* layout = new QVBoxLayout(this);
     layout->setSpacing(12);
@@ -32,6 +31,11 @@ NewGameDialog::NewGameDialog(
         "New Game",
         "Configure the players, starting position, and time control for a hotseat or engine game.",
         this));
+
+    auto* content = new QWidget(this);
+    auto* contentLayout = new QVBoxLayout(content);
+    contentLayout->setContentsMargins(0, 0, 0, 0);
+    contentLayout->setSpacing(12);
 
     whitePlayerBox_ = new QComboBox(this);
     whitePlayerBox_->addItems({"Human", "Engine"});
@@ -93,7 +97,7 @@ NewGameDialog::NewGameDialog(
     playersForm->addRow("Black", blackPlayerBox_);
     playersForm->addRow("Black Name", blackNameEdit_);
     playersForm->addRow("Black Engine", blackEngineBox_);
-    layout->addWidget(playersGroup);
+    contentLayout->addWidget(playersGroup);
 
     auto* startGroup = new QGroupBox("Start Position", this);
     auto* startForm = new QFormLayout(startGroup);
@@ -101,13 +105,13 @@ NewGameDialog::NewGameDialog(
     startForm->addRow("Start", startModeBox_);
     startForm->addRow("FEN", fenEdit_);
     startForm->addRow("Chess960 SP", chess960Spin_);
-    layout->addWidget(startGroup);
+    contentLayout->addWidget(startGroup);
 
     auto* clockGroup = new QGroupBox("Clock", this);
     auto* clockForm = new QFormLayout(clockGroup);
     clockForm->addRow("Base (min)", baseMinutesSpin_);
     clockForm->addRow("Increment (sec)", incrementSecondsSpin_);
-    layout->addWidget(clockGroup);
+    contentLayout->addWidget(clockGroup);
 
     auto* adjudicationGroup = new QGroupBox("Adjudication", this);
     auto* adjudicationForm = new QFormLayout(adjudicationGroup);
@@ -117,14 +121,15 @@ NewGameDialog::NewGameDialog(
     adjudicationForm->addRow("Win Threshold (cp)", winThresholdSpin_);
     adjudicationForm->addRow("Win Streak", winStreakSpin_);
     adjudicationForm->addRow("Max Moves (0=off)", maxMovesSpin_);
-    layout->addWidget(adjudicationGroup);
+    contentLayout->addWidget(adjudicationGroup);
 
     validationLabel_ = new QLabel(this);
     validationLabel_->setProperty("tempoRole", "danger");
     validationLabel_->setWordWrap(true);
     validationLabel_->setVisible(false);
-    layout->addWidget(validationLabel_);
-    layout->addStretch(1);
+    contentLayout->addWidget(validationLabel_);
+    contentLayout->addStretch(1);
+    layout->addWidget(createDialogScrollArea(content, this), 1);
 
     auto updateVisibility = [this]() {
         fenEdit_->setEnabled(startModeBox_->currentIndex() == 1);
@@ -148,6 +153,8 @@ NewGameDialog::NewGameDialog(
     connect(primaryButton, &QPushButton::clicked, this, &NewGameDialog::accept);
     connect(cancelButton, &QPushButton::clicked, this, &NewGameDialog::reject);
     layout->addLayout(createDialogButtonRow(cancelButton, primaryButton));
+    polishDialogControls(this);
+    fitDialogToScreen(this, QSize(640, 720));
 
     QWidget::setTabOrder(whitePlayerBox_, whiteNameEdit_);
     QWidget::setTabOrder(whiteNameEdit_, whiteEngineBox_);

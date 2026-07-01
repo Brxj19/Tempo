@@ -19,6 +19,7 @@ public:
 signals:
     void stateUpdated(const tempo::gui::GameStateUpdate& update);
     void engineOutputUpdated(const tempo::gui::EngineOutputLine& line);
+    void engineTranscriptLine(const QString& line);
     void statusMessage(const QString& message);
     void pgnExported(const QString& path);
 

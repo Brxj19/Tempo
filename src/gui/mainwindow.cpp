@@ -23,6 +23,9 @@
 #include <QStatusBar>
 #include <QStyle>
 #include <QStyleHints>
+#include <QTextEdit>
+#include <QTextCursor>
+#include <QTextDocument>
 #include <QTextStream>
 #include <QThread>
 #include <QTimer>
@@ -122,15 +125,17 @@ QString materialAdvantageText(const tempo::core::Board& board, tempo::core::Colo
 QFrame* createPlayerCard(QWidget* parent, QLabel*& nameLabel, QLabel*& materialLabel) {
     auto* card = new QFrame(parent);
     card->setObjectName(QStringLiteral("board_player_card"));
-    card->setProperty("tempoRole", "panel");
     card->setFrameShape(QFrame::NoFrame);
 
     auto* layout = new QVBoxLayout(card);
-    layout->setContentsMargins(10, 6, 10, 6);
-    layout->setSpacing(2);
+    layout->setContentsMargins(2, 2, 2, 2);
+    layout->setSpacing(0);
 
     nameLabel = new QLabel(card);
-    nameLabel->setProperty("tempoRole", "secondary");
+    QFont nameFont = nameLabel->font();
+    nameFont.setPointSizeF(nameFont.pointSizeF() + 3.0);
+    nameFont.setBold(true);
+    nameLabel->setFont(nameFont);
     materialLabel = new QLabel(card);
     materialLabel->setProperty("tempoRole", "muted");
 
@@ -139,7 +144,7 @@ QFrame* createPlayerCard(QWidget* parent, QLabel*& nameLabel, QLabel*& materialL
     if (!monoFamily.isEmpty()) {
         materialFont.setFamily(monoFamily);
     }
-    materialFont.setPointSizeF(materialFont.pointSizeF() + 1.0);
+    materialFont.setPointSizeF(materialFont.pointSizeF() + 2.0);
     materialLabel->setFont(materialFont);
     materialLabel->setMinimumHeight(materialLabel->fontMetrics().height() + 4);
 
@@ -187,8 +192,8 @@ MainWindow::MainWindow(QWidget* parent)
 
     boardShell_ = new QWidget(this);
     auto* boardShellLayout = new QVBoxLayout(boardShell_);
-    boardShellLayout->setContentsMargins(10, 10, 10, 10);
-    boardShellLayout->setSpacing(6);
+    boardShellLayout->setContentsMargins(8, 6, 8, 6);
+    boardShellLayout->setSpacing(4);
 
     topPlayerCard_ = createPlayerCard(boardShell_, topPlayerNameLabel_, topPlayerMaterialLabel_);
     bottomPlayerCard_ = createPlayerCard(boardShell_, bottomPlayerNameLabel_, bottomPlayerMaterialLabel_);
@@ -359,7 +364,7 @@ void MainWindow::createActions() {
     });
     connect(copyEpdAction_, &QAction::triggered, this, &MainWindow::copyEpd);
     connect(positionEditorAction_, &QAction::triggered, this, [this]() {
-        PositionEditorDialog dialog(displayedBoard(), this);
+        PositionEditorDialog dialog(displayedBoard(), preferences_, this);
         if (dialog.exec() != QDialog::Accepted) {
             return;
         }
@@ -426,11 +431,12 @@ void MainWindow::createMenus() {
     enginesMenu->addAction(stopAnalysisAction_);
     enginesMenu->addAction(resignAction_);
 
-    auto* viewMenu = menuBar()->addMenu("&View");
-    viewMenu->addAction(flipBoardAction_);
-    viewMenu->addAction(resetLayoutAction_);
-    viewMenu->addAction(positionEditorAction_);
-    viewMenu->addAction(preferencesAction_);
+    viewMenu_ = menuBar()->addMenu("&View");
+    viewMenu_->addAction(flipBoardAction_);
+    viewMenu_->addAction(resetLayoutAction_);
+    viewMenu_->addSeparator();
+    viewMenu_->addAction(positionEditorAction_);
+    viewMenu_->addAction(preferencesAction_);
 
     auto* navigateMenu = menuBar()->addMenu("&Navigate");
     navigateMenu->addAction(firstMoveAction_);
@@ -467,24 +473,51 @@ void MainWindow::createDocks() {
     moveListPanel_ = new MoveListPanel(moveDock);
     moveDock->setWidget(moveListPanel_);
     addDockWidget(Qt::RightDockWidgetArea, moveDock);
+    if (viewMenu_ != nullptr) {
+        viewMenu_->addAction(moveDock->toggleViewAction());
+    }
 
     auto* clockDock = new QDockWidget("Clocks", this);
     clockDock->setObjectName("clock_dock");
     clockPanel_ = new ClockPanel(clockDock);
     clockDock->setWidget(clockPanel_);
     addDockWidget(Qt::BottomDockWidgetArea, clockDock);
+    if (viewMenu_ != nullptr) {
+        viewMenu_->addAction(clockDock->toggleViewAction());
+    }
 
     auto* engineDock = new QDockWidget("Engine Output", this);
     engineDock->setObjectName("engine_output_dock");
     engineOutputPanel_ = new EngineOutputPanel(engineDock);
     engineDock->setWidget(engineOutputPanel_);
     addDockWidget(Qt::BottomDockWidgetArea, engineDock);
+    if (viewMenu_ != nullptr) {
+        viewMenu_->addAction(engineDock->toggleViewAction());
+    }
+
+    auto* transcriptDock = new QDockWidget("Engine Transcript", this);
+    transcriptDock->setObjectName("engine_transcript_dock");
+    transcriptPanel_ = new QTextEdit(transcriptDock);
+    transcriptPanel_->setReadOnly(true);
+    transcriptPanel_->setLineWrapMode(QTextEdit::NoWrap);
+    transcriptPanel_->document()->setMaximumBlockCount(2000);
+    transcriptPanel_->setPlaceholderText("Raw engine stdin/stdout/stderr will appear here while engines run.");
+    transcriptDock->setWidget(transcriptPanel_);
+    addDockWidget(Qt::BottomDockWidgetArea, transcriptDock);
+    tabifyDockWidget(engineDock, transcriptDock);
+    transcriptDock->hide();
+    if (viewMenu_ != nullptr) {
+        viewMenu_->addAction(transcriptDock->toggleViewAction());
+    }
 
     auto* tournamentDock = new QDockWidget("Tournament", this);
     tournamentDock->setObjectName("tournament_dock");
     tournamentPanel_ = new TournamentPanel(tournamentDock);
     tournamentDock->setWidget(tournamentPanel_);
     addDockWidget(Qt::LeftDockWidgetArea, tournamentDock);
+    if (viewMenu_ != nullptr) {
+        viewMenu_->addAction(tournamentDock->toggleViewAction());
+    }
 
     connect(moveListPanel_, &MoveListPanel::plySelected, this, &MainWindow::navigateToPly);
     connect(moveListPanel_, &MoveListPanel::newGameRequested, this, &MainWindow::launchNewGameDialog);
@@ -511,6 +544,7 @@ void MainWindow::createWorkers() {
             engineOutputPanel_->updateLine(line);
         }
     }, Qt::QueuedConnection);
+    connect(gameWorker_, &GameWorker::engineTranscriptLine, this, &MainWindow::appendEngineTranscript, Qt::QueuedConnection);
     connect(gameWorker_, &GameWorker::statusMessage, this, &MainWindow::updateStatus, Qt::QueuedConnection);
     connect(gameWorker_, &GameWorker::pgnExported, this, [this](const QString&) {
         updateStatus("PGN exported");
@@ -537,6 +571,7 @@ void MainWindow::createWorkers() {
             }
         }
     }, Qt::QueuedConnection);
+    connect(analysisWorker_, &AnalysisWorker::engineTranscriptLine, this, &MainWindow::appendEngineTranscript, Qt::QueuedConnection);
     connect(analysisWorker_, &AnalysisWorker::statusMessage, this, &MainWindow::updateStatus, Qt::QueuedConnection);
     analysisThread_->start();
 
@@ -708,6 +743,9 @@ void MainWindow::launchNewTournamentDialog() {
     boardWidget_->setLegalMoves({});
     moveListPanel_->setMoves({});
     engineOutputPanel_->clearLines();
+    if (transcriptPanel_ != nullptr) {
+        transcriptPanel_->clear();
+    }
 
     tempo::gui::TournamentStartRequest request;
     request.config = config.value();
@@ -730,6 +768,9 @@ void MainWindow::startGame(const tempo::gui::GameStartRequest& request) {
     gameEndPromptShown_ = false;
     QMetaObject::invokeMethod(analysisWorker_, "stopAnalysis", Qt::QueuedConnection);
     engineOutputPanel_->clearLines();
+    if (transcriptPanel_ != nullptr) {
+        transcriptPanel_->clear();
+    }
     analysisActive_ = false;
 
     tempo::core::Color humanSide = tempo::core::Color::White;
@@ -904,6 +945,9 @@ void MainWindow::startAnalysis() {
 
     analysisActive_ = true;
     engineOutputPanel_->clearLines();
+    if (transcriptPanel_ != nullptr) {
+        transcriptPanel_->clear();
+    }
     engineOutputPanel_->setStatusMessage("Engine is analyzing the current position...");
     engineOutputPanel_->setEvalBarVisible(true);
     tempo::gui::AnalysisStartRequest request;
@@ -1074,6 +1118,17 @@ void MainWindow::showCompletedTournamentGame(int index) {
     latestGameState_.engineTurn = false;
     currentPly_ = static_cast<int>(completed.moves.size());
     refreshView();
+}
+
+void MainWindow::appendEngineTranscript(const QString& line) {
+    if (transcriptPanel_ == nullptr || line.isEmpty()) {
+        return;
+    }
+
+    QTextCursor cursor = transcriptPanel_->textCursor();
+    cursor.movePosition(QTextCursor::End);
+    cursor.insertText(line + '\n');
+    transcriptPanel_->setTextCursor(cursor);
 }
 
 void MainWindow::refreshView() {

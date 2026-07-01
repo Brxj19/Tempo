@@ -16,6 +16,8 @@ class QFrame;
 class QSettings;
 class QThread;
 class QAction;
+class QMenu;
+class QTextEdit;
 
 namespace tempo::gui {
 
@@ -63,6 +65,7 @@ private:
     void handleGameState(const tempo::gui::GameStateUpdate& update);
     void handleTournamentSnapshot(const tempo::tournament::TournamentSnapshot& snapshot);
     void showCompletedTournamentGame(int index);
+    void appendEngineTranscript(const QString& line);
     void refreshView();
     void updateBoardPlayerCards(const tempo::core::Board& board);
     void rebuildHistory();
@@ -114,6 +117,7 @@ private:
     ClockPanel* clockPanel_ = nullptr;
     EngineOutputPanel* engineOutputPanel_ = nullptr;
     TournamentPanel* tournamentPanel_ = nullptr;
+    QTextEdit* transcriptPanel_ = nullptr;
     QLabel* modeLabel_ = nullptr;
     QLabel* stateLabel_ = nullptr;
     QLabel* errorLabel_ = nullptr;
@@ -137,6 +141,7 @@ private:
     QAction* previousMoveAction_ = nullptr;
     QAction* nextMoveAction_ = nullptr;
     QAction* lastMoveAction_ = nullptr;
+    QMenu* viewMenu_ = nullptr;
     SoundPlayer soundPlayer_;
 };
 

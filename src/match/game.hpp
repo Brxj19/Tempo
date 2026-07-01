@@ -107,6 +107,12 @@ struct EngineSearchUpdate {
     tempo::engine::SearchInfo info;
 };
 
+struct EngineTranscriptUpdate {
+    tempo::core::Color side = tempo::core::Color::White;
+    std::string engineName;
+    std::string line;
+};
+
 struct GameSnapshot {
     tempo::core::Board board;
     ClockState whiteClock;
@@ -146,6 +152,7 @@ public:
     tempo::engine::Signal<GameResult> finished;
     tempo::engine::Signal<GameError> errorOccurred;
     tempo::engine::Signal<EngineSearchUpdate> searchInfoUpdated;
+    tempo::engine::Signal<EngineTranscriptUpdate> transcriptUpdated;
 
 private:
     struct EngineSlot {

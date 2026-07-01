@@ -63,7 +63,6 @@ public:
         : QDialog(parent),
           definition_(definition) {
         setWindowTitle("Engine");
-        resize(640, 680);
 
         auto* layout = new QVBoxLayout(this);
         layout->setSpacing(12);
@@ -71,6 +70,10 @@ public:
             "Engine",
             "Register an engine, test its handshake, and review the typed options Tempo discovered.",
             this));
+        auto* content = new QWidget(this);
+        auto* contentLayout = new QVBoxLayout(content);
+        contentLayout->setContentsMargins(0, 0, 0, 0);
+        contentLayout->setSpacing(12);
         auto* form = new QFormLayout;
 
         nameEdit_ = new QLineEdit(QString::fromStdString(definition.name), this);
@@ -114,13 +117,16 @@ public:
         form->addRow("", probeButton_);
         form->addRow("Probe Status", probeStatusLabel_);
         form->addRow("Options", optionWrapper);
-        layout->addLayout(form);
+        contentLayout->addLayout(form);
+        layout->addWidget(createDialogScrollArea(content, this), 1);
 
         auto* cancelButton = new QPushButton("Cancel", this);
         auto* primaryButton = new QPushButton("Save Engine", this);
         connect(primaryButton, &QPushButton::clicked, this, &QDialog::accept);
         connect(cancelButton, &QPushButton::clicked, this, &QDialog::reject);
         layout->addLayout(createDialogButtonRow(cancelButton, primaryButton));
+        polishDialogControls(this);
+        fitDialogToScreen(this, QSize(640, 680));
 
         connect(browseButton, &QPushButton::clicked, this, [this]() {
             const QString path = QFileDialog::getOpenFileName(this, "Engine Executable");
@@ -292,7 +298,6 @@ EngineManagerDialog::EngineManagerDialog(
     : QDialog(parent),
       engines_(engines) {
     setWindowTitle("Engine Manager");
-    resize(560, 520);
 
     auto* layout = new QVBoxLayout(this);
     layout->setSpacing(12);
@@ -355,6 +360,8 @@ EngineManagerDialog::EngineManagerDialog(
     });
 
     refreshList();
+    polishDialogControls(this);
+    fitDialogToScreen(this, QSize(560, 520));
 }
 
 const std::vector<tempo::engine::EngineDefinition>& EngineManagerDialog::engines() const {

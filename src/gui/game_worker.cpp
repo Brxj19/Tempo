@@ -92,6 +92,13 @@ void GameWorker::connectSignals() {
             update.side == tempo::core::Color::White ? game_.whitePlayer().name : game_.blackPlayer().name);
         emit engineOutputUpdated(makeEngineOutputLine(source, false, update.position, update.info));
     });
+    game_.transcriptUpdated.connect([this](const tempo::match::EngineTranscriptUpdate& update) {
+        const QString side = update.side == tempo::core::Color::White ? "White" : "Black";
+        emit engineTranscriptLine(QStringLiteral("[%1/%2] %3")
+            .arg(side,
+                 QString::fromStdString(update.engineName.empty() ? std::string("Engine") : update.engineName),
+                 QString::fromStdString(update.line)));
+    });
 }
 
 void GameWorker::emitState() {

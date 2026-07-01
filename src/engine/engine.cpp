@@ -75,6 +75,7 @@ void ProcessEngineBase::sendLine(const std::string& line) {
     if (transcriptLogger_ != nullptr) {
         transcriptLogger_->logOutgoing(line);
     }
+    transcriptLineReceived.notify(">> " + line);
     process_.write(QByteArray::fromStdString(line + "\n"));
     process_.waitForBytesWritten(timeouts().ioPollMs);
 }
@@ -124,6 +125,7 @@ bool ProcessEngineBase::tryReadLine(std::string& line) {
     if (transcriptLogger_ != nullptr) {
         transcriptLogger_->logIncoming(line);
     }
+    transcriptLineReceived.notify("<< " + line);
     return true;
 }
 
@@ -197,9 +199,11 @@ void ProcessEngineBase::flushStandardError() {
         if (!rawLine.isEmpty() && rawLine.endsWith('\r')) {
             rawLine.chop(1);
         }
+        const std::string line = rawLine.toStdString();
         if (transcriptLogger_ != nullptr) {
-            transcriptLogger_->logStderr(rawLine.toStdString());
+            transcriptLogger_->logStderr(line);
         }
+        transcriptLineReceived.notify("!! " + line);
     }
 }
 

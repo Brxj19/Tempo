@@ -27,7 +27,6 @@ NewTournamentDialog::NewTournamentDialog(
       engines_(engines) {
     setWindowTitle("New Tournament");
     setAccessibleName(QStringLiteral("New tournament dialog"));
-    resize(760, 820);
 
     auto* layout = new QVBoxLayout(this);
     layout->setSpacing(12);
@@ -35,6 +34,11 @@ NewTournamentDialog::NewTournamentDialog(
         "New Tournament",
         "Pick the engines, pairing format, and tournament controls for a new run.",
         this));
+
+    auto* content = new QWidget(this);
+    auto* contentLayout = new QVBoxLayout(content);
+    contentLayout->setContentsMargins(0, 0, 0, 0);
+    contentLayout->setSpacing(12);
 
     enginesList_ = new QListWidget(this);
     enginesList_->setSelectionMode(QAbstractItemView::NoSelection);
@@ -159,24 +163,27 @@ NewTournamentDialog::NewTournamentDialog(
     sprtForm->addRow("alpha", alphaSpin_);
     sprtForm->addRow("beta", betaSpin_);
 
-    layout->addWidget(participantsGroup);
-    layout->addWidget(formatGroup);
-    layout->addWidget(openingsGroup);
-    layout->addWidget(adjudicationGroup);
-    layout->addWidget(sprtGroup);
+    contentLayout->addWidget(participantsGroup);
+    contentLayout->addWidget(formatGroup);
+    contentLayout->addWidget(openingsGroup);
+    contentLayout->addWidget(adjudicationGroup);
+    contentLayout->addWidget(sprtGroup);
 
     validationLabel_ = new QLabel(this);
     validationLabel_->setProperty("tempoRole", "danger");
     validationLabel_->setWordWrap(true);
     validationLabel_->setVisible(false);
-    layout->addWidget(validationLabel_);
-    layout->addStretch(1);
+    contentLayout->addWidget(validationLabel_);
+    contentLayout->addStretch(1);
+    layout->addWidget(createDialogScrollArea(content, this), 1);
 
     auto* cancelButton = new QPushButton("Cancel", this);
     auto* primaryButton = new QPushButton("Start Tournament", this);
     connect(primaryButton, &QPushButton::clicked, this, &NewTournamentDialog::accept);
     connect(cancelButton, &QPushButton::clicked, this, &NewTournamentDialog::reject);
     layout->addLayout(createDialogButtonRow(cancelButton, primaryButton));
+    polishDialogControls(this);
+    fitDialogToScreen(this, QSize(760, 820));
 
     QWidget::setTabOrder(enginesList_, typeBox_);
     QWidget::setTabOrder(typeBox_, gamesSpin_);
