@@ -268,6 +268,20 @@ either bound, then exits with a distinct code (see §11).
 
 ## 10. Output design
 
+Match and tournament progress is adapted into immutable `RunSnapshot` and
+`RunEvent` values in `src/cli/run_model.*`:
+
+```text
+tempo_match / tempo_tournament
+            ↓
+RunSnapshot / RunEvent
+            ↓
+plain text | JSON Lines | rich stderr | --tui dashboard
+```
+
+The CLI presenters consume this shared model without owning engine, scheduling,
+PGN, or chess logic, so all output modes carry the same data.
+
 ### 10.1 Plain mode (piped / `--no-color`)
 
 One event per line, machine-readable, no ANSI. Suitable for `tee`, `grep`,
@@ -286,6 +300,17 @@ One event per line, machine-readable, no ANSI. Suitable for `tee`, `grep`,
 
 Every line is prefixed `[tempo-cli]` and space-separated `key=value` pairs so
 it's parseable with any tool without a dedicated parser.
+
+For explicit machine-readable output, use `--format jsonl` on match/tournament
+runs:
+
+```bash
+tempo-cli match ... --format jsonl --pgnout results.pgn
+```
+
+JSON Lines are written to stdout with stable event names such as `run_started`,
+`game_started`, `game_finished`, `snapshot`, and `run_completed`. Human
+diagnostics remain on stderr, and PGN is written only to `--pgnout`.
 
 ### 10.2 Rich TTY mode (auto, terminal attached)
 
@@ -309,6 +334,10 @@ A startup banner, then a single live-updating progress line on stderr (so stdout
 The progress line redraws in place (ANSI cursor-up / carriage-return). Ctrl+C
 triggers a clean shutdown: finish in-flight games, write PGN, print the final
 summary, exit with code 2 (interrupted).
+
+Colour is controlled by `--color auto|always|never`; `--no-color` is equivalent
+to `--color never`. Auto mode uses colour only when stderr is a TTY and
+`NO_COLOR` is not set.
 
 ### 10.3 `--tui` full-screen dashboard
 
@@ -349,6 +378,17 @@ GitHub fetch is required at configure time (github.com is blocked in the local
 dev environment). License recorded in `NOTICES.md`. Tempo uses only
 `ftxui::screen`, `ftxui::dom`, and `ftxui::component`; the dependency stays
 entirely inside `src/cli/`.
+
+Keyboard controls: `q` requests safe stop, `p` marks pause requested, `r`
+clears it, `j`/Down and `k`/Up change the selected active game, Enter/`d`
+toggles details, `l` toggles the event log, `?` toggles help, and Esc closes
+overlays. The current tournament runner exposes `stop()` but not a true
+pause/resume scheduling API, so `p`/`r` are dashboard state plus event-log
+messages for now.
+
+If `--tui` is requested when stderr is not a TTY, Tempo prints a warning and
+falls back to plain output. If the terminal is too small, the TUI renders a
+compact resize message instead of a broken dashboard.
 
 ---
 
@@ -429,6 +469,8 @@ Available on every sub-command:
 | `--help` / `-h` | Show sub-command help. |
 | `--version` / `-v` | Print version string and exit. |
 | `--no-color` | Disable ANSI; plain output. |
+| `--color auto\|always\|never` | Control rich terminal colour. |
+| `--format text\|jsonl` | Select human text or JSON Lines event output for match/tournament runs. |
 | `--tui` | Full-screen dashboard. |
 | `--debug` | Write raw engine transcripts to stderr. |
 | `--seed <n>` | RNG seed (determinism for openings/pairing). |

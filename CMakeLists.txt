@@ -148,6 +148,7 @@ target_link_libraries(tempo_gui PRIVATE tempo_tournament tempo_pgn tempo_match t
 
 add_executable(tempo_cli
   src/cli/main.cpp
+  src/cli/run_model.cpp
 )
 
 target_compile_features(tempo_cli PRIVATE cxx_std_17)
@@ -228,7 +229,9 @@ if(TEMPO_BUILD_TESTS)
   include(GoogleTest)
 
   add_executable(tempo_tests
+    src/cli/run_model.cpp
     tests/test_adjudication.cpp
+    tests/test_cli.cpp
     tests/test_main.cpp
     tests/test_board.cpp
     tests/test_book.cpp

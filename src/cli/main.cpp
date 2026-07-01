@@ -25,10 +25,12 @@
 #define STDERR_FILENO 2
 #else
 #include <fcntl.h>
+#include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
 #endif
 
+#include "cli/run_model.hpp"
 #include "core/board.hpp"
 #include "core/notation.hpp"
 #include "core/variant.hpp"
@@ -70,7 +72,9 @@ struct CliOptions {
 
 struct Output {
     DisplayMode mode = DisplayMode::Plain;
+    tempo::cli::OutputFormat format = tempo::cli::OutputFormat::Text;
     bool quiet = false;
+    bool color = false;
 
     void line(const std::string& text) const {
         if (quiet) {
@@ -79,8 +83,14 @@ struct Output {
         std::cerr << "[tempo-cli] " << text << '\n';
     }
 
+    void event(const tempo::cli::RunEvent& event) const {
+        if (format == tempo::cli::OutputFormat::JsonLines) {
+            std::cout << tempo::cli::toJsonLine(event) << '\n';
+        }
+    }
+
     void progress(const std::string& text) const {
-        if (quiet) {
+        if (quiet || format == tempo::cli::OutputFormat::JsonLines) {
             return;
         }
         if (mode == DisplayMode::Rich) {
@@ -111,9 +121,15 @@ struct Output {
 struct TuiState {
     tempo::tournament::TournamentSnapshot snapshot;
     std::string lastGameLine;
+    std::vector<std::string> eventLog;
     std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
     bool hasSnapshot = false;
     bool done = false;
+    bool pauseRequested = false;
+    bool showHelp = false;
+    bool showLog = false;
+    bool showDetails = false;
+    int selectedGame = 0;
 };
 
 std::string formatSprt(const tempo::tournament::SprtStatus& sprt);
@@ -218,9 +234,46 @@ std::string tournamentTypeName(tempo::tournament::TournamentType type) {
     return "tournament";
 }
 
+struct TerminalSize {
+    int columns = 80;
+    int rows = 24;
+};
+
+TerminalSize terminalSize() {
+    TerminalSize size;
+#if !defined(_WIN32)
+    winsize window{};
+    if (ioctl(STDERR_FILENO, TIOCGWINSZ, &window) == 0) {
+        if (window.ws_col > 0) {
+            size.columns = window.ws_col;
+        }
+        if (window.ws_row > 0) {
+            size.rows = window.ws_row;
+        }
+    }
+#endif
+    return size;
+}
+
+void pushTuiLog(TuiState* state, const std::string& line) {
+    state->eventLog.push_back(line);
+    if (state->eventLog.size() > 12U) {
+        state->eventLog.erase(state->eventLog.begin());
+    }
+}
+
 std::string renderTuiDashboard(const TuiState& state, bool matchMode) {
     std::ostringstream stream;
     const auto& snapshot = state.snapshot;
+    const TerminalSize terminal = terminalSize();
+    if (terminal.columns < 64 || terminal.rows < 16) {
+        stream << "\033[H\033[2J";
+        stream << "Tempo dashboard\n\n";
+        stream << "Terminal too small for Tempo dashboard. Resize terminal or run without --tui.\n";
+        stream << "Current: " << terminal.columns << "x" << terminal.rows << "  Minimum: 64x16\n";
+        stream << "q quit · Ctrl+C stop\n";
+        return stream.str();
+    }
     const std::string title = matchMode ? "match" : tournamentTypeName(snapshot.config.type);
     const std::string tcText = state.hasSnapshot ? tempo::match::timeControlToPgn(snapshot.config.timeControl) : "--";
     const int engineCount = state.hasSnapshot ? static_cast<int>(snapshot.config.participants.size()) : 0;
@@ -238,16 +291,19 @@ std::string renderTuiDashboard(const TuiState& state, bool matchMode) {
         return stream.str();
     }
 
-    stream << "  " << (snapshot.finished ? "COMPLETE" : "RUNNING") << "  "
+    stream << "  " << (snapshot.finished ? "COMPLETE" : (state.pauseRequested ? "PAUSE REQUESTED" : "RUNNING")) << "  "
            << (snapshot.statusMessage.empty() ? "engines active" : snapshot.statusMessage) << "\n\n";
 
     if (!snapshot.runningGames.empty()) {
         stream << "  RUNNING\n";
+        int row = 0;
         for (const auto& running : snapshot.runningGames) {
-            stream << "  ⠹  game " << std::setw(3) << (running.spec.id + 1) << "   "
+            const bool selected = row == state.selectedGame;
+            stream << "  " << (selected ? "›" : " ") << "  game " << std::setw(3) << (running.spec.id + 1) << "   "
                    << truncateTo(running.whiteName, 12) << " vs "
                    << truncateTo(running.blackName, 12)
                    << "   round " << running.spec.round << '\n';
+            ++row;
         }
         stream << '\n';
     }
@@ -299,7 +355,28 @@ std::string renderTuiDashboard(const TuiState& state, bool matchMode) {
     if (!state.lastGameLine.empty()) {
         stream << "  LAST\n  " << state.lastGameLine << "\n\n";
     }
-    stream << "  q quit · Ctrl+C stop";
+    if (state.showDetails && !snapshot.runningGames.empty()) {
+        const int index = std::clamp(state.selectedGame, 0, static_cast<int>(snapshot.runningGames.size()) - 1);
+        const auto& running = snapshot.runningGames[static_cast<std::size_t>(index)];
+        stream << "  DETAILS\n";
+        stream << "  game=" << (running.spec.id + 1)
+               << " white=" << running.whiteName
+               << " black=" << running.blackName
+               << " round=" << running.spec.round
+               << " opening=" << running.spec.openingIndex << "\n\n";
+    }
+    if (state.showLog) {
+        stream << "  EVENT LOG\n";
+        for (const auto& line : state.eventLog) {
+            stream << "  · " << truncateTo(line, 70) << '\n';
+        }
+        stream << '\n';
+    }
+    if (state.showHelp) {
+        stream << "  HELP\n";
+        stream << "  q safe stop · p pause request · r resume request · j/k select · d/Enter details · l log · Esc close\n\n";
+    }
+    stream << "  q quit · p pause · r resume · j/k select · d details · l log · ? help · Ctrl+C stop";
     if (state.done || snapshot.finished) {
         stream << " · finished";
     }
@@ -467,21 +544,80 @@ private:
     bool enabled_ = false;
 };
 
-bool readQuitKey() {
+enum class TuiCommand {
+    None,
+    SafeStop,
+    Pause,
+    Resume,
+    Down,
+    Up,
+    Details,
+    Log,
+    Help,
+    CloseOverlay
+};
+
+TuiCommand readTuiCommand() {
     char ch = '\0';
     while (::read(STDIN_FILENO, &ch, 1) == 1) {
         if (ch == 'q' || ch == 'Q') {
-            return true;
+            return TuiCommand::SafeStop;
+        }
+        if (ch == 'p' || ch == 'P') {
+            return TuiCommand::Pause;
+        }
+        if (ch == 'r' || ch == 'R') {
+            return TuiCommand::Resume;
+        }
+        if (ch == 'j' || ch == 'J') {
+            return TuiCommand::Down;
+        }
+        if (ch == 'k' || ch == 'K') {
+            return TuiCommand::Up;
+        }
+        if (ch == 'd' || ch == 'D' || ch == '\n' || ch == '\r') {
+            return TuiCommand::Details;
+        }
+        if (ch == 'l' || ch == 'L') {
+            return TuiCommand::Log;
+        }
+        if (ch == '?') {
+            return TuiCommand::Help;
+        }
+        if (ch == '\033') {
+            char sequence[2] = {'\0', '\0'};
+            if (::read(STDIN_FILENO, sequence, 2) == 2 && sequence[0] == '[') {
+                if (sequence[1] == 'B') {
+                    return TuiCommand::Down;
+                }
+                if (sequence[1] == 'A') {
+                    return TuiCommand::Up;
+                }
+            }
+            return TuiCommand::CloseOverlay;
         }
     }
-    return false;
+    return TuiCommand::None;
 }
 #else
 class TerminalRawMode {
 };
 
-bool readQuitKey() {
-    return false;
+enum class TuiCommand {
+    None,
+    SafeStop,
+    Pause,
+    Resume,
+    Down,
+    Up,
+    Details,
+    Log,
+    Help,
+    CloseOverlay
+};
+
+TuiCommand readTuiCommand() {
+    return TuiCommand::None;
 }
 #endif
 
@@ -612,6 +748,57 @@ std::string flagValue(const CliOptions& options, const std::string& key, const s
 
 bool hasFlag(const CliOptions& options, const std::string& key) {
     return options.flags.find(key) != options.flags.end();
+}
+
+bool stderrIsTty() {
+    return isatty(STDERR_FILENO) != 0;
+}
+
+tempo::cli::OutputFormat outputFormat(const CliOptions& options) {
+    const std::string format = flagValue(options, "format", "text");
+    if (format == "jsonl") {
+        return tempo::cli::OutputFormat::JsonLines;
+    }
+    return tempo::cli::OutputFormat::Text;
+}
+
+tempo::cli::ColorMode colorMode(const CliOptions& options) {
+    if (hasFlag(options, "no-color")) {
+        return tempo::cli::ColorMode::Never;
+    }
+    const std::string mode = flagValue(options, "color", "auto");
+    if (mode == "always") {
+        return tempo::cli::ColorMode::Always;
+    }
+    if (mode == "never") {
+        return tempo::cli::ColorMode::Never;
+    }
+    return tempo::cli::ColorMode::Auto;
+}
+
+bool colorEnabled(const CliOptions& options) {
+    const tempo::cli::ColorMode mode = colorMode(options);
+    if (mode == tempo::cli::ColorMode::Always) {
+        return true;
+    }
+    if (mode == tempo::cli::ColorMode::Never) {
+        return false;
+    }
+    return stderrIsTty() && std::getenv("NO_COLOR") == nullptr;
+}
+
+std::optional<std::string> validateGlobalOptions(const CliOptions& options) {
+    const std::string format = flagValue(options, "format", "text");
+    if (options.command != "pgn" && format != "text" && format != "jsonl") {
+        return "invalid output format \"" + format +
+            "\".\nExpected format: text or jsonl, for example: --format jsonl";
+    }
+    const std::string color = flagValue(options, "color", "auto");
+    if (color != "auto" && color != "always" && color != "never") {
+        return "invalid color mode \"" + color +
+            "\".\nExpected values: auto, always, or never, for example: --color never";
+    }
+    return std::nullopt;
 }
 
 int intFlag(const CliOptions& options, const std::string& key, int fallback) {
@@ -1051,6 +1238,7 @@ int runTournamentLike(const CliOptions& options, const Output& output, bool matc
     tempo::tournament::Tournament tournament;
     tempo::tournament::TournamentSnapshot latest;
     TuiState tuiState;
+    const tempo::cli::RunType runType = matchMode ? tempo::cli::RunType::Match : tempo::cli::RunType::Tournament;
     std::mutex tuiMutex;
     std::set<int> announcedRunningGames;
     const char* interruptAfterEnv = std::getenv("TEMPO_CLI_INTERRUPT_AFTER_GAMES");
@@ -1058,10 +1246,16 @@ int runTournamentLike(const CliOptions& options, const Output& output, bool matc
         interruptAfterEnv == nullptr ? 0 : std::max(0, std::atoi(interruptAfterEnv));
     tournament.gameFinished.connect([&](const tempo::tournament::CompletedGame& game) {
         const std::string line = formatCompletedPlain(game, config.value());
+        tempo::cli::RunEvent event;
+        event.type = tempo::cli::RunEventType::GameFinished;
+        event.snapshot = tempo::cli::fromTournamentSnapshot(tournament.snapshot(), runType, tuiState.started);
+        event.completedGame = tempo::cli::fromCompletedGame(game, config.value());
+        output.event(event);
         if (output.mode == DisplayMode::Tui) {
             std::lock_guard<std::mutex> lock(tuiMutex);
             tuiState.lastGameLine = line;
-        } else if (output.mode == DisplayMode::Plain) {
+            pushTuiLog(&tuiState, line);
+        } else if (output.mode == DisplayMode::Plain && output.format == tempo::cli::OutputFormat::Text) {
             output.line(line);
         }
     });
@@ -1083,12 +1277,26 @@ int runTournamentLike(const CliOptions& options, const Output& output, bool matc
         if (snapshot.scheduledGames == 0) {
             return;
         }
-        if (output.mode == DisplayMode::Plain) {
-            for (const auto& running : snapshot.runningGames) {
-                if (announcedRunningGames.insert(running.spec.id).second) {
+        tempo::cli::RunEvent snapshotEvent;
+        snapshotEvent.type = snapshot.finished ? tempo::cli::RunEventType::RunCompleted : tempo::cli::RunEventType::Snapshot;
+        snapshotEvent.snapshot = tempo::cli::fromTournamentSnapshot(snapshot, runType, tuiState.started);
+        output.event(snapshotEvent);
+        for (const auto& running : snapshot.runningGames) {
+            if (announcedRunningGames.insert(running.spec.id).second) {
+                tempo::cli::RunEvent startedEvent;
+                startedEvent.type = tempo::cli::RunEventType::GameStarted;
+                startedEvent.snapshot = snapshotEvent.snapshot;
+                startedEvent.activeGame = tempo::cli::fromRunningGame(running);
+                output.event(startedEvent);
+                if (output.mode == DisplayMode::Tui) {
+                    std::lock_guard<std::mutex> lock(tuiMutex);
+                    pushTuiLog(&tuiState, formatRunningPlain(running));
+                } else if (output.mode == DisplayMode::Plain && output.format == tempo::cli::OutputFormat::Text) {
                     output.line(formatRunningPlain(running));
                 }
             }
+        }
+        if (output.mode == DisplayMode::Plain && output.format == tempo::cli::OutputFormat::Text) {
             if (snapshot.finished) {
                 return;
             }
@@ -1103,7 +1311,17 @@ int runTournamentLike(const CliOptions& options, const Output& output, bool matc
         }
     });
 
-    if (output.mode == DisplayMode::Plain) {
+    tempo::cli::RunSnapshot startingSnapshot;
+    startingSnapshot.type = runType;
+    startingSnapshot.state = tempo::cli::RunState::Starting;
+    startingSnapshot.modeName = matchMode ? "match" : "tournament";
+    startingSnapshot.totalGames = config.value().gamesPerEncounter;
+    startingSnapshot.engineCount = static_cast<int>(config.value().participants.size());
+    startingSnapshot.concurrency = config.value().concurrency;
+    startingSnapshot.timeControl = tempo::match::timeControlToPgn(config.value().timeControl);
+    output.event({tempo::cli::RunEventType::RunStarted, startingSnapshot, std::nullopt, std::nullopt, {}});
+
+    if (output.mode == DisplayMode::Plain && output.format == tempo::cli::OutputFormat::Text) {
         output.line(std::string("Tempo v0.1 | ") + (matchMode ? "match" : "tournament") +
                     " | engines=" + std::to_string(config.value().participants.size()) +
                     " | tc=" + tempo::match::timeControlToPgn(config.value().timeControl) +
@@ -1126,9 +1344,41 @@ int runTournamentLike(const CliOptions& options, const Output& output, bool matc
 
         bool workerDone = false;
         while (!workerDone) {
-            if (readQuitKey()) {
+            const TuiCommand command = readTuiCommand();
+            if (command == TuiCommand::SafeStop) {
                 gInterrupted.store(true);
                 tournament.stop();
+                std::lock_guard<std::mutex> lock(tuiMutex);
+                pushTuiLog(&tuiState, "safe stop requested; waiting for running games to finish");
+            } else if (command == TuiCommand::Pause) {
+                std::lock_guard<std::mutex> lock(tuiMutex);
+                tuiState.pauseRequested = true;
+                pushTuiLog(&tuiState, "pause requested; runner pause API is not available yet");
+            } else if (command == TuiCommand::Resume) {
+                std::lock_guard<std::mutex> lock(tuiMutex);
+                tuiState.pauseRequested = false;
+                pushTuiLog(&tuiState, "resume requested");
+            } else if (command == TuiCommand::Down) {
+                std::lock_guard<std::mutex> lock(tuiMutex);
+                const int maxIndex = std::max(0, static_cast<int>(tuiState.snapshot.runningGames.size()) - 1);
+                tuiState.selectedGame = std::min(maxIndex, tuiState.selectedGame + 1);
+            } else if (command == TuiCommand::Up) {
+                std::lock_guard<std::mutex> lock(tuiMutex);
+                tuiState.selectedGame = std::max(0, tuiState.selectedGame - 1);
+            } else if (command == TuiCommand::Details) {
+                std::lock_guard<std::mutex> lock(tuiMutex);
+                tuiState.showDetails = !tuiState.showDetails;
+            } else if (command == TuiCommand::Log) {
+                std::lock_guard<std::mutex> lock(tuiMutex);
+                tuiState.showLog = !tuiState.showLog;
+            } else if (command == TuiCommand::Help) {
+                std::lock_guard<std::mutex> lock(tuiMutex);
+                tuiState.showHelp = !tuiState.showHelp;
+            } else if (command == TuiCommand::CloseOverlay) {
+                std::lock_guard<std::mutex> lock(tuiMutex);
+                tuiState.showHelp = false;
+                tuiState.showLog = false;
+                tuiState.showDetails = false;
             }
             TuiState copy;
             {
@@ -1159,7 +1409,8 @@ int runTournamentLike(const CliOptions& options, const Output& output, bool matc
         output.line("interrupted");
         return kExitInterrupted;
     }
-    if (!latest.statusMessage.empty() && output.mode == DisplayMode::Plain) {
+    if (!latest.statusMessage.empty() && output.mode == DisplayMode::Plain &&
+        output.format == tempo::cli::OutputFormat::Text) {
         output.line("status \"" + latest.statusMessage + "\"");
     }
 
@@ -1168,7 +1419,7 @@ int runTournamentLike(const CliOptions& options, const Output& output, bool matc
     } else if (output.mode == DisplayMode::Tui) {
         output.line("final | games=" + std::to_string(latest.completedGamesCount) +
                     "/" + std::to_string(latest.scheduledGames));
-    } else {
+    } else if (output.format == tempo::cli::OutputFormat::Text) {
         if (latest.config.participants.size() == 2U) {
             std::ostringstream finalLine;
             finalLine << "final | +" << latest.matchStatistics.wins
@@ -1205,7 +1456,59 @@ int runTournamentLike(const CliOptions& options, const Output& output, bool matc
     return kExitOk;
 }
 
-void printHelp() {
+void printHelp(const std::string& command = {}) {
+    if (command == "match") {
+        std::cout
+            << "tempo-cli match --engine <spec> --engine <spec> [options]\n\n"
+            << "Summary:\n"
+            << "  Run a two-engine match with optional SPRT and PGN output.\n\n"
+            << "Required:\n"
+            << "  --engine cmd=<path> [name=<label>] [proto=uci|xboard]   repeat exactly twice\n\n"
+            << "Match options:\n"
+            << "  --games <n>  --tc <spec>  --concurrency <n>  --seed <n>\n"
+            << "  --openings file=<path> [format=epd|pgn] [plies=<n>]\n"
+            << "  --sprt elo0=<n> elo1=<n> alpha=<f> beta=<f>\n"
+            << "  --pgnout <file>  --recover  --resume\n\n"
+            << "Output:\n"
+            << "  --format text|jsonl  --color auto|always|never  --no-color  --tui\n\n"
+            << "Example:\n"
+            << "  tempo-cli match --engine cmd=./new name=New --engine cmd=./base name=Base \\\n"
+            << "    --tc nodes=1000 --games 20 --seed 42 --pgnout match.pgn --format jsonl\n";
+        return;
+    }
+    if (command == "tournament") {
+        std::cout
+            << "tempo-cli tournament --engine <spec> --engine <spec> [options]\n\n"
+            << "Summary:\n"
+            << "  Run a multi-engine round-robin, gauntlet, knockout, or swiss event.\n\n"
+            << "Required:\n"
+            << "  --engine cmd=<path> [name=<label>]   repeat two or more times\n\n"
+            << "Tournament options:\n"
+            << "  --type round-robin|gauntlet|knockout|swiss  --rounds <n>  --games <n>\n"
+            << "  --tc <spec>  --concurrency <n>  --seed <n>  --pgnout <file>\n\n"
+            << "Output:\n"
+            << "  --format text|jsonl  --color auto|always|never  --no-color  --tui\n\n"
+            << "Example:\n"
+            << "  tempo-cli tournament --type round-robin --engine cmd=./a --engine cmd=./b \\\n"
+            << "    --rounds 2 --tc 60+0.6 --concurrency 2 --tui\n";
+        return;
+    }
+    if (command == "perft") {
+        std::cout
+            << "tempo-cli perft [--fen <fen>] [--depth <n>] [--divide]\n\n"
+            << "Example:\n"
+            << "  tempo-cli perft --depth 5\n";
+        return;
+    }
+    if (command == "pgn") {
+        std::cout
+            << "tempo-cli pgn validate|count|extract <file> [options]\n\n"
+            << "Options:\n"
+            << "  --ply <n>  --format fen|epd\n\n"
+            << "Example:\n"
+            << "  tempo-cli pgn validate games.pgn\n";
+        return;
+    }
     std::cout
         << "tempo-cli <subcommand> [options]\n"
         << "\n"
@@ -1215,17 +1518,39 @@ void printHelp() {
         << "  perft       run core perft\n"
         << "  pgn         validate, count, or extract PGN positions\n"
         << "\n"
-        << "global flags: --no-color --tui --quiet --debug --seed <n> --help --version\n";
+        << "global flags:\n"
+        << "  --format text|jsonl  --color auto|always|never  --no-color  --tui\n"
+        << "  --quiet  --debug  --seed <n>  --help  --version\n"
+        << "\n"
+        << "examples:\n"
+        << "  tempo-cli match --engine cmd=./a --engine cmd=./b --tc nodes=1000 --games 2\n"
+        << "  tempo-cli tournament --engine cmd=./a --engine cmd=./b --type round-robin --tui\n"
+        << "  tempo-cli perft --depth 5\n";
 }
 
 DisplayMode outputMode(const CliOptions& options) {
     if (hasFlag(options, "tui")) {
+        if (!stderrIsTty()) {
+            return DisplayMode::Plain;
+        }
         return DisplayMode::Tui;
     }
-    if (hasFlag(options, "no-color") || isatty(STDERR_FILENO) == 0) {
+    if (!colorEnabled(options) || !stderrIsTty() || outputFormat(options) == tempo::cli::OutputFormat::JsonLines) {
         return DisplayMode::Plain;
     }
     return DisplayMode::Rich;
+}
+
+Output makeOutput(const CliOptions& options) {
+    Output output;
+    output.mode = outputMode(options);
+    output.format = outputFormat(options);
+    output.quiet = hasFlag(options, "quiet");
+    output.color = colorEnabled(options);
+    if (hasFlag(options, "tui") && output.mode != DisplayMode::Tui && !output.quiet) {
+        output.line("warning --tui requested but stderr is not a TTY; falling back to plain output");
+    }
+    return output;
 }
 
 }  // namespace
@@ -1235,7 +1560,7 @@ int main(int argc, char** argv) {
     const CliOptions options = parseCommandLine(argc, argv);
     if (options.command.empty() || options.command == "--help" || options.command == "-h" ||
         hasFlag(options, "help")) {
-        printHelp();
+        printHelp(options.command == "--help" || options.command == "-h" ? std::string() : options.command);
         return kExitOk;
     }
     if (options.command == "--version" || options.command == "-v" || hasFlag(options, "version")) {
@@ -1243,7 +1568,11 @@ int main(int argc, char** argv) {
         return kExitOk;
     }
 
-    const Output output{outputMode(options), hasFlag(options, "quiet")};
+    const Output output = makeOutput(options);
+    if (const auto validationError = validateGlobalOptions(options); validationError.has_value()) {
+        output.line("error " + *validationError);
+        return kExitFatal;
+    }
     try {
         if (options.command == "perft") {
             return runPerft(options, output);
