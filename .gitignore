@@ -10,6 +10,8 @@ docs/*
 !docs/GUI_Phase5a_Smoke_Checklist.md
 !docs/GUI_Phase5b_Smoke_Checklist.md
 !docs/Lichess_UX_Analysis_for_Tempo.md
+!docs/tempo_cli.md
+!docs/CLI_DESIGN.md
 assets/fide/
 assets/flags/
 # CMake

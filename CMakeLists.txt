@@ -146,6 +146,19 @@ target_include_directories(tempo_gui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_options(tempo_gui PRIVATE ${TEMPO_WARNING_FLAGS})
 target_link_libraries(tempo_gui PRIVATE tempo_tournament tempo_pgn tempo_match tempo_engine tempo_core Qt6::Core Qt6::Widgets Qt6::Svg)
 
+add_executable(tempo_cli
+  src/cli/main.cpp
+)
+
+target_compile_features(tempo_cli PRIVATE cxx_std_17)
+target_include_directories(tempo_cli PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+  ${CMAKE_CURRENT_SOURCE_DIR}/third_party/ftxui/include
+)
+target_compile_options(tempo_cli PRIVATE ${TEMPO_WARNING_FLAGS})
+set_target_properties(tempo_cli PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+target_link_libraries(tempo_cli PRIVATE tempo_tournament)
+
 set(TEMPO_GUI_RUNTIME_ASSET_DIR "$<TARGET_FILE_DIR:tempo_gui>/assets")
 add_custom_command(TARGET tempo_gui POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E make_directory "${TEMPO_GUI_RUNTIME_ASSET_DIR}"

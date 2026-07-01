@@ -116,4 +116,4 @@ Source licensing reference: `assets/LILA_COPYING.md` from the lila project.
 | Name | Author | License | Source | Notes |
 | --- | --- | --- | --- | --- |
 | `fathom` | Ronald de Man and contributors | [MIT](https://github.com/jdart1/Fathom/blob/master/LICENSE) | https://github.com/jdart1/Fathom | Vendored for compile-gated Syzygy probing support. |
-
+| `ftxui` | Arthur Sonzogni and contributors | [MIT](third_party/ftxui/LICENSE) | https://github.com/ArthurSonzogni/FTXUI | Minimal vendored compatibility surface for the headless `tempo-cli --tui` dashboard; replaceable by a pinned upstream FTXUI copy. |
