@@ -102,16 +102,35 @@ private:
     }
 
     [[nodiscard]] QString resolveClip(SoundCue cue) const {
-        const QString setName = soundSet_.isEmpty() ? QStringLiteral("standard") : soundSet_;
         for (const QString& root : runtimeAssetRoots(assetRoot_)) {
-            const QDir directory(QDir(root).filePath(QStringLiteral("sound/%1").arg(setName)));
-            if (!directory.exists()) {
+            const QDir soundRoot(QDir(root).filePath(QStringLiteral("sound")));
+            if (!soundRoot.exists()) {
                 continue;
             }
-            for (const QString& fileName : preferredFileNames(cue)) {
-                const QString path = directory.filePath(fileName);
-                if (QFileInfo::exists(path)) {
-                    return path;
+
+            QStringList setNames;
+            if (!soundSet_.isEmpty()) {
+                setNames.push_back(soundSet_);
+            }
+            const QFileInfoList directories = soundRoot.entryInfoList(
+                QDir::Dirs | QDir::NoDotAndDotDot,
+                QDir::Name | QDir::IgnoreCase);
+            for (const QFileInfo& info : directories) {
+                if (!setNames.contains(info.fileName())) {
+                    setNames.push_back(info.fileName());
+                }
+            }
+
+            for (const QString& setName : setNames) {
+                const QDir directory(soundRoot.filePath(setName));
+                if (!directory.exists()) {
+                    continue;
+                }
+                for (const QString& fileName : preferredFileNames(cue)) {
+                    const QString path = directory.filePath(fileName);
+                    if (QFileInfo::exists(path)) {
+                        return path;
+                    }
                 }
             }
         }

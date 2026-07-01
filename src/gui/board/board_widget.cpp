@@ -1,6 +1,7 @@
 #include "gui/board/board_widget.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 #include <QAction>
 #include <QApplication>
@@ -8,6 +9,7 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPolygonF>
 #include <QStyle>
 
 #include "core/variant.hpp"
@@ -92,6 +94,9 @@ void BoardWidget::setBoard(const tempo::core::Board& board) {
     }
     if (boardChanged) {
         resetTransientState();
+        arrows_.clear();
+        squareMarkers_.clear();
+        clearDrawingPreview();
     }
     update();
 }
@@ -223,6 +228,13 @@ void BoardWidget::animateMove(const tempo::core::Move& move) {
         move.to,
         squareRect(move.from).center(),
         squareRect(move.to).center());
+}
+
+void BoardWidget::clearDrawingOverlay() {
+    arrows_.clear();
+    squareMarkers_.clear();
+    clearDrawingPreview();
+    update();
 }
 
 void BoardWidget::paintEvent(QPaintEvent*) {
@@ -377,16 +389,37 @@ void BoardWidget::paintEvent(QPaintEvent*) {
             size);
         drawPiece(painter, animationRect, *animatedPiece_);
     }
+
+    drawDrawingOverlay(painter);
 }
 
 void BoardWidget::mousePressEvent(QMouseEvent* event) {
     const tempo::core::Square square = squareAt(event->pos());
-    if (!tempo::core::isValidSquare(square) || !interactive_) {
+    if (!tempo::core::isValidSquare(square)) {
         return;
     }
 
     setFocus(Qt::MouseFocusReason);
     setKeyboardFocusSquare(square);
+
+    if (event->button() == Qt::RightButton) {
+        drawingOriginSquare_ = square;
+        drawingPreviewSquare_ = square;
+        drawingPreviewColor_ = drawingColorForModifiers(event->modifiers()).color;
+        drawingDragActive_ = false;
+        pressPosition_ = event->pos();
+        event->accept();
+        update();
+        return;
+    }
+
+    if (event->button() == Qt::LeftButton) {
+        clearDrawingOverlay();
+    }
+
+    if (!interactive_) {
+        return;
+    }
 
     if (mode_ == InteractionMode::Edit) {
         emit squareActivated(square);
@@ -401,6 +434,19 @@ void BoardWidget::mousePressEvent(QMouseEvent* event) {
 }
 
 void BoardWidget::mouseMoveEvent(QMouseEvent* event) {
+    if ((event->buttons() & Qt::RightButton) != 0 && drawingOriginSquare_.has_value()) {
+        drawingDragActive_ =
+            drawingDragActive_ ||
+            (event->pos() - pressPosition_).manhattanLength() > QApplication::startDragDistance();
+        const tempo::core::Square hoveredSquare = squareAt(event->pos());
+        drawingPreviewSquare_ = tempo::core::isValidSquare(hoveredSquare)
+            ? std::optional<tempo::core::Square>(hoveredSquare)
+            : std::nullopt;
+        event->accept();
+        update();
+        return;
+    }
+
     if (!interactive_ ||
         mode_ != InteractionMode::Play ||
         !dragSquare_.has_value() ||
@@ -424,6 +470,21 @@ void BoardWidget::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void BoardWidget::mouseReleaseEvent(QMouseEvent* event) {
+    if (event->button() == Qt::RightButton && drawingOriginSquare_.has_value()) {
+        const tempo::core::Square square = squareAt(event->pos());
+        if (tempo::core::isValidSquare(square)) {
+            if (drawingDragActive_ && square != *drawingOriginSquare_) {
+                toggleArrow(*drawingOriginSquare_, square, drawingPreviewColor_);
+            } else {
+                toggleSquareMarker(square, drawingPreviewColor_);
+            }
+        }
+        clearDrawingPreview();
+        event->accept();
+        update();
+        return;
+    }
+
     if (!interactive_ || mode_ != InteractionMode::Play) {
         return;
     }
@@ -643,6 +704,26 @@ std::optional<tempo::core::Move> BoardWidget::chooseMove(
     return std::nullopt;
 }
 
+BoardWidget::DrawingColor BoardWidget::drawingColorForModifiers(Qt::KeyboardModifiers modifiers) const {
+    QColor color;
+    QString name;
+    if ((modifiers & Qt::ControlModifier) != 0 || (modifiers & Qt::MetaModifier) != 0) {
+        color = QColor("#ff4d4d");
+        name = QStringLiteral("red");
+    } else if ((modifiers & Qt::AltModifier) != 0) {
+        color = QColor("#ffd23f");
+        name = QStringLiteral("yellow");
+    } else if ((modifiers & Qt::ShiftModifier) != 0) {
+        color = QColor("#3f8cff");
+        name = QStringLiteral("blue");
+    } else {
+        color = QColor("#35c759");
+        name = QStringLiteral("green");
+    }
+    color.setAlpha(175);
+    return {color, name};
+}
+
 void BoardWidget::resetTransientState() {
     clearSelection();
 }
@@ -655,6 +736,43 @@ void BoardWidget::clearSelection() {
     selectionBeforePress_.reset();
     draggedPiece_.reset();
     interactionState_ = InteractionState::Idle;
+}
+
+void BoardWidget::clearDrawingPreview() {
+    drawingOriginSquare_.reset();
+    drawingPreviewSquare_.reset();
+    drawingPreviewColor_ = {};
+    drawingDragActive_ = false;
+}
+
+void BoardWidget::toggleArrow(tempo::core::Square from, tempo::core::Square to, const QColor& color) {
+    auto it = std::find_if(arrows_.begin(), arrows_.end(), [&](const BoardArrow& arrow) {
+        return arrow.from == from && arrow.to == to;
+    });
+    if (it == arrows_.end()) {
+        arrows_.push_back(BoardArrow{from, to, color});
+        return;
+    }
+    if (it->color == color) {
+        arrows_.erase(it);
+        return;
+    }
+    it->color = color;
+}
+
+void BoardWidget::toggleSquareMarker(tempo::core::Square square, const QColor& color) {
+    auto it = std::find_if(squareMarkers_.begin(), squareMarkers_.end(), [&](const SquareMarker& marker) {
+        return marker.square == square;
+    });
+    if (it == squareMarkers_.end()) {
+        squareMarkers_.push_back(SquareMarker{square, color});
+        return;
+    }
+    if (it->color == color) {
+        squareMarkers_.erase(it);
+        return;
+    }
+    it->color = color;
 }
 
 void BoardWidget::selectSquare(tempo::core::Square square) {
@@ -895,6 +1013,74 @@ void BoardWidget::resolveCurrentAssets() {
     if (currentBoardTheme_.has_value()) {
         boardThemeId_ = currentBoardTheme_->id;
     }
+}
+
+void BoardWidget::drawDrawingOverlay(QPainter& painter) {
+    const int size = squareSize();
+    const int lineWidth = std::max(8, size / 7);
+    const int markerInset = std::max(4, size / 12);
+
+    auto drawMarker = [&](tempo::core::Square square, QColor color) {
+        QRect box = squareRect(square).adjusted(markerInset, markerInset, -markerInset, -markerInset);
+        QColor fill = color;
+        fill.setAlpha(95);
+        QColor stroke = color;
+        stroke.setAlpha(190);
+        painter.setBrush(fill);
+        painter.setPen(QPen(stroke, std::max(3, size / 20)));
+        painter.drawRoundedRect(box, std::max(6, size / 10), std::max(6, size / 10));
+    };
+
+    auto drawArrow = [&](tempo::core::Square from, tempo::core::Square to, QColor color) {
+        if (from == to || !tempo::core::isValidSquare(from) || !tempo::core::isValidSquare(to)) {
+            return;
+        }
+
+        const QPointF start = squareRect(from).center();
+        const QPointF end = squareRect(to).center();
+        const QPointF delta = end - start;
+        const double length = std::hypot(delta.x(), delta.y());
+        if (length < 1.0) {
+            return;
+        }
+
+        const QPointF unit(delta.x() / length, delta.y() / length);
+        const QPointF perpendicular(-unit.y(), unit.x());
+        const double headLength = std::max(18.0, size * 0.34);
+        const double headWidth = std::max(18.0, size * 0.30);
+        const QPointF base = end - unit * headLength;
+        const QPointF lineEnd = base + unit * (lineWidth * 0.35);
+
+        QColor stroke = color;
+        stroke.setAlpha(175);
+        painter.setBrush(stroke);
+        painter.setPen(QPen(stroke, lineWidth, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.drawLine(start, lineEnd);
+
+        QPolygonF head;
+        head << end
+             << (base + perpendicular * (headWidth / 2.0))
+             << (base - perpendicular * (headWidth / 2.0));
+        painter.setPen(Qt::NoPen);
+        painter.drawPolygon(head);
+    };
+
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    for (const SquareMarker& marker : squareMarkers_) {
+        drawMarker(marker.square, marker.color);
+    }
+    for (const BoardArrow& arrow : arrows_) {
+        drawArrow(arrow.from, arrow.to, arrow.color);
+    }
+    if (drawingOriginSquare_.has_value() && drawingPreviewSquare_.has_value()) {
+        if (drawingDragActive_ && *drawingOriginSquare_ != *drawingPreviewSquare_) {
+            drawArrow(*drawingOriginSquare_, *drawingPreviewSquare_, drawingPreviewColor_);
+        } else {
+            drawMarker(*drawingPreviewSquare_, drawingPreviewColor_);
+        }
+    }
+    painter.restore();
 }
 
 void BoardWidget::drawPiece(QPainter& painter, const QRect& squareRect, tempo::core::Piece piece, bool translucent) {

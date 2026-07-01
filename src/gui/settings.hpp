@@ -32,7 +32,7 @@ struct GuiPreferences {
     bool soundsEnabled = false;
     bool soundsMuted = false;
     int soundVolume = 60;
-    QString soundSet = "standard";
+    QString soundSet = "piano";
 };
 
 [[nodiscard]] GuiPreferences loadPreferences(QSettings& settings);
