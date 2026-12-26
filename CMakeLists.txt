@@ -38,6 +38,7 @@ add_library(tempo_engine STATIC
   src/engine/engine.cpp
   src/engine/uci.cpp
   src/engine/cecp.cpp
+  src/engine/cecp_parser.cpp
   src/engine/option.cpp
   src/engine/settings_store.cpp
   src/engine/transcript_logger.cpp
@@ -47,6 +48,15 @@ target_compile_features(tempo_engine PUBLIC cxx_std_17)
 target_include_directories(tempo_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_options(tempo_engine PRIVATE ${TEMPO_WARNING_FLAGS})
 target_link_libraries(tempo_engine PUBLIC tempo_core Qt6::Core)
+
+# Splits PGN text; openings and whole games are both read with it
+add_library(tempo_pgn_reader STATIC
+  src/pgn/reader.cpp
+)
+
+target_compile_features(tempo_pgn_reader PUBLIC cxx_std_17)
+target_include_directories(tempo_pgn_reader PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_options(tempo_pgn_reader PRIVATE ${TEMPO_WARNING_FLAGS})
 
 add_library(tempo_match STATIC
   src/match/clock.cpp
@@ -60,7 +70,7 @@ add_library(tempo_match STATIC
 target_compile_features(tempo_match PUBLIC cxx_std_17)
 target_include_directories(tempo_match PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_options(tempo_match PRIVATE ${TEMPO_WARNING_FLAGS})
-target_link_libraries(tempo_match PUBLIC tempo_engine tempo_core)
+target_link_libraries(tempo_match PUBLIC tempo_engine tempo_core PRIVATE tempo_pgn_reader)
 
 if(TEMPO_WITH_SYZYGY)
   enable_language(C)
@@ -85,10 +95,11 @@ add_library(tempo_pgn STATIC
 target_compile_features(tempo_pgn PUBLIC cxx_std_17)
 target_include_directories(tempo_pgn PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_options(tempo_pgn PRIVATE ${TEMPO_WARNING_FLAGS})
-target_link_libraries(tempo_pgn PUBLIC tempo_match tempo_core)
+target_link_libraries(tempo_pgn PUBLIC tempo_match tempo_core tempo_pgn_reader)
 
 add_library(tempo_tournament STATIC
   src/tournament/schedule.cpp
+  src/tournament/state_file.cpp
   src/tournament/stats.cpp
   src/tournament/tournament.cpp
 )

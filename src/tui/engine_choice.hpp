@@ -16,7 +16,7 @@ class EngineChoice {
 public:
     EngineChoice();  // reads the list
 
-    // The UCI engines of the list. CECP engines can't analyse without an end yet, so they are left out.
+    // The UCI engines of the list. This app speaks only UCI, so CECP engines are left out.
     [[nodiscard]] std::vector<tempo::engine::EngineDefinition> engines() const;
     [[nodiscard]] const std::string& listProblem() const { return listProblem_; }
 

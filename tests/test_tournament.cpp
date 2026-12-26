@@ -1,6 +1,9 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
+#include <map>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -162,6 +165,133 @@ TEST(TournamentRunnerTest, ResumeSkipsAlreadyCompletedGamesFromState) {
     resumed.start(config);
     EXPECT_TRUE(resumed.snapshot().finished);
     EXPECT_EQ(resumed.snapshot().completedGamesCount, 2);
+}
+
+TEST(TournamentScheduleTest, BothGamesOfAPairHaveTheSamePlayersAndOpening) {
+    for (const int gamesPerEncounter : {1, 2, 3}) {
+        TournamentConfig config = makeTournamentConfig(4);
+        config.openings.reversedPairs = true;
+        config.gamesPerEncounter = gamesPerEncounter;
+        config.rounds = 2;
+        for (const bool gauntlet : {false, true}) {
+            const auto schedule =
+                gauntlet ? generateGauntletSchedule(config, 0, 0) : generateRoundRobinSchedule(config, 0, 0);
+            ASSERT_TRUE(schedule.hasValue()) << schedule.error();
+            std::map<int, std::vector<GameSpec>> pairs;
+            for (const GameSpec& game : schedule.value()) {
+                pairs[game.openingIndex / 2].push_back(game);
+                EXPECT_EQ(game.openingIndex / 2, game.pairId);
+            }
+            EXPECT_EQ(pairs.size() * 2U, schedule.value().size());
+            for (const auto& [id, games] : pairs) {
+                ASSERT_EQ(games.size(), 2U);
+                EXPECT_EQ(games[0].whiteIndex, games[1].blackIndex);
+                EXPECT_EQ(games[0].blackIndex, games[1].whiteIndex);
+            }
+        }
+    }
+}
+
+std::string statePath(const std::string& name) {
+    const std::string path = (std::filesystem::temp_directory_path() / name).string();
+    std::filesystem::remove(path);
+    return path;
+}
+
+// REQ-TOUR-01e: the pairs of a round must not change because some of its games are already played.
+TEST(TournamentRunnerTest, ResumedSwissPlaysTheSamePairs) {
+    TournamentConfig config = makeTournamentConfig(6);
+    config.type = TournamentType::Swiss;
+    config.rounds = 3;
+    config.concurrency = 1;
+    config.adjudication.maxMoves = 0;
+    const auto pairs = [](const TournamentSnapshot& snapshot) {
+        std::map<int, std::pair<int, int>> players;
+        for (const CompletedGame& game : snapshot.completedGames) {
+            players[game.spec.id] = {game.whiteParticipantIndex, game.blackParticipantIndex};
+        }
+        return players;
+    };
+    Tournament whole;
+    whole.start(config);
+    ASSERT_EQ(whole.snapshot().completedGamesCount, 18);
+
+    config.statePath = statePath("tempo_swiss_state.json");
+    for (int run = 0; run < 18; ++run) {
+        Tournament part;
+        part.gameFinished.connect([&](const CompletedGame&) { part.stop(); });
+        part.start(config);
+        ASSERT_EQ(part.snapshot().completedGamesCount, run + 1);
+    }
+    Tournament last;
+    last.start(config);
+    EXPECT_EQ(last.snapshot().statusMessage, "Tournament complete");
+    EXPECT_EQ(pairs(last.snapshot()), pairs(whole.snapshot()));
+
+    // The games come back with their moves
+    for (std::size_t index = 0; index < last.snapshot().completedGames.size(); ++index) {
+        EXPECT_EQ(
+            last.snapshot().completedGames[index].moves.size(), whole.snapshot().completedGames[index].moves.size());
+        EXPECT_FALSE(last.snapshot().completedGames[index].moves.empty());
+        EXPECT_NE(last.snapshot().completedGames[index].pgn.find("[White \"Engine"), std::string::npos);
+    }
+}
+
+TEST(TournamentRunnerTest, StateOfAnotherTournamentIsRefusedAndKept) {
+    TournamentConfig config = makeTournamentConfig(3);
+    config.statePath = statePath("tempo_other_state.json");
+    Tournament first;
+    first.start(config);
+    ASSERT_EQ(first.snapshot().completedGamesCount, 6);
+    const auto size = std::filesystem::file_size(config.statePath);
+
+    TournamentConfig other = config;
+    other.participants.pop_back();
+    Tournament second;
+    second.start(other);
+    EXPECT_TRUE(second.snapshot().finished);
+    EXPECT_NE(second.snapshot().statusMessage.find("another tournament"), std::string::npos);
+    EXPECT_EQ(std::filesystem::file_size(config.statePath), size);
+
+    std::ofstream(config.statePath) << "{\"completedGames\": [{\"id\": 0, \"whiteIndex\": 7, \"blackIndex\": 1";
+    Tournament third;
+    third.start(config);
+    EXPECT_NE(third.snapshot().statusMessage.find("damaged"), std::string::npos);
+
+    // From a version that did not save the names
+    std::ofstream(config.statePath)
+        << "{\"completedGames\": [{\"id\": 0, \"whiteIndex\": 7, \"blackIndex\": 1, \"resultOutcome\": 1}]}";
+    Tournament fourth;
+    fourth.start(config);
+    EXPECT_NE(fourth.snapshot().statusMessage.find("another tournament"), std::string::npos);
+}
+
+TEST(TournamentRunnerTest, KnockoutPlaysTieBreaksAndGivesFreeRoundsAtTheStart) {
+    // Every game ends as a draw after two moves
+    TournamentConfig config = makeTournamentConfig(5);
+    config.type = TournamentType::Knockout;
+    config.openings.reversedPairs = true;
+    Tournament tournament;
+    tournament.start(config);
+    const TournamentSnapshot& snapshot = tournament.snapshot();
+    EXPECT_EQ(snapshot.statusMessage, "Tournament complete. Engine 1 wins");
+
+    std::map<int, std::set<int>> playersByRound;
+    std::map<int, int> gamesByMatch;
+    std::map<int, int> whiteGames;
+    for (const CompletedGame& game : snapshot.completedGames) {
+        playersByRound[game.spec.round].insert({game.whiteParticipantIndex, game.blackParticipantIndex});
+        ++gamesByMatch[game.spec.matchId];
+        whiteGames[game.spec.matchId] += game.whiteParticipantIndex < game.blackParticipantIndex ? 1 : 0;
+    }
+    EXPECT_EQ(playersByRound[1], (std::set<int>{3, 4}));
+    EXPECT_EQ(playersByRound[2], (std::set<int>{0, 1, 2, 3}));
+    EXPECT_EQ(playersByRound[3].size(), 2U);
+    EXPECT_EQ(gamesByMatch.size(), 4U);
+    for (const auto& [match, games] : gamesByMatch) {
+        EXPECT_EQ(games, 8);
+        EXPECT_EQ(whiteGames[match], 4);
+    }
 }
 
 }  // namespace

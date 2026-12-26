@@ -20,6 +20,17 @@ ClockState& selectState(
     return side == tempo::core::Color::White ? white : black;
 }
 
+/// Whole seconds as they are, fractions only when there are some: "3", "0.1".
+std::string secondsText(int milliseconds) {
+    std::string text = std::to_string(milliseconds / 1000);
+    if (const int rest = milliseconds % 1000; rest != 0) {
+        std::string fraction = std::to_string(1000 + rest).substr(1);
+        fraction.erase(fraction.find_last_not_of('0') + 1U);
+        text += '.' + fraction;
+    }
+    return text;
+}
+
 }  // namespace
 
 Clock::Clock(TimeControl timeControl) : timeControl_(std::move(timeControl)) {
@@ -183,7 +194,7 @@ std::string timeControlToPgn(const TimeControl& timeControl) {
         return "nodes/" + std::to_string(*timeControl.fixedNodes);
     }
     if (timeControl.fixedMoveTimeMs.has_value()) {
-        return std::to_string(*timeControl.fixedMoveTimeMs / 1000);
+        return secondsText(*timeControl.fixedMoveTimeMs);
     }
     if (timeControl.infinite) {
         return "infinite";
@@ -198,14 +209,14 @@ std::string timeControlToPgn(const TimeControl& timeControl) {
         if (period.moves > 0) {
             stream << period.moves << '/';
         }
-        stream << period.timeMs / 1000;
-        if (period.repeating) {
+        stream << secondsText(period.timeMs);
+        if (period.repeating && period.moves > 0) {
             stream << '*';
         }
     }
 
     if (timeControl.incrementMs > 0) {
-        stream << '+' << (timeControl.incrementMs / 1000);
+        stream << '+' << secondsText(timeControl.incrementMs);
     }
 
     return stream.str();

@@ -475,6 +475,19 @@ std::string UciEngine::buildPositionCommand(const tempo::core::Board& board, con
         return command.str();
     }
 
+    if (!board.moveHistory().empty()) {
+        // With the moves the engine can see repetitions; the position alone would hide them
+        tempo::core::Board replay = board;
+        while (!replay.moveHistory().empty()) {
+            replay.unmakeMove();
+        }
+        command << "position fen " << replay.toFen() << " moves";
+        for (const tempo::core::Move& move : board.moveHistory()) {
+            command << ' ' << tempo::core::moveToUci(move, replay);
+            replay.makeMove(move);
+        }
+        return command.str();
+    }
     command << "position fen " << board.toFen();
     return command.str();
 }

@@ -949,8 +949,11 @@ tempo::tournament::OpeningConfig parseOpenings(const std::string& spec) {
     }
     config.enabled = true;
     config.path = values.at("file");
-    if (values.count("format") != 0U && values.at("format") == "pgn") {
-        config.format = tempo::match::OpeningFormat::Pgn;
+    config.format = tempo::match::openingFormatForPath(config.path);
+    if (values.count("format") != 0U) {
+        config.format = values.at("format") == "pgn"
+            ? tempo::match::OpeningFormat::Pgn
+            : tempo::match::OpeningFormat::Epd;
     }
     if (values.count("order") != 0U && values.at("order") == "random") {
         config.order = tempo::match::OpeningOrder::SeededRandom;
@@ -1117,28 +1120,34 @@ int runPgn(const CliOptions& options, const Output& output) {
         output.line("error " + error);
         return kExitFatal;
     }
-    auto parsed = tempo::pgn::parse(*text);
-    if (!parsed.hasValue()) {
-        const auto& pgnError = parsed.error();
-        output.line("error pgn game=" + std::to_string(pgnError.gameIndex) +
-                    " token=" + std::to_string(pgnError.tokenIndex) +
-                    " message=\"" + pgnError.message + "\"");
+    const tempo::pgn::PgnFile parsed = tempo::pgn::readFile(*text);
+    const std::string action = options.positionals[0];
+    // One bad game does not stop the good ones, except when the file is checked
+    for (const tempo::pgn::PgnError& pgnError : parsed.problems) {
+        const std::string message = "pgn game=" + std::to_string(pgnError.gameIndex) +
+            " token=" + std::to_string(pgnError.tokenIndex) + " message=\"" + pgnError.message + "\"";
+        if (action == "validate" || parsed.games.empty()) {
+            output.line("error " + message);
+        } else {
+            std::cerr << "warning " << message << '\n';
+        }
+    }
+    if (parsed.games.empty() || (action == "validate" && !parsed.problems.empty())) {
         return kExitFatal;
     }
 
-    const std::string action = options.positionals[0];
     if (action == "validate") {
-        output.line("pgn valid games=" + std::to_string(parsed.value().size()));
+        output.line("pgn valid games=" + std::to_string(parsed.games.size()));
         return kExitOk;
     }
     if (action == "count") {
-        std::cout << parsed.value().size() << '\n';
+        std::cout << parsed.games.size() << '\n';
         return kExitOk;
     }
     if (action == "extract") {
         const int targetPly = intFlag(options, "ply", -1);
         const bool epd = flagValue(options, "format", "fen") == "epd";
-        for (const auto& game : parsed.value()) {
+        for (const auto& game : parsed.games) {
             int currentPly = 0;
             std::vector<tempo::core::Board> positions;
             collectPositions(game.mainline, game.initialBoard, targetPly, &currentPly, &positions);

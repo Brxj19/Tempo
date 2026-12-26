@@ -42,6 +42,8 @@ Exit codes:
 - `3` means H1 accepted.
 - `4` means H0 accepted.
 
+Tempo uses the generalized SPRT: it asks how well both hypotheses explain all results so far, without assuming a normal distribution. A short run of equal results therefore proves nothing: with `elo0=0 elo1=5` even a perfect score needs more than 200 games. With `model=pentanomial` only finished pairs of games count.
+
 ## Common workflows
 
 Use paired openings with colour reversal and a fixed seed to reduce noise.

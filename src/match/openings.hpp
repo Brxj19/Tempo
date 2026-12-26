@@ -45,6 +45,9 @@ private:
     std::vector<OpeningPosition> positions_;
 };
 
+/// PGN for files named .pgn, otherwise EPD.
+[[nodiscard]] OpeningFormat openingFormatForPath(std::string_view path);
+
 [[nodiscard]] tempo::core::Expected<OpeningSuite, std::string> loadOpenings(
     std::string_view text,
     OpeningFormat format,

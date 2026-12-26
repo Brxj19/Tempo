@@ -190,13 +190,103 @@ void runUci(const std::string& mode) {
     }
 }
 
+struct CecpMock {
+    std::string mode;
+    tempo::core::Board board = tempo::core::standardRules().initialBoard();
+    bool force = false;
+    bool thinking = false;
+    bool resigns = false;
+
+    void say(const std::string& text) const {
+        std::cout << text << std::endl;
+    }
+
+    void move() {
+        thinking = false;
+        const tempo::core::Move move = sortedMoves(board).front();
+        const std::string text = tempo::core::moveToUci(move, board);
+        say("  3   12   5   2048  " + std::to_string(board.fullmoveNumber()) + ". " + tempo::core::moveToSan(move, board));
+        board.makeMove(move);
+        say((mode == "old" ? "My move is: " : "move ") + text);
+    }
+
+    void think() {
+        // Words that are not moves
+        say("thinking about this position");
+        if (resigns) {
+            say("resign");
+        } else if (mode == "thinks_until_stop") {
+            thinking = true;
+            say("1 100003 1 10 e2e4");
+        } else {
+            move();
+        }
+    }
+
+    void userMove(const std::string& text) {
+        const auto parsed = tempo::core::moveFromUci(text, board);
+        if (!parsed.hasValue()) {
+            say("Illegal move: " + text);
+            return;
+        }
+        board.makeMove(parsed.value());
+        if (!force) {
+            think();
+        }
+    }
+
+    void handle(const std::string& line) {
+        const std::vector<std::string> tokens = splitTokens(line);
+        const std::string& command = tokens.front();
+        if (command == "protover" && mode != "old") {
+            say("feature myname=\"Tempo Mock CECP\" ping=1 setboard=1");
+            say("feature usermove=1 san=0 analyze=1 done=1");
+        } else if (command == "new") {
+            board = tempo::core::standardRules().initialBoard();
+            force = false;
+        } else if (command == "force") {
+            force = true;
+        } else if (command == "setboard") {
+            board = tempo::core::Board::fromFen(line.substr(9)).value();
+        } else if (command == "ping") {
+            say("pong " + tokens.at(1));
+        } else if (command == "usermove") {
+            userMove(tokens.at(1));
+        } else if (command == "go") {
+            force = false;
+            think();
+        } else if (command == "analyze") {
+            say("4 33 100 5000 d4 d5");
+        } else if (command == "?" && thinking) {
+            move();
+        } else if (mode == "old" && tempo::core::moveFromUci(command, board).hasValue()) {
+            userMove(command);
+        }
+    }
+};
+
+/// Keeps a real board, unlike the modes for a broken engine.
+void runCecpPlayer(const std::string& mode) {
+    CecpMock mock;
+    mock.mode = mode;
+    mock.resigns = mode == "resigns";
+    std::string line;
+    while (std::getline(std::cin, line) && line != "quit") {
+        if (!splitTokens(line).empty()) {
+            mock.handle(line);
+        }
+    }
+}
+
 void runCecp(const std::string& mode) {
     std::string line;
     while (std::getline(std::cin, line)) {
         if (line.rfind("protover 2", 0) == 0) {
             if (mode == "garbage_handshake") {
                 std::cout << "feature myname=\"Broken done=1\n";
-            } else if (mode != "no_done") {
+            } else if (mode == "no_done") {
+                std::cout << "feature done=0\n";
+            } else {
                 std::cout << "feature myname=\"Tempo Mock CECP\" setboard=1 usermove=1 done=1\n";
             }
             std::cout.flush();
@@ -224,7 +314,9 @@ int main(int argc, char** argv) {
     const std::string protocol = argc > 1 ? argv[1] : "uci";
     const std::string mode = argc > 2 ? argv[2] : "normal";
 
-    if (protocol == "cecp") {
+    if (protocol == "cecp" && (mode == "plays" || mode == "old" || mode == "resigns" || mode == "thinks_until_stop")) {
+        runCecpPlayer(mode);
+    } else if (protocol == "cecp") {
         runCecp(mode);
     } else {
         runUci(mode);

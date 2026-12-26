@@ -535,6 +535,10 @@ bool Game::processTurn() {
     }
 
     if (engineSlot.lastError.has_value()) {
+        if (engineSlot.lastError->code == tempo::engine::EngineErrorCode::Resigned) {
+            resign(activeSide);
+            return false;
+        }
         if (engineSlot.lastError->code == tempo::engine::EngineErrorCode::ParseError ||
             engineSlot.lastError->code == tempo::engine::EngineErrorCode::InvalidMove) {
             finishIllegalMoveMessage(activeSide, engineSlot.lastError->message);
@@ -644,9 +648,9 @@ void Game::finishEngineError(tempo::core::Color offender, const tempo::engine::E
         error});
 
     if (offender == tempo::core::Color::White) {
-        finalize({GameOutcome::BlackWin, GameTermination::EngineError, "White loses due to engine error"});
+        finalize({GameOutcome::BlackWin, GameTermination::EngineError, "White loses due to engine error: " + error.message});
     } else {
-        finalize({GameOutcome::WhiteWin, GameTermination::EngineError, "Black loses due to engine error"});
+        finalize({GameOutcome::WhiteWin, GameTermination::EngineError, "Black loses due to engine error: " + error.message});
     }
 }
 

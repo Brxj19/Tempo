@@ -1,5 +1,10 @@
 #include "gui/engine_support.hpp"
 
+#include <algorithm>
+
+#include <QProcess>
+#include <QStringList>
+
 #include "core/notation.hpp"
 #include "engine/cecp.hpp"
 #include "engine/uci.hpp"
@@ -13,6 +18,26 @@ std::unique_ptr<tempo::engine::Engine> createEngineInstance(
         return std::make_unique<tempo::engine::CecpEngine>(definition);
     }
     return std::make_unique<tempo::engine::UciEngine>(definition);
+}
+
+QString argumentsToText(const std::vector<std::string>& arguments) {
+    QStringList words;
+    for (const std::string& argument : arguments) {
+        QString word = QString::fromStdString(argument);
+        const bool hasSpace = std::any_of(word.cbegin(), word.cend(), [](QChar ch) { return ch.isSpace(); });
+        // This is how QProcess::splitCommand() wants a quote that is part of the word
+        word.replace('"', QStringLiteral("\"\"\""));
+        words.push_back(hasSpace ? '"' + word + '"' : word);
+    }
+    return words.join(' ');
+}
+
+std::vector<std::string> argumentsFromText(const QString& text) {
+    std::vector<std::string> arguments;
+    for (const QString& argument : QProcess::splitCommand(text)) {
+        arguments.push_back(argument.toStdString());
+    }
+    return arguments;
 }
 
 QString formatScore(const tempo::engine::SearchScore& score) {

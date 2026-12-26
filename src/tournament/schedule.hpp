@@ -26,6 +26,12 @@ namespace tempo::tournament {
     int startingGameId,
     int startingMatchId);
 
+/// Two more games, one with each color, for a knockout match without a winner.
+[[nodiscard]] std::vector<GameSpec> generateTieBreak(
+    const TournamentConfig& config,
+    const GameSpec& lastGame,
+    int startingGameId);
+
 [[nodiscard]] tempo::core::Expected<std::vector<GameSpec>, std::string> generateSwissRound(
     const TournamentConfig& config,
     const std::vector<StandingEntry>& standings,

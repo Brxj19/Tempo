@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include "core/board.hpp"
+#include "core/notation.hpp"
 #include "core/variant.hpp"
 #include "engine/uci.hpp"
 
@@ -178,6 +179,30 @@ TEST(EngineRegistryTest, RegistryJsonRoundTrips) {
     EXPECT_EQ(loaded.value().front().advertisedOptions.front().name, "Hash");
     EXPECT_EQ(loaded.value().front().storedOptionValues["Hash"], "64");
     EXPECT_TRUE(loaded.value().front().transcriptEnabled);
+}
+
+TEST(UciEngineIntegrationTest, PositionFromFenIsSentWithTheMovesSinceThen) {
+    UciEngine engine(makeDefinition());
+    std::vector<std::string> positions;
+    engine.transcriptLineReceived.connect([&](const std::string& line) {
+        if (line.rfind(">> position ", 0) == 0) {
+            positions.push_back(line.substr(12));
+        }
+    });
+    engine.start();
+    const std::string fen = "4k3/8/8/8/8/8/8/4K2R w K - 0 1";
+    tempo::core::Board board = tempo::core::Board::fromFen(fen).value();
+    engine.setPosition(board, {});
+    std::vector<tempo::core::Move> moves;
+    for (const char* uci : {"h1h2", "e8e7"}) {
+        moves.push_back(tempo::core::moveFromUci(uci, board).value());
+        board.makeMove(moves.back());
+    }
+    engine.setPosition(board, moves);
+    engine.quit();
+    ASSERT_EQ(positions.size(), 2U);
+    EXPECT_EQ(positions[0], "fen " + fen);
+    EXPECT_EQ(positions[1], "fen " + fen + " moves h1h2 e8e7");
 }
 
 }  // namespace tempo::engine

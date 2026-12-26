@@ -159,11 +159,11 @@ std::string GameRecord::toPgn() const {
 }
 
 tempo::core::Expected<GameRecord, std::string> GameRecord::fromPgn(std::string_view text) {
-    const auto parsed = tempo::pgn::parse(text);
-    if (!parsed.hasValue()) {
-        return parsed.error().message;
+    const tempo::pgn::PgnFile file = tempo::pgn::readFile(text);
+    if (file.games.empty()) {
+        return file.problems.front().message;
     }
-    const tempo::pgn::ImportedGame& source = parsed.value().front();
+    const tempo::pgn::ImportedGame& source = file.games.front();
     GameRecord game(source.initialBoard);
     for (const tempo::pgn::TagPair& tag : source.tags) {
         if (tag.name == "White") {

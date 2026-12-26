@@ -89,6 +89,11 @@ NewTournamentDialog::NewTournamentDialog(
 
     openingsFormatBox_ = new QComboBox(this);
     openingsFormatBox_->addItems({"EPD", "PGN"});
+    connect(openingsPathEdit_, &QLineEdit::textChanged, this, [this](const QString& path) {
+        const bool pgn =
+            tempo::match::openingFormatForPath(path.trimmed().toStdString()) == tempo::match::OpeningFormat::Pgn;
+        openingsFormatBox_->setCurrentIndex(pgn ? 1 : 0);
+    });
     openingsOrderBox_ = new QComboBox(this);
     openingsOrderBox_->addItems({"Sequential", "Seeded Random"});
     reversePairsCheck_ = new QCheckBox(this);
@@ -257,7 +262,7 @@ tempo::core::Expected<tempo::tournament::TournamentConfig, QString> NewTournamen
     }
 
     config.openings.enabled = !openingsPathEdit_->text().trimmed().isEmpty();
-    config.openings.path = openingsPathEdit_->text().toStdString();
+    config.openings.path = openingsPathEdit_->text().trimmed().toStdString();
     config.openings.format = openingsFormatBox_->currentIndex() == 0
         ? tempo::match::OpeningFormat::Epd
         : tempo::match::OpeningFormat::Pgn;

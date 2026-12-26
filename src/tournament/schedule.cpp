@@ -48,28 +48,46 @@ std::vector<std::pair<int, int>> circlePairings(int participantCount, int roundI
     return pairings;
 }
 
+struct Encounter {
+    int first = 0;
+    int second = 0;
+    int round = 1;
+    /// Games that the two played against each other in earlier cycles
+    int gamesBefore = 0;
+    /// The opening pairs of this encounter are firstPair, firstPair + pairStep, ...
+    int firstPair = 0;
+    int pairStep = 1;
+};
+
+/// Both games of a pair get the same opening, with the colors changed. When the number of games is odd,
+/// the last game of a cycle makes a pair with the first one of the next cycle.
 void appendEncounterGames(
     std::vector<GameSpec>& games,
     const TournamentConfig& config,
-    int first,
-    int second,
-    int round,
+    const Encounter& encounter,
     int& gameId,
     int& matchId) {
     const int localMatchId = matchId++;
     for (int gameIndex = 0; gameIndex < config.gamesPerEncounter; ++gameIndex) {
-        const bool swapColors = colorParity(first, second, round, gameIndex) != 0;
+        const bool swapColors = colorParity(encounter.first, encounter.second, encounter.round, gameIndex) != 0;
+        const int gameOfTheTwo = encounter.gamesBefore + gameIndex;
         GameSpec spec;
         spec.id = gameId++;
-        spec.whiteIndex = swapColors ? second : first;
-        spec.blackIndex = swapColors ? first : second;
-        spec.round = round;
+        spec.whiteIndex = swapColors ? encounter.second : encounter.first;
+        spec.blackIndex = swapColors ? encounter.first : encounter.second;
+        spec.round = encounter.round;
         spec.matchId = localMatchId;
-        spec.openingIndex = spec.id;
-        spec.reversedPair = config.openings.reversedPairs && (gameIndex % 2 == 1);
+        spec.pairId = encounter.firstPair + (gameOfTheTwo / 2) * encounter.pairStep;
+        spec.openingIndex = config.openings.reversedPairs ? spec.pairId * 2 + gameOfTheTwo % 2 : spec.id;
+        spec.reversedPair = config.openings.reversedPairs && gameOfTheTwo % 2 == 1;
         spec.seed = config.seed ^ static_cast<std::uint64_t>(spec.id);
         games.push_back(spec);
     }
+}
+
+/// For formats in which the same two seldom meet again.
+int pairsPerMatch(const TournamentConfig& config) {
+    return (config.gamesPerEncounter + 1) / 2;
 }
 
 std::vector<int> defaultSwissSeedOrder(const std::vector<StandingEntry>& standings) {
@@ -142,16 +160,16 @@ tempo::core::Expected<std::vector<GameSpec>, std::string> generateRoundRobinSche
     const int participantCount = static_cast<int>(config.participants.size());
     const int roundsPerCycle = participantCount % 2 == 0 ? participantCount - 1 : participantCount;
 
+    const int pairings = participantCount * (participantCount - 1) / 2;
     for (int cycle = 0; cycle < std::max(1, config.rounds); ++cycle) {
+        int pairing = 0;
         for (int roundIndex = 0; roundIndex < roundsPerCycle; ++roundIndex) {
             const int roundNumber = cycle * roundsPerCycle + roundIndex + 1;
-            for (const auto& pairing : circlePairings(participantCount, roundIndex)) {
+            for (const auto& [first, second] : circlePairings(participantCount, roundIndex)) {
                 appendEncounterGames(
                     games,
                     config,
-                    pairing.first,
-                    pairing.second,
-                    roundNumber,
+                    {first, second, roundNumber, cycle * config.gamesPerEncounter, pairing++, pairings},
                     gameId,
                     matchId);
             }
@@ -174,15 +192,14 @@ tempo::core::Expected<std::vector<GameSpec>, std::string> generateGauntletSchedu
     int gameId = startingGameId;
     int matchId = startingMatchId;
     const int champion = 0;
+    const int challengers = static_cast<int>(config.participants.size()) - 1;
     const int cycles = std::max(1, config.rounds);
     for (int cycle = 0; cycle < cycles; ++cycle) {
-        for (int challenger = 1; challenger < static_cast<int>(config.participants.size()); ++challenger) {
+        for (int challenger = 1; challenger <= challengers; ++challenger) {
             appendEncounterGames(
                 games,
                 config,
-                champion,
-                challenger,
-                cycle + 1,
+                {champion, challenger, cycle + 1, cycle * config.gamesPerEncounter, challenger - 1, challengers},
                 gameId,
                 matchId);
         }
@@ -208,13 +225,28 @@ tempo::core::Expected<std::vector<GameSpec>, std::string> generateKnockoutRound(
         appendEncounterGames(
             games,
             config,
-            seeds[index],
-            seeds[index + 1U],
-            round,
+            {seeds[index], seeds[index + 1U], round, 0, matchId * pairsPerMatch(config), 1},
             gameId,
             matchId);
     }
 
+    return games;
+}
+
+std::vector<GameSpec> generateTieBreak(const TournamentConfig& config, const GameSpec& lastGame, int startingGameId) {
+    std::vector<GameSpec> games;
+    for (int gameIndex = 0; gameIndex < 2; ++gameIndex) {
+        GameSpec spec = lastGame;
+        spec.id = startingGameId + gameIndex;
+        if (gameIndex == 0) {
+            std::swap(spec.whiteIndex, spec.blackIndex);
+        }
+        spec.pairId = lastGame.pairId + 1;
+        spec.openingIndex = config.openings.reversedPairs ? spec.pairId * 2 + gameIndex : spec.id;
+        spec.reversedPair = config.openings.reversedPairs && gameIndex == 1;
+        spec.seed = config.seed ^ static_cast<std::uint64_t>(spec.id);
+        games.push_back(spec);
+    }
     return games;
 }
 
@@ -256,7 +288,12 @@ tempo::core::Expected<std::vector<GameSpec>, std::string> generateSwissRound(
     int gameId = startingGameId;
     int matchId = startingMatchId;
     for (const auto& pairing : pairings) {
-        appendEncounterGames(games, config, pairing.first, pairing.second, round, gameId, matchId);
+        appendEncounterGames(
+            games,
+            config,
+            {pairing.first, pairing.second, round, 0, matchId * pairsPerMatch(config), 1},
+            gameId,
+            matchId);
     }
     return games;
 }

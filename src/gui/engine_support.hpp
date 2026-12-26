@@ -12,6 +12,9 @@ namespace tempo::gui {
 
 [[nodiscard]] std::unique_ptr<tempo::engine::Engine> createEngineInstance(
     const tempo::engine::EngineDefinition& definition);
+/// One line for a text field; arguments with spaces are put in quotes.
+[[nodiscard]] QString argumentsToText(const std::vector<std::string>& arguments);
+[[nodiscard]] std::vector<std::string> argumentsFromText(const QString& text);
 [[nodiscard]] QString formatScore(const tempo::engine::SearchScore& score);
 [[nodiscard]] QString pvToSan(
     const tempo::core::Board& board,

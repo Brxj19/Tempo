@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <future>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <numeric>
@@ -11,18 +12,17 @@
 #include <utility>
 
 #include <QFile>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
 
-#include "pgn/pgn.hpp"
 #include "tournament/schedule.hpp"
+#include "tournament/state_file.hpp"
 #include "tournament/stats.hpp"
 
 namespace tempo::tournament {
 namespace {
 
 constexpr std::chrono::milliseconds kLiveUpdateInterval(200);
+/// Pairs of extra games for a knockout match without a winner. Some engines draw forever.
+constexpr int kMaxTieBreaks = 3;
 
 /// Takes the positions from the threads that play and gives them to the one that reports.
 class LiveGames {
@@ -48,103 +48,6 @@ private:
     std::mutex mutex_;
     std::map<int, LiveGame> newest_;
 };
-
-struct PersistedState {
-    std::vector<CompletedGame> completedGames;
-    std::vector<int> swissByes;
-};
-
-QJsonObject saveCompletedGame(const CompletedGame& game) {
-    QJsonObject object;
-    object["id"] = game.spec.id;
-    object["whiteIndex"] = game.whiteParticipantIndex;
-    object["blackIndex"] = game.blackParticipantIndex;
-    object["round"] = game.spec.round;
-    object["matchId"] = game.spec.matchId;
-    object["resultOutcome"] = static_cast<int>(game.result.outcome);
-    object["resultTermination"] = static_cast<int>(game.result.termination);
-    object["reason"] = QString::fromStdString(game.result.reason);
-    object["openingSource"] = QString::fromStdString(game.startPosition.openingSource);
-    return object;
-}
-
-CompletedGame loadCompletedGame(const QJsonObject& object) {
-    CompletedGame game;
-    game.spec.id = object["id"].toInt();
-    game.spec.round = object["round"].toInt(1);
-    game.spec.matchId = object["matchId"].toInt();
-    game.whiteParticipantIndex = object["whiteIndex"].toInt();
-    game.blackParticipantIndex = object["blackIndex"].toInt();
-    game.spec.whiteIndex = game.whiteParticipantIndex;
-    game.spec.blackIndex = game.blackParticipantIndex;
-    game.result.outcome = static_cast<tempo::match::GameOutcome>(object["resultOutcome"].toInt());
-    game.result.termination = static_cast<tempo::match::GameTermination>(object["resultTermination"].toInt());
-    game.result.reason = object["reason"].toString().toStdString();
-    game.startPosition.openingSource = object["openingSource"].toString().toStdString();
-    return game;
-}
-
-bool saveState(const std::string& path, const PersistedState& state) {
-    if (path.empty()) {
-        return true;
-    }
-
-    QJsonObject root;
-    QJsonArray completed;
-    for (const CompletedGame& game : state.completedGames) {
-        completed.append(saveCompletedGame(game));
-    }
-    root["completedGames"] = completed;
-
-    QJsonArray byes;
-    for (int participant : state.swissByes) {
-        byes.append(participant);
-    }
-    root["swissByes"] = byes;
-
-    QFile file(QString::fromStdString(path));
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        return false;
-    }
-    file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-    return true;
-}
-
-PersistedState loadState(const std::string& path) {
-    PersistedState state;
-    if (path.empty()) {
-        return state;
-    }
-
-    QFile file(QString::fromStdString(path));
-    if (!file.open(QIODevice::ReadOnly)) {
-        return state;
-    }
-
-    QJsonParseError error;
-    const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &error);
-    if (error.error != QJsonParseError::NoError || !document.isObject()) {
-        return state;
-    }
-
-    const QJsonObject root = document.object();
-    for (const QJsonValue& value : root["completedGames"].toArray()) {
-        if (value.isObject()) {
-            state.completedGames.push_back(loadCompletedGame(value.toObject()));
-        }
-    }
-    for (const QJsonValue& value : root["swissByes"].toArray()) {
-        state.swissByes.push_back(value.toInt());
-    }
-    return state;
-}
-
-std::string participantName(const TournamentParticipant& participant) {
-    if (!participant.name.empty()) {
-        return participant.name;
-    }
-    return participant.engine.name.empty() ? participant.engine.detectedName : participant.engine.name;
-}
 
 tempo::match::StartPosition startPositionForSpec(
     const TournamentConfig& config,
@@ -219,10 +122,7 @@ CompletedGame playGame(
     completed.whiteParticipantIndex = spec.whiteIndex;
     completed.blackParticipantIndex = spec.blackIndex;
 
-    tempo::pgn::WriteOptions options;
-    options.includeAnnotations = true;
-    options.includeTimeAnnotations = false;
-    completed.pgn = tempo::pgn::write(game, options);
+    completed.pgn = gameAsPgn(config, completed);
     return completed;
 }
 
@@ -238,44 +138,39 @@ double participantScoreInMatch(const CompletedGame& game, int participantIndex) 
     return 0.0;
 }
 
-std::vector<int> knockoutAdvancers(
-    const std::vector<int>& seeds,
-    int round,
-    const std::vector<CompletedGame>& completedGames) {
-    std::vector<int> advancers;
-    std::map<int, std::vector<const CompletedGame*>> byMatch;
+/// How many points `first` is ahead of `second` in their knockout match.
+double knockoutLead(const std::vector<CompletedGame>& completedGames, int matchId, int first, int second) {
+    double lead = 0.0;
     for (const CompletedGame& game : completedGames) {
-        if (game.spec.round == round) {
-            byMatch[game.spec.matchId].push_back(&game);
+        if (game.spec.matchId == matchId) {
+            lead += participantScoreInMatch(game, first) - participantScoreInMatch(game, second);
         }
     }
+    return lead;
+}
 
-    for (std::size_t index = 0; index + 1 < seeds.size(); index += 2U) {
-        const int first = seeds[index];
-        const int second = seeds[index + 1U];
-        double firstScore = 0.0;
-        double secondScore = 0.0;
-        const auto found = std::find_if(byMatch.begin(), byMatch.end(), [&](const auto& entry) {
-            return !entry.second.empty() &&
-                ((entry.second.front()->whiteParticipantIndex == first &&
-                  entry.second.front()->blackParticipantIndex == second) ||
-                 (entry.second.front()->whiteParticipantIndex == second &&
-                  entry.second.front()->blackParticipantIndex == first));
-        });
-        if (found != byMatch.end()) {
-            for (const CompletedGame* game : found->second) {
-                firstScore += participantScoreInMatch(*game, first);
-                secondScore += participantScoreInMatch(*game, second);
-            }
+/// The participants that play in the first round. The others, from the top of the list, start in the
+/// second one, so that nobody has to be left over later.
+std::size_t firstRoundPlayers(std::size_t participants) {
+    std::size_t bracket = 1;
+    while (bracket < participants) {
+        bracket *= 2U;
+    }
+    return 2U * participants - bracket;
+}
+
+/// Players who had a free round meet winners of the first round, as long as there are some.
+std::vector<int> secondRound(const std::vector<int>& free, const std::vector<int>& winners) {
+    std::vector<int> players;
+    for (std::size_t index = 0; index < std::max(free.size(), winners.size()); ++index) {
+        if (index < free.size()) {
+            players.push_back(free[index]);
         }
-        advancers.push_back(firstScore >= secondScore ? first : second);
+        if (index < winners.size()) {
+            players.push_back(winners[index]);
+        }
     }
-
-    if (seeds.size() % 2U == 1U) {
-        advancers.push_back(seeds.back());
-    }
-
-    return advancers;
+    return players;
 }
 
 void refreshSnapshot(TournamentSnapshot& snapshot) {
@@ -297,7 +192,22 @@ bool sprtDone(const TournamentSnapshot& snapshot) {
          snapshot.sprt.decision == SprtDecision::AcceptH1);
 }
 
-template <typename BuildRoundFn>
+/// Returns what went wrong, because the tournament itself can go on.
+std::optional<std::string> saveGame(const TournamentSnapshot& snapshot, const CompletedGame& completed) {
+    std::optional<std::string> problem;
+    if (!snapshot.config.pgnOutputPath.empty()) {
+        QFile file(QString::fromStdString(snapshot.config.pgnOutputPath));
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text) ||
+            file.write(QByteArray::fromStdString(completed.pgn + "\n")) < 0) {
+            problem = "The game can't be written to the PGN file";
+        }
+    }
+    if (!saveStateFile(snapshot.config, snapshot.completedGames)) {
+        problem = "The state file can't be saved";
+    }
+    return problem;
+}
+
 void runRound(
     TournamentSnapshot& snapshot,
     std::atomic<bool>& stopRequested,
@@ -306,7 +216,6 @@ void runRound(
     tempo::engine::Signal<LiveGame>& gameUpdated,
     tempo::engine::Signal<std::string>& statusMessageSignal,
     const std::optional<tempo::match::OpeningSuite>& openings,
-    PersistedState& persisted,
     const std::vector<GameSpec>& roundGames) {
     struct ActiveTask {
         GameSpec spec;
@@ -325,7 +234,7 @@ void runRound(
     auto launchIfPossible = [&]() {
         while (!pending.empty() &&
                static_cast<int>(active.size()) < std::max(1, snapshot.config.concurrency) &&
-               !stopRequested.load()) {
+               !stopRequested.load() && !sprtDone(snapshot)) {
             const GameSpec spec = pending.front();
             pending.erase(pending.begin());
             if (completedIds.find(spec.id) != completedIds.end()) {
@@ -378,18 +287,11 @@ void runRound(
             }
 
             snapshot.completedGames.push_back(completed);
-            persisted.completedGames.push_back(completed);
-            if (!snapshot.config.pgnOutputPath.empty()) {
-                QFile file(QString::fromStdString(snapshot.config.pgnOutputPath));
-                if (file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
-                    file.write(QByteArray::fromStdString(completed.pgn + "\n"));
-                }
-            }
-            saveState(snapshot.config.statePath, persisted);
+            const std::optional<std::string> problem = saveGame(snapshot, completed);
             refreshSnapshot(snapshot);
             gameFinished.notify(completed);
             updated.notify(snapshot);
-            statusMessageSignal.notify(completed.result.reason);
+            statusMessageSignal.notify(problem.value_or(completed.result.reason));
 
             it = active.erase(it);
             processedCompletion = true;
@@ -451,13 +353,21 @@ void Tournament::start(const TournamentConfig& config) {
         openings = loaded.value();
     }
 
-    PersistedState persisted = loadState(config.statePath);
-    snapshot_.completedGames = persisted.completedGames;
+    auto playedBefore = loadStateFile(config);
+    if (!playedBefore.hasValue()) {
+        fail(playedBefore.error());
+        return;
+    }
+    snapshot_.completedGames = std::move(playedBefore.value());
     refreshSnapshot(snapshot_);
     updated.notify(snapshot_);
 
     int nextGameId = 0;
     int nextMatchId = 0;
+    std::string champion;
+    const auto play = [&](const std::vector<GameSpec>& games) {
+        runRound(snapshot_, stopRequested_, updated, gameFinished, gameUpdated, statusMessage, openings, games);
+    };
 
     auto updateCounts = [&](const std::vector<GameSpec>& games) {
         if (!games.empty()) {
@@ -474,7 +384,7 @@ void Tournament::start(const TournamentConfig& config) {
             return;
         }
         updateCounts(schedule.value());
-        runRound<void>(snapshot_, stopRequested_, updated, gameFinished, gameUpdated, statusMessage, openings, persisted, schedule.value());
+        play(schedule.value());
     } else if (config.type == TournamentType::Gauntlet) {
         auto schedule = generateGauntletSchedule(config, nextGameId, nextMatchId);
         if (!schedule.hasValue()) {
@@ -482,20 +392,49 @@ void Tournament::start(const TournamentConfig& config) {
             return;
         }
         updateCounts(schedule.value());
-        runRound<void>(snapshot_, stopRequested_, updated, gameFinished, gameUpdated, statusMessage, openings, persisted, schedule.value());
+        play(schedule.value());
     } else if (config.type == TournamentType::Knockout) {
-        std::vector<int> seeds(config.participants.size());
-        std::iota(seeds.begin(), seeds.end(), 0);
-        const int totalRounds = static_cast<int>(std::ceil(std::log2(static_cast<double>(config.participants.size()))));
-        for (int round = 1; round <= totalRounds && seeds.size() > 1U && !stopRequested_.load(); ++round) {
-            auto roundGames = generateKnockoutRound(config, seeds, round, nextGameId, nextMatchId);
+        std::vector<int> players(config.participants.size());
+        std::iota(players.begin(), players.end(), 0);
+        const std::size_t firstRound = firstRoundPlayers(players.size());
+        std::vector<int> free(players.begin(), players.end() - static_cast<std::ptrdiff_t>(firstRound));
+        players.erase(players.begin(), players.begin() + static_cast<std::ptrdiff_t>(free.size()));
+
+        for (int round = 1; players.size() > 1U; ++round) {
+            const int firstMatchId = nextMatchId;
+            auto roundGames = generateKnockoutRound(config, players, round, nextGameId, nextMatchId);
             if (!roundGames.hasValue()) {
                 fail(roundGames.error());
                 return;
             }
             updateCounts(roundGames.value());
-            runRound<void>(snapshot_, stopRequested_, updated, gameFinished, gameUpdated, statusMessage, openings, persisted, roundGames.value());
-            seeds = knockoutAdvancers(seeds, round, snapshot_.completedGames);
+            play(roundGames.value());
+
+            std::vector<int> winners;
+            for (std::size_t index = 0; index + 1U < players.size() && !stopRequested_.load(); index += 2U) {
+                const int first = players[index];
+                const int second = players[index + 1U];
+                const int matchId = firstMatchId + static_cast<int>(index / 2U);
+                GameSpec last = roundGames.value()[(index / 2U + 1U) * static_cast<std::size_t>(config.gamesPerEncounter) - 1U];
+                double lead = knockoutLead(snapshot_.completedGames, matchId, first, second);
+                for (int extra = 0; lead == 0.0 && extra < kMaxTieBreaks && !stopRequested_.load(); ++extra) {
+                    const std::vector<GameSpec> games = generateTieBreak(config, last, nextGameId);
+                    last = games.back();
+                    updateCounts(games);
+                    play(games);
+                    lead = knockoutLead(snapshot_.completedGames, matchId, first, second);
+                }
+                // Still no winner: the one that is higher in the list goes on
+                winners.push_back(lead > 0.0 || (lead == 0.0 && first < second) ? first : second);
+            }
+            if (stopRequested_.load()) {
+                break;
+            }
+            players = secondRound(free, winners);
+            free.clear();
+        }
+        if (players.size() == 1U && !stopRequested_.load()) {
+            champion = participantName(config.participants[static_cast<std::size_t>(players.front())]);
         }
     } else {
         if (config.participants.size() % 2U == 1U) {
@@ -504,26 +443,21 @@ void Tournament::start(const TournamentConfig& config) {
         }
 
         std::set<std::pair<int, int>> playedPairs;
-        for (const CompletedGame& game : snapshot_.completedGames) {
-            playedPairs.insert(std::minmax(game.whiteParticipantIndex, game.blackParticipantIndex));
-        }
+        std::vector<int> byes;
         const int rounds = config.rounds > 0 ? config.rounds : static_cast<int>(config.participants.size()) - 1;
         for (int round = 1; round <= rounds && !stopRequested_.load(); ++round) {
-            auto standings = computeStandings(config, snapshot_.completedGames);
-            if (standings.empty()) {
-                standings.reserve(config.participants.size());
-                for (std::size_t index = 0; index < config.participants.size(); ++index) {
-                    StandingEntry entry;
-                    entry.participantIndex = static_cast<int>(index);
-                    entry.name = participantName(config.participants[index]);
-                    standings.push_back(entry);
-                }
-            }
+            // Only the rounds before this one count, so that a resumed tournament gets the same pairs again
+            std::vector<CompletedGame> earlierGames;
+            std::copy_if(
+                snapshot_.completedGames.begin(),
+                snapshot_.completedGames.end(),
+                std::back_inserter(earlierGames),
+                [round](const CompletedGame& game) { return game.spec.round < round; });
             auto roundGames = generateSwissRound(
                 config,
-                standings,
+                computeStandings(config, earlierGames),
                 playedPairs,
-                &persisted.swissByes,
+                &byes,
                 round,
                 nextGameId,
                 nextMatchId);
@@ -532,7 +466,7 @@ void Tournament::start(const TournamentConfig& config) {
                 return;
             }
             updateCounts(roundGames.value());
-            runRound<void>(snapshot_, stopRequested_, updated, gameFinished, gameUpdated, statusMessage, openings, persisted, roundGames.value());
+            play(roundGames.value());
             for (const GameSpec& game : roundGames.value()) {
                 playedPairs.insert(std::minmax(game.whiteIndex, game.blackIndex));
             }
@@ -548,7 +482,8 @@ void Tournament::start(const TournamentConfig& config) {
     } else if (stopRequested_.load()) {
         snapshot_.statusMessage = "Tournament stopped";
     } else {
-        snapshot_.statusMessage = "Tournament complete";
+        snapshot_.statusMessage =
+            champion.empty() ? "Tournament complete" : "Tournament complete. " + champion + " wins";
     }
     updated.notify(snapshot_);
     statusMessage.notify(snapshot_.statusMessage);

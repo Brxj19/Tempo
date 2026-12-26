@@ -1,7 +1,6 @@
 #include "pgn/pgn.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <ctime>
 #include <fstream>
 #include <iomanip>
@@ -14,27 +13,15 @@
 namespace tempo::pgn {
 namespace {
 
-enum class TokenKind : std::uint8_t {
-    Symbol,
-    Comment,
-    Nag,
-    LParen,
-    RParen,
-    Result
-};
-
-struct Token {
-    TokenKind kind = TokenKind::Symbol;
-    std::string text;
-    int nag = 0;
-};
-
 struct ParseContext {
     const std::vector<Token>& tokens;
     std::size_t index = 0;
     std::size_t gameIndex = 0;
     std::optional<std::string> resultToken;
+    int depth = 0;
 };
+
+constexpr int kMaxVariationDepth = 100;
 
 std::string todayDate() {
     const std::time_t now = std::time(nullptr);
@@ -99,25 +86,6 @@ std::string moveComment(const tempo::match::MoveRecord& record, bool includeTime
     return hasContent ? " {" + stream.str() + "}" : std::string();
 }
 
-std::string trim(std::string text) {
-    auto notSpace = [](unsigned char ch) { return std::isspace(ch) == 0; };
-    text.erase(text.begin(), std::find_if(text.begin(), text.end(), notSpace));
-    text.erase(std::find_if(text.rbegin(), text.rend(), notSpace).base(), text.end());
-    return text;
-}
-
-bool isResultToken(std::string_view token) {
-    return token == "1-0" || token == "0-1" || token == "1/2-1/2" || token == "*";
-}
-
-bool isMoveNumberToken(std::string_view token) {
-    if (token.empty() || !std::isdigit(static_cast<unsigned char>(token.front()))) {
-        return false;
-    }
-    const auto firstDot = token.find('.');
-    return firstDot != std::string_view::npos;
-}
-
 std::string escapeTagValue(std::string_view value) {
     std::string escaped;
     escaped.reserve(value.size());
@@ -130,144 +98,15 @@ std::string escapeTagValue(std::string_view value) {
     return escaped;
 }
 
-std::vector<std::string> splitGames(std::string_view text) {
-    std::vector<std::string> games;
-    std::istringstream stream{std::string(text)};
-    std::string line;
-    std::string current;
-    bool seenMovetext = false;
-
-    while (std::getline(stream, line)) {
-        const std::string trimmed = trim(line);
-        const bool isTagLine =
-            trimmed.size() >= 2U && trimmed.front() == '[' && trimmed.back() == ']';
-        if (isTagLine && seenMovetext && !current.empty()) {
-            games.push_back(current);
-            current.clear();
-            seenMovetext = false;
-        }
-        if (!trimmed.empty() && !isTagLine) {
-            seenMovetext = true;
-        }
-        current += line;
-        current.push_back('\n');
-    }
-
-    if (!trim(current).empty()) {
-        games.push_back(current);
-    }
-
-    return games;
+/// A closing brace would end the comment too early.
+std::string commentText(std::string comment) {
+    std::replace(comment.begin(), comment.end(), '}', ')');
+    return comment;
 }
 
-tempo::core::Expected<TagPair, std::string> parseTagLine(std::string_view line) {
-    if (line.size() < 5U || line.front() != '[' || line.back() != ']') {
-        return std::string("Invalid PGN tag line");
-    }
-
-    const std::size_t nameStart = 1U;
-    std::size_t nameEnd = nameStart;
-    while (nameEnd < line.size() && std::isspace(static_cast<unsigned char>(line[nameEnd])) == 0 &&
-           line[nameEnd] != ']') {
-        ++nameEnd;
-    }
-    if (nameEnd == nameStart) {
-        return std::string("Missing PGN tag name");
-    }
-
-    std::size_t valueStart = line.find('"', nameEnd);
-    std::size_t valueEnd = line.rfind('"');
-    if (valueStart == std::string_view::npos || valueEnd == std::string_view::npos ||
-        valueEnd <= valueStart) {
-        return std::string("Missing PGN tag value");
-    }
-
-    TagPair tag;
-    tag.name = std::string(line.substr(nameStart, nameEnd - nameStart));
-    tag.value = std::string(line.substr(valueStart + 1U, valueEnd - valueStart - 1U));
-    return tag;
-}
-
-std::vector<Token> tokenize(std::string_view text) {
-    std::vector<Token> tokens;
-    std::size_t index = 0;
-    while (index < text.size()) {
-        const unsigned char ch = static_cast<unsigned char>(text[index]);
-        if (std::isspace(ch) != 0) {
-            ++index;
-            continue;
-        }
-        if (text[index] == '{') {
-            std::size_t end = index + 1U;
-            int depth = 1;
-            while (end < text.size() && depth > 0) {
-                if (text[end] == '{') {
-                    ++depth;
-                } else if (text[end] == '}') {
-                    --depth;
-                }
-                ++end;
-            }
-            const std::size_t contentStart = index + 1U;
-            const std::size_t contentSize =
-                end > contentStart ? std::max<std::size_t>(0U, end - contentStart - 1U) : 0U;
-            tokens.push_back(Token{
-                TokenKind::Comment,
-                std::string(text.substr(contentStart, contentSize)),
-                0});
-            index = end;
-            continue;
-        }
-        if (text[index] == ';') {
-            std::size_t end = index + 1U;
-            while (end < text.size() && text[end] != '\n') {
-                ++end;
-            }
-            tokens.push_back(Token{
-                TokenKind::Comment,
-                std::string(text.substr(index + 1U, end - index - 1U)),
-                0});
-            index = end;
-            continue;
-        }
-        if (text[index] == '(') {
-            tokens.push_back(Token{TokenKind::LParen, "(", 0});
-            ++index;
-            continue;
-        }
-        if (text[index] == ')') {
-            tokens.push_back(Token{TokenKind::RParen, ")", 0});
-            ++index;
-            continue;
-        }
-
-        std::size_t end = index;
-        while (end < text.size()) {
-            const char current = text[end];
-            if (std::isspace(static_cast<unsigned char>(current)) != 0 ||
-                current == '{' || current == '}' || current == '(' || current == ')' ||
-                current == ';') {
-                break;
-            }
-            ++end;
-        }
-
-        const std::string symbol(text.substr(index, end - index));
-        if (!symbol.empty() && symbol.front() == '$' &&
-            symbol.size() > 1U &&
-            std::all_of(symbol.begin() + 1, symbol.end(), [](char digit) {
-                return std::isdigit(static_cast<unsigned char>(digit)) != 0;
-            })) {
-            tokens.push_back(Token{TokenKind::Nag, symbol, std::stoi(symbol.substr(1))});
-        } else if (isResultToken(symbol)) {
-            tokens.push_back(Token{TokenKind::Result, symbol, 0});
-        } else {
-            tokens.push_back(Token{TokenKind::Symbol, symbol, 0});
-        }
-        index = end;
-    }
-
-    return tokens;
+std::string moveError(const std::string& move, const tempo::core::Board& board, const std::string& reason) {
+    return "Move " + std::to_string(board.fullmoveNumber()) +
+        (board.sideToMove() == tempo::core::Color::White ? ". " : "... ") + move + ": " + reason;
 }
 
 tempo::core::Expected<ImportedVariation, PgnError> parseVariation(
@@ -282,21 +121,16 @@ tempo::core::Expected<ImportedVariation, PgnError> parseVariation(
         switch (token.kind) {
         case TokenKind::Comment:
             if (variation.moves.empty()) {
-                variation.leadingComments.push_back(trim(token.text));
+                variation.leadingComments.push_back(token.text);
             } else {
-                variation.moves.back().comments.push_back(trim(token.text));
+                variation.moves.back().comments.push_back(token.text);
             }
             ++context.index;
             break;
         case TokenKind::Nag:
-            if (variation.moves.empty()) {
-                return PgnError{
-                    PgnErrorCode::UnexpectedToken,
-                    context.gameIndex,
-                    context.index,
-                    "NAG encountered before any move"};
+            if (!variation.moves.empty()) {
+                variation.moves.back().nags.push_back(token.nag);
             }
-            variation.moves.back().nags.push_back(token.nag);
             ++context.index;
             break;
         case TokenKind::LParen:
@@ -307,9 +141,18 @@ tempo::core::Expected<ImportedVariation, PgnError> parseVariation(
                     context.index,
                     "Variation encountered before any move"};
             }
+            if (context.depth >= kMaxVariationDepth) {
+                return PgnError{
+                    PgnErrorCode::UnbalancedVariation,
+                    context.gameIndex,
+                    context.index,
+                    "Too many variations inside each other"};
+            }
             ++context.index;
             {
+                ++context.depth;
                 auto child = parseVariation(context, boardsBeforeMoves.back(), true);
+                --context.depth;
                 if (!child.hasValue()) {
                     return child.error();
                 }
@@ -327,21 +170,12 @@ tempo::core::Expected<ImportedVariation, PgnError> parseVariation(
             ++context.index;
             return variation;
         case TokenKind::Result:
-            if (nested) {
-                ++context.index;
-                break;
-            }
             if (!context.resultToken.has_value()) {
                 context.resultToken = token.text;
             }
             ++context.index;
             return variation;
-        case TokenKind::Symbol:
-            if (isMoveNumberToken(token.text)) {
-                ++context.index;
-                break;
-            }
-
+        case TokenKind::Move:
             {
                 auto move = tempo::core::moveFromSan(token.text, board);
                 if (!move.hasValue()) {
@@ -349,7 +183,7 @@ tempo::core::Expected<ImportedVariation, PgnError> parseVariation(
                         PgnErrorCode::IllegalSan,
                         context.gameIndex,
                         context.index,
-                        move.error()};
+                        moveError(token.text, board, move.error())};
                 }
 
                 ImportedMoveNode node;
@@ -389,7 +223,7 @@ void appendMoveText(
 
     for (const std::string& comment : variation.leadingComments) {
         appendSpace();
-        out << '{' << comment << '}';
+        out << '{' << commentText(comment) << '}';
     }
 
     for (const ImportedMoveNode& node : variation.moves) {
@@ -411,7 +245,7 @@ void appendMoveText(
         }
         for (const std::string& comment : node.comments) {
             appendSpace();
-            out << '{' << comment << '}';
+            out << '{' << commentText(comment) << '}';
         }
         for (const ImportedVariation& child : node.variations) {
             appendSpace();
@@ -425,15 +259,30 @@ void appendMoveText(
     }
 }
 
-std::optional<std::string> findTagValue(
-    const std::vector<TagPair>& tags,
-    std::string_view name) {
-    for (const TagPair& tag : tags) {
-        if (tag.name == name) {
-            return tag.value;
-        }
+tempo::core::Expected<ImportedGame, PgnError> importGame(const RawGame& raw, std::size_t gameIndex) {
+    if (raw.problem.has_value()) {
+        return PgnError{PgnErrorCode::InvalidTag, gameIndex, 0, *raw.problem};
     }
-    return std::nullopt;
+
+    ImportedGame imported;
+    imported.tags = raw.tags;
+    imported.initialBoard = tempo::core::standardRules().initialBoard();
+    if (const auto fen = findTagValue(raw.tags, "FEN"); fen.has_value()) {
+        const auto board = tempo::core::Board::fromFen(*fen);
+        if (!board.hasValue()) {
+            return PgnError{PgnErrorCode::InvalidFen, gameIndex, 0, "The start position (FEN) is not valid"};
+        }
+        imported.initialBoard = board.value();
+    }
+
+    ParseContext context{raw.tokens, 0U, gameIndex, std::nullopt};
+    auto mainline = parseVariation(context, imported.initialBoard, false);
+    if (!mainline.hasValue()) {
+        return mainline.error();
+    }
+    imported.mainline = std::move(mainline.value());
+    imported.resultToken = context.resultToken.value_or(findTagValue(raw.tags, "Result").value_or("*"));
+    return imported;
 }
 
 ImportedGame importedFromRecord(const GameRecord& game, const WriteOptions& options) {
@@ -545,84 +394,31 @@ std::string write(const ImportedGame& game) {
     return pgn.str();
 }
 
-tempo::core::Expected<std::vector<ImportedGame>, PgnError> parse(std::string_view text) {
-    try {
-        const std::vector<std::string> rawGames = splitGames(text);
-        if (rawGames.empty()) {
-            return PgnError{PgnErrorCode::EmptyInput, 0, 0, "PGN input is empty"};
+PgnFile readFile(std::string_view text) {
+    PgnFile file;
+    const std::vector<RawGame> rawGames = readRawGames(text);
+    file.gameCount = rawGames.size();
+    file.games.reserve(rawGames.size());
+    for (std::size_t gameIndex = 0; gameIndex < rawGames.size(); ++gameIndex) {
+        auto game = importGame(rawGames[gameIndex], gameIndex);
+        if (game.hasValue()) {
+            file.games.push_back(std::move(game.value()));
+        } else {
+            file.problems.push_back(game.error());
         }
-
-        std::vector<ImportedGame> games;
-        games.reserve(rawGames.size());
-        for (std::size_t gameIndex = 0; gameIndex < rawGames.size(); ++gameIndex) {
-            std::istringstream stream(rawGames[gameIndex]);
-            std::string line;
-            std::vector<TagPair> tags;
-            std::ostringstream movetext;
-            while (std::getline(stream, line)) {
-                const std::string trimmed = trim(line);
-                if (trimmed.empty()) {
-                    continue;
-                }
-                if (trimmed.front() == '[' && trimmed.back() == ']') {
-                    auto tag = parseTagLine(trimmed);
-                    if (!tag.hasValue()) {
-                        return PgnError{
-                            PgnErrorCode::InvalidTag,
-                            gameIndex,
-                            0,
-                            tag.error()};
-                    }
-                    tags.push_back(std::move(tag.value()));
-                } else {
-                    movetext << trimmed << ' ';
-                }
-            }
-
-            tempo::core::Board initialBoard = tempo::core::standardRules().initialBoard();
-            if (const auto fen = findTagValue(tags, "FEN"); fen.has_value()) {
-                auto parsedFen = tempo::core::Board::fromFen(*fen);
-                if (!parsedFen.hasValue()) {
-                    return PgnError{
-                        PgnErrorCode::InvalidFen,
-                        gameIndex,
-                        0,
-                        "Invalid FEN tag in PGN"};
-                }
-                initialBoard = parsedFen.value();
-            }
-
-            const std::vector<Token> tokens = tokenize(movetext.str());
-            ParseContext context{tokens, 0U, gameIndex, std::nullopt};
-            auto mainline = parseVariation(context, initialBoard, false);
-            if (!mainline.hasValue()) {
-                return mainline.error();
-            }
-            if (context.index != tokens.size()) {
-                return PgnError{
-                    PgnErrorCode::UnexpectedToken,
-                    gameIndex,
-                    context.index,
-                    "Unexpected trailing tokens in PGN"};
-            }
-
-            ImportedGame imported;
-            imported.tags = std::move(tags);
-            imported.initialBoard = initialBoard;
-            imported.mainline = std::move(mainline.value());
-            imported.resultToken = context.resultToken.value_or(
-                findTagValue(imported.tags, "Result").value_or("*"));
-            games.push_back(std::move(imported));
-        }
-
-        return games;
-    } catch (const std::exception& exception) {
-        return PgnError{
-            PgnErrorCode::UnexpectedToken,
-            0,
-            0,
-            exception.what()};
     }
+    if (rawGames.empty()) {
+        file.problems.push_back({PgnErrorCode::EmptyInput, 0, 0, "There is no game in this PGN text"});
+    }
+    return file;
+}
+
+tempo::core::Expected<std::vector<ImportedGame>, PgnError> parse(std::string_view text) {
+    PgnFile file = readFile(text);
+    if (!file.problems.empty()) {
+        return file.problems.front();
+    }
+    return std::move(file.games);
 }
 
 std::string writeEpd(const tempo::core::Board& board) {

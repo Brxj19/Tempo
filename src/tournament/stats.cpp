@@ -2,12 +2,15 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
+#include <map>
+#include <numeric>
 
 namespace tempo::tournament {
 namespace {
 
 constexpr double kEpsilon = 1e-9;
+constexpr double kUnseenCount = 1e-3;
+constexpr int kTiltSteps = 100;
 
 double clampProbability(double value) {
     return std::max(1e-6, std::min(1.0 - 1e-6, value));
@@ -45,26 +48,22 @@ PentanomialCounts computePentanomial(
     int firstParticipant,
     int secondParticipant) {
     PentanomialCounts counts;
-    std::vector<const CompletedGame*> filtered;
+    std::map<int, std::vector<double>> pairs;
     for (const CompletedGame& game : completedGames) {
         if ((game.whiteParticipantIndex == firstParticipant &&
              game.blackParticipantIndex == secondParticipant) ||
             (game.whiteParticipantIndex == secondParticipant &&
              game.blackParticipantIndex == firstParticipant)) {
-            filtered.push_back(&game);
+            pairs[game.spec.pairId].push_back(playerScore(game, firstParticipant));
         }
     }
 
-    std::sort(filtered.begin(), filtered.end(), [](const CompletedGame* lhs, const CompletedGame* rhs) {
-        if (lhs->spec.matchId != rhs->spec.matchId) {
-            return lhs->spec.matchId < rhs->spec.matchId;
+    for (const auto& [pairId, scores] : pairs) {
+        // The other game of the pair is still running
+        if (scores.size() != 2U) {
+            continue;
         }
-        return lhs->spec.id < rhs->spec.id;
-    });
-
-    for (std::size_t index = 0; index + 1 < filtered.size(); index += 2U) {
-        const double total = playerScore(*filtered[index], firstParticipant) +
-                             playerScore(*filtered[index + 1U], firstParticipant);
+        const double total = scores[0] + scores[1];
         if (std::abs(total - 2.0) < kEpsilon) {
             ++counts.ww;
         } else if (std::abs(total - 1.5) < kEpsilon) {
@@ -79,6 +78,53 @@ PentanomialCounts computePentanomial(
     }
 
     return counts;
+}
+
+struct ScoreShare {
+    double score = 0.0;
+    double share = 0.0;
+};
+
+/// Finds the most likely chances for each score if the real average were `mean`, given the shares that
+/// were seen. They are share / (1 + (score - mean) * tilt); this returns the tilt.
+double tiltForMean(const std::vector<ScoreShare>& shares, double mean) {
+    double low = -1.0 / (shares.back().score - mean);
+    double high = 1.0 / (mean - shares.front().score);
+    for (int step = 0; step < kTiltSteps; ++step) {
+        const double middle = (low + high) / 2.0;
+        double sum = 0.0;
+        for (const ScoreShare& entry : shares) {
+            const double distance = entry.score - mean;
+            sum += entry.share * distance / (1.0 + distance * middle);
+        }
+        (sum > 0.0 ? low : high) = middle;
+    }
+    return (low + high) / 2.0;
+}
+
+/// The log-likelihood ratio of the generalized SPRT. Unlike the usual shortcut with the variance it stays
+/// right when there are only a few games, or when they all end the same way.
+double logLikelihoodRatio(const std::vector<int>& counts, double mean0, double mean1) {
+    std::vector<ScoreShare> shares;
+    double total = 0.0;
+    for (std::size_t index = 0; index < counts.size(); ++index) {
+        // A score that was not seen yet is not impossible
+        const double count = counts[index] > 0 ? static_cast<double>(counts[index]) : kUnseenCount;
+        shares.push_back({static_cast<double>(index) / static_cast<double>(counts.size() - 1U), count});
+        total += count;
+    }
+    for (ScoreShare& entry : shares) {
+        entry.share /= total;
+    }
+
+    const double tilt0 = tiltForMean(shares, mean0);
+    const double tilt1 = tiltForMean(shares, mean1);
+    double ratio = 0.0;
+    for (const ScoreShare& entry : shares) {
+        ratio += entry.share *
+            std::log((1.0 + (entry.score - mean0) * tilt0) / (1.0 + (entry.score - mean1) * tilt1));
+    }
+    return total * ratio;
 }
 
 }  // namespace
@@ -156,57 +202,19 @@ SprtStatus computeSprtStatus(
     status.upperBound = std::log((1.0 - config.beta) / config.alpha);
     status.pentanomial = computePentanomial(completedGames, firstParticipant, secondParticipant);
 
-    std::vector<double> samples;
+    // From the worst score to the best one
+    std::vector<int> counts;
     if (config.usePentanomial) {
-        const PentanomialCounts counts = status.pentanomial;
-        for (int i = 0; i < counts.ww; ++i) {
-            samples.push_back(1.0);
-        }
-        for (int i = 0; i < counts.wd; ++i) {
-            samples.push_back(0.75);
-        }
-        for (int i = 0; i < counts.split; ++i) {
-            samples.push_back(0.5);
-        }
-        for (int i = 0; i < counts.ld; ++i) {
-            samples.push_back(0.25);
-        }
-        for (int i = 0; i < counts.ll; ++i) {
-            samples.push_back(0.0);
-        }
+        const PentanomialCounts& pairs = status.pentanomial;
+        counts = {pairs.ll, pairs.ld, pairs.split, pairs.wd, pairs.ww};
     } else {
-        for (const CompletedGame& game : completedGames) {
-            const bool includesPair =
-                (game.whiteParticipantIndex == firstParticipant &&
-                 game.blackParticipantIndex == secondParticipant) ||
-                (game.whiteParticipantIndex == secondParticipant &&
-                 game.blackParticipantIndex == firstParticipant);
-            if (includesPair) {
-                samples.push_back(playerScore(game, firstParticipant));
-            }
-        }
+        const MatchStatistics games = computeMatchStatistics(completedGames, firstParticipant, secondParticipant);
+        counts = {games.losses, games.draws, games.wins};
     }
-
-    if (samples.size() < 2U) {
+    if (std::accumulate(counts.begin(), counts.end(), 0) == 0) {
         return status;
     }
-
-    const double mean = std::accumulate(samples.begin(), samples.end(), 0.0) / static_cast<double>(samples.size());
-    double variance = 0.0;
-    for (double sample : samples) {
-        const double delta = sample - mean;
-        variance += delta * delta;
-    }
-    variance /= static_cast<double>(samples.size() - 1U);
-    if (variance <= 0.0) {
-        variance = 1e-6;
-    }
-
-    const double mu0 = expectedScoreFromElo(config.elo0);
-    const double mu1 = expectedScoreFromElo(config.elo1);
-    status.llr = (mu1 - mu0) *
-        ((static_cast<double>(samples.size()) * mean) - (static_cast<double>(samples.size()) * (mu0 + mu1) / 2.0)) /
-        variance;
+    status.llr = logLikelihoodRatio(counts, expectedScoreFromElo(config.elo0), expectedScoreFromElo(config.elo1));
 
     if (status.llr >= status.upperBound) {
         status.decision = SprtDecision::AcceptH1;

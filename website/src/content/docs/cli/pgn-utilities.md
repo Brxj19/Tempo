@@ -26,7 +26,7 @@ Prepare a PGN file.
 Actions:
 
 - `validate <file>` parses the file and reports structured errors.
-- `count <file>` prints the number of games.
+- `count <file>` prints the number of games that can be read.
 - `extract <file>` prints positions from imported games.
 
 Options:
@@ -40,7 +40,7 @@ Use `validate` before importing a tournament PGN into another workflow.
 
 ## Troubleshooting
 
-Malformed PGN returns a structured error with game and token location instead of throwing through the CLI.
+`validate` fails with the game, the token, and the move of every problem. `count` and `extract` leave out games that can't be read, print a warning about each to standard error, and go on with the others.
 
 ## Related pages
 

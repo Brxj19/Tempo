@@ -82,25 +82,13 @@ void ProcessEngineBase::sendLine(const std::string& line) {
 
 std::string ProcessEngineBase::readLineOrThrow(int timeoutMs, EngineErrorCode timeoutCode, const std::string& timeoutMessage,
                                                const std::function<void()>& whileWaiting) {
-    std::string line;
-    if (tryReadLine(line)) {
-        return line;
-    }
-
-    const qint64 deadline = timeoutMs;
-    qint64 waited = 0;
-    while (waited < deadline) {
-        if (process_.state() == QProcess::NotRunning) {
-            flushStandardError();
-            fail(EngineErrorCode::Crashed, "Engine process exited unexpectedly");
-        }
-
-        const int slice = std::min<int>(timeouts().ioPollMs, static_cast<int>(deadline - waited));
-        if (process_.waitForReadyRead(slice) && tryReadLine(line)) {
-            return line;
+    int waited = 0;
+    while (waited < timeoutMs) {
+        const int slice = std::min(timeouts().ioPollMs, timeoutMs - waited);
+        if (std::optional<std::string> line = readLineWithin(slice)) {
+            return *line;
         }
         waited += slice;
-        flushStandardError();
         if (whileWaiting) {
             whileWaiting();
         }
@@ -108,6 +96,22 @@ std::string ProcessEngineBase::readLineOrThrow(int timeoutMs, EngineErrorCode ti
 
     fail(timeoutCode, timeoutMessage);
     return {};
+}
+
+std::optional<std::string> ProcessEngineBase::readLineWithin(int timeoutMs) {
+    std::string line;
+    if (tryReadLine(line)) {
+        return line;
+    }
+    if (process_.state() == QProcess::NotRunning) {
+        flushStandardError();
+        fail(EngineErrorCode::Crashed, "Engine process exited unexpectedly");
+    }
+    if (process_.waitForReadyRead(timeoutMs) && tryReadLine(line)) {
+        return line;
+    }
+    flushStandardError();
+    return std::nullopt;
 }
 
 bool ProcessEngineBase::tryReadLine(std::string& line) {

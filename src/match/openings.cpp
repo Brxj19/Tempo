@@ -2,11 +2,15 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
+#include <map>
+#include <optional>
 #include <random>
 #include <sstream>
 
 #include "core/notation.hpp"
 #include "core/variant.hpp"
+#include "pgn/reader.hpp"
 
 namespace tempo::match {
 namespace {
@@ -18,181 +22,149 @@ std::string trim(std::string text) {
     return text;
 }
 
-std::vector<std::string> tokenizeMovetext(std::string_view movetext) {
-    std::vector<std::string> tokens;
-    std::string current;
-    int commentDepth = 0;
-    int variationDepth = 0;
-
-    for (char ch : movetext) {
-        if (commentDepth > 0) {
-            if (ch == '}') {
-                --commentDepth;
-            } else if (ch == '{') {
-                ++commentDepth;
-            }
-            continue;
-        }
-
-        if (variationDepth > 0) {
-            if (ch == '(') {
-                ++variationDepth;
-            } else if (ch == ')') {
-                --variationDepth;
-            }
-            continue;
-        }
-
-        if (ch == '{') {
-            commentDepth = 1;
-            continue;
-        }
-        if (ch == '(') {
-            variationDepth = 1;
-            continue;
-        }
-
-        if (std::isspace(static_cast<unsigned char>(ch)) != 0) {
-            if (!current.empty()) {
-                tokens.push_back(current);
-                current.clear();
-            }
-            continue;
-        }
-
-        current.push_back(ch);
-    }
-
-    if (!current.empty()) {
-        tokens.push_back(current);
-    }
-
-    return tokens;
+int numberOr(const std::string& text, int fallback) {
+    int value = 0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    return error == std::errc() && end == text.data() + text.size() && value >= 0 ? value : fallback;
 }
 
-bool isResultToken(std::string_view token) {
-    return token == "1-0" || token == "0-1" || token == "1/2-1/2" || token == "*";
-}
-
-bool isMoveNumberToken(std::string_view token) {
-    return token.find('.') != std::string_view::npos;
-}
-
-tempo::core::Expected<OpeningPosition, std::string> parseEpdLine(
-    const std::string& line,
-    std::size_t index) {
-    std::string trimmed = trim(line);
-    if (trimmed.empty()) {
-        return std::string("Empty opening line");
-    }
-
-    const std::size_t semicolon = trimmed.find(';');
-    if (semicolon != std::string::npos) {
-        trimmed = trim(trimmed.substr(0, semicolon));
-    }
-
-    std::istringstream stream(trimmed);
-    std::vector<std::string> fields;
-    std::string field;
-    while (stream >> field) {
-        fields.push_back(field);
-    }
-
-    if (fields.size() == 4) {
-        fields.push_back("0");
-        fields.push_back("1");
-    }
-
-    if (fields.size() != 6) {
-        return std::string("Invalid EPD/FEN opening line");
-    }
-
-    std::ostringstream fen;
-    for (std::size_t fieldIndex = 0; fieldIndex < fields.size(); ++fieldIndex) {
-        if (fieldIndex > 0) {
-            fen << ' ';
+/// Reads "hmvc 3; fmvn 12; id \"Najdorf\";" into names and values.
+std::map<std::string, std::string> parseEpdOperations(const std::string& text) {
+    std::map<std::string, std::string> operations;
+    std::string operation;
+    bool quoted = false;
+    const auto store = [&] {
+        operation = trim(operation);
+        const std::size_t space = operation.find(' ');
+        if (!operation.empty()) {
+            std::string value = space == std::string::npos ? std::string() : trim(operation.substr(space));
+            value.erase(std::remove(value.begin(), value.end(), '"'), value.end());
+            operations[operation.substr(0, space)] = value;
         }
-        fen << fields[fieldIndex];
+        operation.clear();
+    };
+    for (const char ch : text) {
+        if (ch == '"') {
+            quoted = !quoted;
+        }
+        if (ch == ';' && !quoted) {
+            store();
+        } else {
+            operation.push_back(ch);
+        }
+    }
+    store();
+    return operations;
+}
+
+tempo::core::Expected<OpeningPosition, std::string> parseEpdLine(const std::string& line, std::size_t index) {
+    std::istringstream stream(line);
+    std::string placement;
+    std::string side;
+    std::string castling;
+    std::string enPassant;
+    if (!(stream >> placement >> side >> castling >> enPassant)) {
+        return std::string("not a position in EPD or FEN");
     }
 
-    auto board = tempo::core::Board::fromFen(fen.str());
+    std::string rest;
+    std::getline(stream, rest);
+    int halfmoveClock = 0;
+    int fullmoveNumber = 1;
+    std::istringstream counters(rest);
+    int first = 0;
+    int second = 0;
+    if (counters >> first >> second) {
+        halfmoveClock = first;
+        fullmoveNumber = second;
+        rest.clear();
+        std::getline(counters, rest);
+    }
+    const std::map<std::string, std::string> operations = parseEpdOperations(rest);
+    if (const auto found = operations.find("hmvc"); found != operations.end()) {
+        halfmoveClock = numberOr(found->second, halfmoveClock);
+    }
+    if (const auto found = operations.find("fmvn"); found != operations.end()) {
+        fullmoveNumber = numberOr(found->second, fullmoveNumber);
+    }
+
+    const auto board = tempo::core::Board::fromFen(
+        placement + ' ' + side + ' ' + castling + ' ' + enPassant + ' ' + std::to_string(halfmoveClock) + ' ' +
+        std::to_string(fullmoveNumber));
     if (!board.hasValue()) {
-        return std::string("Failed to parse EPD/FEN opening line");
+        return std::string("not a position in EPD or FEN");
     }
 
     OpeningPosition position;
     position.board = board.value();
-    position.source = "EPD#" + std::to_string(index + 1);
+    const auto id = operations.find("id");
+    position.source = id != operations.end() && !id->second.empty() ? id->second : "EPD#" + std::to_string(index + 1U);
     return position;
 }
 
 tempo::core::Expected<OpeningPosition, std::string> parsePgnGame(
-    const std::string& pgn,
+    const tempo::pgn::RawGame& game,
     std::size_t index,
     int maxPlies) {
-    tempo::core::Board board = tempo::core::standardRules().initialBoard();
-    std::string source = "PGN#" + std::to_string(index + 1);
-    std::string movetext;
-
-    std::istringstream stream(pgn);
-    std::string line;
-    while (std::getline(stream, line)) {
-        const std::string trimmed = trim(line);
-        if (trimmed.empty()) {
-            movetext.push_back(' ');
-            continue;
-        }
-
-        if (trimmed.front() == '[' && trimmed.back() == ']') {
-            const std::size_t space = trimmed.find(' ');
-            if (space != std::string::npos) {
-                const std::string tagName = trimmed.substr(1, space - 1);
-                const std::size_t firstQuote = trimmed.find('"');
-                const std::size_t lastQuote = trimmed.rfind('"');
-                if (firstQuote != std::string::npos && lastQuote > firstQuote) {
-                    const std::string value = trimmed.substr(firstQuote + 1, lastQuote - firstQuote - 1);
-                    if (tagName == "FEN") {
-                        auto parsed = tempo::core::Board::fromFen(value);
-                        if (!parsed.hasValue()) {
-                            return std::string("Invalid FEN tag in PGN opening");
-                        }
-                        board = parsed.value();
-                    } else if (tagName == "Opening" || tagName == "Event") {
-                        source = value;
-                    }
-                }
-            }
-            continue;
-        }
-
-        movetext += trimmed;
-        movetext.push_back(' ');
+    if (game.problem.has_value()) {
+        return *game.problem;
     }
 
-    std::vector<tempo::core::Move> history;
-    const std::vector<std::string> tokens = tokenizeMovetext(movetext);
-    for (const std::string& token : tokens) {
-        if (token.empty() || isMoveNumberToken(token) || isResultToken(token)) {
-            continue;
+    OpeningPosition position;
+    position.board = tempo::core::standardRules().initialBoard();
+    if (const auto fen = tempo::pgn::findTagValue(game.tags, "FEN"); fen.has_value()) {
+        const auto board = tempo::core::Board::fromFen(*fen);
+        if (!board.hasValue()) {
+            return std::string("the start position (FEN) is not valid");
         }
-
-        auto parsedMove = tempo::core::moveFromSan(token, board);
-        if (!parsedMove.hasValue()) {
-            return std::string("Invalid SAN in PGN opening");
-        }
-
-        history.push_back(parsedMove.value());
-        board.makeMove(parsedMove.value());
-        if (maxPlies > 0 && static_cast<int>(history.size()) >= maxPlies) {
+        position.board = board.value();
+    }
+    position.source = "PGN#" + std::to_string(index + 1U);
+    for (const char* name : {"Opening", "Event"}) {
+        const std::string value = tempo::pgn::findTagValue(game.tags, name).value_or("");
+        if (!value.empty() && value != "?") {
+            position.source = value;
             break;
         }
     }
 
-    OpeningPosition position;
-    position.board = board;
-    position.history = history;
-    position.source = source;
+    int variationDepth = 0;
+    for (const tempo::pgn::Token& token : game.tokens) {
+        if (token.kind == tempo::pgn::TokenKind::LParen) {
+            ++variationDepth;
+        } else if (token.kind == tempo::pgn::TokenKind::RParen) {
+            --variationDepth;
+        }
+        if (token.kind != tempo::pgn::TokenKind::Move || variationDepth > 0) {
+            continue;
+        }
+        if (maxPlies > 0 && static_cast<int>(position.history.size()) >= maxPlies) {
+            break;
+        }
+
+        const auto move = tempo::core::moveFromSan(token.text, position.board);
+        if (!move.hasValue()) {
+            return token.text + " is " + move.error();
+        }
+        position.history.push_back(move.value());
+        position.board.makeMove(move.value());
+    }
     return position;
+}
+
+/// One place for the checks, so that the message always says which opening it is about.
+std::optional<std::string> addOpening(
+    std::vector<OpeningPosition>& positions,
+    tempo::core::Expected<OpeningPosition, std::string> opening,
+    const std::string& place) {
+    if (!opening.hasValue()) {
+        return place + ": " + opening.error();
+    }
+    if (opening.value().board.legalMoves().empty()) {
+        return place + ": the game is already over there";
+    }
+    positions.push_back(std::move(opening.value()));
+    return std::nullopt;
 }
 
 }  // namespace
@@ -212,6 +184,14 @@ const std::vector<OpeningPosition>& OpeningSuite::positions() const {
     return positions_;
 }
 
+OpeningFormat openingFormatForPath(std::string_view path) {
+    std::string extension(path.substr(path.size() - std::min<std::size_t>(path.size(), 4U)));
+    std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char ch) {
+        return static_cast<char>(std::tolower(ch));
+    });
+    return extension == ".pgn" ? OpeningFormat::Pgn : OpeningFormat::Epd;
+}
+
 tempo::core::Expected<OpeningSuite, std::string> loadOpenings(
     std::string_view text,
     OpeningFormat format,
@@ -221,44 +201,27 @@ tempo::core::Expected<OpeningSuite, std::string> loadOpenings(
     if (format == OpeningFormat::Epd) {
         std::istringstream stream{std::string(text)};
         std::string line;
-        std::size_t index = 0;
+        std::size_t lineNumber = 0;
         while (std::getline(stream, line)) {
-            const std::string trimmed = trim(line);
-            if (trimmed.empty()) {
+            ++lineNumber;
+            line = trim(line);
+            if (line.empty() || line.front() == '#') {
                 continue;
             }
-            auto parsed = parseEpdLine(trimmed, index++);
-            if (!parsed.hasValue()) {
-                return parsed.error();
+            if (auto problem = addOpening(
+                    positions, parseEpdLine(line, positions.size()), "Openings file, line " + std::to_string(lineNumber))) {
+                return *problem;
             }
-            positions.push_back(parsed.value());
         }
     } else {
-        std::string currentGame;
-        std::istringstream stream{std::string(text)};
-        std::string line;
-        std::size_t gameIndex = 0;
-        while (std::getline(stream, line)) {
-            if (line.empty() && !currentGame.empty() && currentGame.find("1-0") != std::string::npos) {
-                auto parsed = parsePgnGame(currentGame, gameIndex++, maxPlies);
-                if (!parsed.hasValue()) {
-                    return parsed.error();
-                }
-                positions.push_back(parsed.value());
-                currentGame.clear();
-                continue;
+        const std::vector<tempo::pgn::RawGame> games = tempo::pgn::readRawGames(text);
+        for (std::size_t index = 0; index < games.size(); ++index) {
+            if (auto problem = addOpening(
+                    positions,
+                    parsePgnGame(games[index], index, maxPlies),
+                    "Openings file, game " + std::to_string(index + 1U))) {
+                return *problem;
             }
-
-            currentGame += line;
-            currentGame.push_back('\n');
-        }
-
-        if (!trim(currentGame).empty()) {
-            auto parsed = parsePgnGame(currentGame, gameIndex, maxPlies);
-            if (!parsed.hasValue()) {
-                return parsed.error();
-            }
-            positions.push_back(parsed.value());
         }
     }
 
