@@ -1,0 +1,13 @@
+<RCC>
+  <qresource prefix="/ui">
+    <file alias="check.svg">../../assets/ui/check.svg</file>
+    <file alias="chevron-down-dark-off.svg">../../assets/ui/chevron-down-dark-off.svg</file>
+    <file alias="chevron-down-dark.svg">../../assets/ui/chevron-down-dark.svg</file>
+    <file alias="chevron-down-light-off.svg">../../assets/ui/chevron-down-light-off.svg</file>
+    <file alias="chevron-down-light.svg">../../assets/ui/chevron-down-light.svg</file>
+    <file alias="chevron-up-dark-off.svg">../../assets/ui/chevron-up-dark-off.svg</file>
+    <file alias="chevron-up-dark.svg">../../assets/ui/chevron-up-dark.svg</file>
+    <file alias="chevron-up-light-off.svg">../../assets/ui/chevron-up-light-off.svg</file>
+    <file alias="chevron-up-light.svg">../../assets/ui/chevron-up-light.svg</file>
+  </qresource>
+</RCC>

@@ -7,9 +7,11 @@
 class QLabel;
 class QListWidget;
 class QTableWidget;
-class QStackedWidget;
 
 namespace tempo::gui {
+
+/// The result of a match between two engines in one line.
+[[nodiscard]] QString matchSummary(const tempo::tournament::TournamentSnapshot& snapshot);
 
 class TournamentPanel : public QWidget {
     Q_OBJECT
@@ -23,6 +25,7 @@ signals:
     void completedGameSelected(int index);
 
 private:
+    QWidget* content_ = nullptr;
     QLabel* emptyLabel_ = nullptr;
     QLabel* summaryLabel_ = nullptr;
     QLabel* sprtLabel_ = nullptr;

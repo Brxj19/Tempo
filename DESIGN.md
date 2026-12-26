@@ -491,9 +491,11 @@ Persist user-facing configuration as JSON or `QSettings`:
 |---|---|
 | `BoardWidget` | Render board, pieces, coordinates, highlights, drag/click input. |
 | `MoveListPanel` | SAN move list, navigation, variations. |
-| `ClockPanel` | Live white/black clocks and warnings. |
+| `BoardStage` | Lay out the board with a player strip above and below it and the evaluation bar beside it. |
+| `PlayerStrip` | Player name, captured material, live clock and low time warning. |
+| `EvalBar` | Evaluation from White's side as an upright bar. |
 | `EngineOutputPanel` | Depth, score, nodes, NPS, PV, MultiPV. |
-| `EvalGraphPanel` | Evaluation bar and per-move graph. |
+| `EvalGraphPanel` | Per-move evaluation graph. |
 | `TournamentPanel` | Crosstable, standings, running games, SPRT status. |
 | `EngineManagerDialog` | Add/edit/test/remove engines. |
 | `NewGameDialog` | Configure human/engine game. |

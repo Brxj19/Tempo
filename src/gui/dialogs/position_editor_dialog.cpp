@@ -3,6 +3,7 @@
 #include <vector>
 
 #include <QAbstractButton>
+#include <QApplication>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
@@ -64,7 +65,9 @@ QIcon iconForPiece(
         return {};
     }
 
-    QPixmap pixmap(size);
+    const qreal ratio = qApp->devicePixelRatio();
+    QPixmap pixmap(size * ratio);
+    pixmap.setDevicePixelRatio(ratio);
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
     renderer.render(&painter, QRectF(QPointF(0, 0), QSizeF(size)));
@@ -97,8 +100,10 @@ PositionEditorDialog::PositionEditorDialog(
     : QDialog(parent) {
     setWindowTitle("Position Editor");
 
-    auto* root = new QHBoxLayout(this);
+    auto* outer = new QVBoxLayout(this);
+    auto* root = new QHBoxLayout;
     root->setSpacing(16);
+    outer->addLayout(root, 1);
 
     auto* boardColumn = new QWidget(this);
     auto* boardColumnLayout = new QVBoxLayout(boardColumn);
@@ -106,7 +111,7 @@ PositionEditorDialog::PositionEditorDialog(
     boardColumnLayout->setSpacing(10);
 
     auto* paletteWrapper = new QWidget(boardColumn);
-    paletteWrapper->setProperty("tempoRole", "panel");
+    paletteWrapper->setProperty("tempoRole", "palette");
     auto* paletteLayout = new QGridLayout(paletteWrapper);
     paletteLayout->setContentsMargins(10, 8, 10, 8);
     paletteLayout->setHorizontalSpacing(6);
@@ -129,8 +134,8 @@ PositionEditorDialog::PositionEditorDialog(
         paletteLayout->addWidget(button, pieceIndex / 6, pieceIndex % 6);
         ++pieceIndex;
     }
-    auto* clearButton = new QPushButton("Empty", paletteWrapper);
-    clearButton->setToolTip("No piece selected: clicking a square clears it.");
+    auto* clearButton = new QPushButton("Erase", paletteWrapper);
+    clearButton->setToolTip("A click on a square takes its piece away.");
     paletteLayout->addWidget(clearButton, 2, 0, 1, 6);
     boardColumnLayout->addWidget(paletteWrapper, 0, Qt::AlignHCenter);
 
@@ -140,10 +145,11 @@ PositionEditorDialog::PositionEditorDialog(
     boardWidget_->setBoardTheme(preferences.boardTheme);
     boardWidget_->setInteractionMode(BoardWidget::InteractionMode::Edit);
     boardWidget_->setInteractive(true);
+    boardWidget_->setBoardFlipped(preferences.boardFlipped);
     boardColumnLayout->addWidget(boardWidget_, 1);
 
     fenEdit_ = new QLineEdit(this);
-    fenEdit_->setMinimumWidth(720);
+    fenEdit_->setMinimumWidth(420);
     fenEdit_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     auto* applyFenButton = new QPushButton("Apply FEN", this);
     auto* fenRow = new QHBoxLayout;
@@ -185,9 +191,9 @@ PositionEditorDialog::PositionEditorDialog(
         }
     }
 
-    form->addRow("Side to Move", sideToMoveBox_);
+    form->addRow("To move", sideToMoveBox_);
     form->addRow("Variant", variantBox_);
-    form->addRow("", whiteKingSide_);
+    form->addRow("Castling", whiteKingSide_);
     form->addRow("", whiteQueenSide_);
     form->addRow("", blackKingSide_);
     form->addRow("", blackQueenSide_);
@@ -196,10 +202,8 @@ PositionEditorDialog::PositionEditorDialog(
     controls->addStretch(1);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    controls->addWidget(buttons);
-    auto* controlsScrollArea = createDialogScrollArea(controlsWidget, this);
-    controlsScrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    root->addWidget(controlsScrollArea);
+    outer->addWidget(buttons);
+    root->addWidget(controlsWidget);
 
     connect(buttons, &QDialogButtonBox::accepted, this, &PositionEditorDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &PositionEditorDialog::reject);
@@ -249,7 +253,7 @@ PositionEditorDialog::PositionEditorDialog(
 
     setFromBoard(initialBoard);
     polishDialogControls(this);
-    fitDialogToScreen(this, QSize(1180, 740));
+    fitDialogToScreen(this, QSize(860, 740));
 }
 
 tempo::core::Expected<tempo::match::StartPosition, QString> PositionEditorDialog::startPosition() const {

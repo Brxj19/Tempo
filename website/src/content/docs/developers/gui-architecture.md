@@ -25,6 +25,10 @@ MainWindow  → snapshot rendering
 
 Board highlights come from legal moves. Engine output comes from typed search info. Raw protocol text belongs in diagnostic panels.
 
+`BoardStage` places the board, both `PlayerStrip`s, and the `EvalBar`. The side of the board is always a multiple of eight, so all squares have the same number of pixels. Use `BoardWidget::squareRect()` instead of calculating square positions again.
+
+Colours come from the tokens in `style_manager.hpp`. Toolbar pictures are drawn by `uiIcon()` in the colours of the theme. Everything except `main.cpp` is in `tempo_gui_lib`, and `tests/gui_tests.cpp` tests it without a screen.
+
 ## Common workflows
 
 Add UI state as a panel or dialog first; move business logic into non-widget libraries when it must be tested.

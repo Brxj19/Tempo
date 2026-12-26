@@ -12,16 +12,13 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFormLayout>
-#include <QFrame>
-#include <QGridLayout>
-#include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QScreen>
 #include <QSettings>
 #include <QStatusBar>
-#include <QStyle>
 #include <QStyleHints>
 #include <QTextEdit>
 #include <QTextCursor>
@@ -37,16 +34,20 @@
 #include "engine/option.hpp"
 #include "gui/analysis_worker.hpp"
 #include "gui/board/asset_search.hpp"
+#include "gui/board/board_stage.hpp"
 #include "gui/board/board_theme_registry.hpp"
 #include "gui/board/board_widget.hpp"
+#include "gui/board/eval_bar.hpp"
 #include "gui/board/piece_set_registry.hpp"
+#include "gui/board/player_strip.hpp"
+#include "gui/clock_text.hpp"
 #include "gui/dialogs/engine_manager_dialog.hpp"
 #include "gui/dialogs/new_game_dialog.hpp"
 #include "gui/dialogs/new_tournament_dialog.hpp"
 #include "gui/dialogs/position_editor_dialog.hpp"
 #include "gui/dialogs/preferences_dialog.hpp"
 #include "gui/game_worker.hpp"
-#include "gui/panels/clock_panel.hpp"
+#include "gui/icons.hpp"
 #include "gui/panels/engine_output_panel.hpp"
 #include "gui/panels/move_list_panel.hpp"
 #include "gui/panels/tournament_panel.hpp"
@@ -58,100 +59,10 @@
 namespace tempo::gui {
 namespace {
 
-QString glyphForCapturedPiece(tempo::core::Color color, tempo::core::PieceType type) {
-    const tempo::core::Piece piece{type, color};
-    switch (piece.type) {
-    case tempo::core::PieceType::King:
-        return piece.color == tempo::core::Color::White ? QStringLiteral("\u2654") : QStringLiteral("\u265A");
-    case tempo::core::PieceType::Queen:
-        return piece.color == tempo::core::Color::White ? QStringLiteral("\u2655") : QStringLiteral("\u265B");
-    case tempo::core::PieceType::Rook:
-        return piece.color == tempo::core::Color::White ? QStringLiteral("\u2656") : QStringLiteral("\u265C");
-    case tempo::core::PieceType::Bishop:
-        return piece.color == tempo::core::Color::White ? QStringLiteral("\u2657") : QStringLiteral("\u265D");
-    case tempo::core::PieceType::Knight:
-        return piece.color == tempo::core::Color::White ? QStringLiteral("\u2658") : QStringLiteral("\u265E");
-    case tempo::core::PieceType::Pawn:
-        return piece.color == tempo::core::Color::White ? QStringLiteral("\u2659") : QStringLiteral("\u265F");
-    case tempo::core::PieceType::None:
-        return {};
-    }
-
-    return {};
-}
-
-QString materialAdvantageText(const tempo::core::Board& board, tempo::core::Color side) {
-    std::array<int, 7> whiteCounts{};
-    std::array<int, 7> blackCounts{};
-    for (int rank = 0; rank < 8; ++rank) {
-        for (int file = 0; file < 8; ++file) {
-            const tempo::core::Piece piece = board.pieceAt(tempo::core::makeSquare(file, rank));
-            if (piece.isNone()) {
-                continue;
-            }
-            auto& counts = piece.color == tempo::core::Color::White ? whiteCounts : blackCounts;
-            ++counts[static_cast<int>(piece.type)];
-        }
-    }
-
-    const std::array<tempo::core::PieceType, 5> order = {
-        tempo::core::PieceType::Queen,
-        tempo::core::PieceType::Rook,
-        tempo::core::PieceType::Bishop,
-        tempo::core::PieceType::Knight,
-        tempo::core::PieceType::Pawn
-    };
-
-    QStringList icons;
-    for (const tempo::core::PieceType type : order) {
-        const int index = static_cast<int>(type);
-        const int whiteCount = whiteCounts[index];
-        const int blackCount = blackCounts[index];
-        const int diff = side == tempo::core::Color::White ? whiteCount - blackCount : blackCount - whiteCount;
-        if (diff <= 0) {
-            continue;
-        }
-
-        const tempo::core::Color capturedColor =
-            side == tempo::core::Color::White ? tempo::core::Color::Black : tempo::core::Color::White;
-        for (int count = 0; count < diff; ++count) {
-            icons.push_back(glyphForCapturedPiece(capturedColor, type));
-        }
-    }
-
-    return icons.join(' ');
-}
-
-QFrame* createPlayerCard(QWidget* parent, QLabel*& nameLabel, QLabel*& materialLabel) {
-    auto* card = new QFrame(parent);
-    card->setObjectName(QStringLiteral("board_player_card"));
-    card->setFrameShape(QFrame::NoFrame);
-
-    auto* layout = new QVBoxLayout(card);
-    layout->setContentsMargins(2, 2, 2, 2);
-    layout->setSpacing(0);
-
-    nameLabel = new QLabel(card);
-    QFont nameFont = nameLabel->font();
-    nameFont.setPointSizeF(nameFont.pointSizeF() + 3.0);
-    nameFont.setBold(true);
-    nameLabel->setFont(nameFont);
-    materialLabel = new QLabel(card);
-    materialLabel->setProperty("tempoRole", "muted");
-
-    QFont materialFont = materialLabel->font();
-    const QString monoFamily = qApp->property("tempo/monoFontFamily").toString();
-    if (!monoFamily.isEmpty()) {
-        materialFont.setFamily(monoFamily);
-    }
-    materialFont.setPointSizeF(materialFont.pointSizeF() + 2.0);
-    materialLabel->setFont(materialFont);
-    materialLabel->setMinimumHeight(materialLabel->fontMetrics().height() + 4);
-
-    layout->addWidget(nameLabel);
-    layout->addWidget(materialLabel);
-    return card;
-}
+/// Goes up when the docks change, so an arrangement saved by an older version is not forced on a new one.
+constexpr int kLayoutVersion = 2;
+constexpr QSize kDefaultWindowSize(1200, 780);
+constexpr int kMinimumSideWidth = 300;
 
 tempo::match::GameResult mapBoardResult(tempo::core::GameResult result) {
     using CoreResult = tempo::core::GameResult;
@@ -190,32 +101,23 @@ MainWindow::MainWindow(QWidget* parent)
     preferences_ = loadPreferences(*settings_);
     loadEngineRegistry();
 
-    boardShell_ = new QWidget(this);
-    auto* boardShellLayout = new QVBoxLayout(boardShell_);
-    boardShellLayout->setContentsMargins(8, 6, 8, 6);
-    boardShellLayout->setSpacing(4);
-
-    topPlayerCard_ = createPlayerCard(boardShell_, topPlayerNameLabel_, topPlayerMaterialLabel_);
-    bottomPlayerCard_ = createPlayerCard(boardShell_, bottomPlayerNameLabel_, bottomPlayerMaterialLabel_);
-    boardWidget_ = new BoardWidget(boardShell_);
+    boardStage_ = new BoardStage(this);
+    boardWidget_ = boardStage_->board();
     boardWidget_->setAccessibleName(QStringLiteral("Main chess board"));
-    boardShellLayout->addWidget(topPlayerCard_, 0, Qt::AlignLeft);
-    boardShellLayout->addWidget(boardWidget_, 1);
-    boardShellLayout->addWidget(bottomPlayerCard_, 0, Qt::AlignLeft);
-    setCentralWidget(boardShell_);
+    setCentralWidget(boardStage_);
 
     createActions();
     createMenus();
     createToolBar();
     createDocks();
 
-    modeLabel_ = new QLabel("Mode: Hotseat", this);
-    stateLabel_ = new QLabel("Ready", this);
-    errorLabel_ = new QLabel(this);
-    errorLabel_->setProperty("tempoRole", "secondary");
+    modeLabel_ = new QLabel(this);
+    modeLabel_->setProperty("tempoRole", "muted");
+    stateLabel_ = new QLabel(this);
+    stateLabel_->setContentsMargins(8, 0, 0, 0);
+    statusBar()->addWidget(stateLabel_, 1);
     statusBar()->addPermanentWidget(modeLabel_);
-    statusBar()->addPermanentWidget(stateLabel_, 1);
-    statusBar()->addPermanentWidget(errorLabel_, 2);
+    statusBar()->setSizeGripEnabled(false);
 
     createWorkers();
     restoreWindowState();
@@ -261,8 +163,8 @@ void MainWindow::closeEvent(QCloseEvent* event) {
 }
 
 void MainWindow::createActions() {
-    newGameAction_ = new QAction("New Game", this);
-    newTournamentAction_ = new QAction("New Tournament", this);
+    newGameAction_ = new QAction("New Game...", this);
+    newTournamentAction_ = new QAction("New Tournament...", this);
     stopTournamentAction_ = new QAction("Stop Tournament", this);
     exportPgnAction_ = new QAction("Export PGN...", this);
     copyFenAction_ = new QAction("Copy FEN", this);
@@ -314,25 +216,14 @@ void MainWindow::createActions() {
         action->setStatusTip(action->text() + shortcut);
     }
 
-    newGameAction_->setIcon(style()->standardIcon(QStyle::SP_FileDialogNewFolder));
-    newTournamentAction_->setIcon(style()->standardIcon(QStyle::SP_ComputerIcon));
-    stopTournamentAction_->setIcon(style()->standardIcon(QStyle::SP_BrowserStop));
-    exportPgnAction_->setIcon(style()->standardIcon(QStyle::SP_DialogSaveButton));
-    copyFenAction_->setIcon(style()->standardIcon(QStyle::SP_FileDialogDetailedView));
-    copyEpdAction_->setIcon(style()->standardIcon(QStyle::SP_FileDialogInfoView));
-    positionEditorAction_->setIcon(style()->standardIcon(QStyle::SP_DialogOpenButton));
-    preferencesAction_->setIcon(style()->standardIcon(QStyle::SP_FileDialogContentsView));
-    engineManagerAction_->setIcon(style()->standardIcon(QStyle::SP_CommandLink));
-    startAnalysisAction_->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
-    stopAnalysisAction_->setIcon(style()->standardIcon(QStyle::SP_MediaStop));
-    resignAction_->setIcon(style()->standardIcon(QStyle::SP_DialogDiscardButton));
-    flipBoardAction_->setIcon(style()->standardIcon(QStyle::SP_BrowserReload));
-    resetLayoutAction_->setIcon(style()->standardIcon(QStyle::SP_TitleBarNormalButton));
-    shortcutsAction_->setIcon(style()->standardIcon(QStyle::SP_MessageBoxQuestion));
-    firstMoveAction_->setIcon(style()->standardIcon(QStyle::SP_MediaSkipBackward));
-    previousMoveAction_->setIcon(style()->standardIcon(QStyle::SP_MediaSeekBackward));
-    nextMoveAction_->setIcon(style()->standardIcon(QStyle::SP_MediaSeekForward));
-    lastMoveAction_->setIcon(style()->standardIcon(QStyle::SP_MediaSkipForward));
+    // Short names for the toolbar, where there is little room.
+    newGameAction_->setIconText(QStringLiteral("New Game"));
+    newTournamentAction_->setIconText(QStringLiteral("Tournament"));
+    engineManagerAction_->setIconText(QStringLiteral("Engines"));
+    startAnalysisAction_->setIconText(QStringLiteral("Analyse"));
+    stopAnalysisAction_->setIconText(QStringLiteral("Stop Analysis"));
+    flipBoardAction_->setIconText(QStringLiteral("Flip"));
+    preferencesAction_->setIconText(QStringLiteral("Preferences"));
 
     connect(newGameAction_, &QAction::triggered, this, &MainWindow::launchNewGameDialog);
     connect(newTournamentAction_, &QAction::triggered, this, &MainWindow::launchNewTournamentDialog);
@@ -396,13 +287,11 @@ void MainWindow::createActions() {
         currentBoardFlipped_ = checked;
         preferences_.boardFlipped = checked;
         savePreferences(*settings_, preferences_);
-        boardWidget_->setBoardFlipped(checked);
+        refreshView();
     });
     connect(resetLayoutAction_, &QAction::triggered, this, [this]() {
-        restoreState(QByteArray{});
-        for (QDockWidget* dock : findChildren<QDockWidget*>()) {
-            dock->show();
-        }
+        restoreState(defaultLayout_, kLayoutVersion);
+        resetSidePanels();
         updateStatus("Layout reset");
     });
     connect(shortcutsAction_, &QAction::triggered, this, &MainWindow::showShortcutsOverlay);
@@ -437,6 +326,7 @@ void MainWindow::createMenus() {
     viewMenu_->addSeparator();
     viewMenu_->addAction(positionEditorAction_);
     viewMenu_->addAction(preferencesAction_);
+    viewMenu_->addSeparator();
 
     auto* navigateMenu = menuBar()->addMenu("&Navigate");
     navigateMenu->addAction(firstMoveAction_);
@@ -451,46 +341,64 @@ void MainWindow::createMenus() {
 void MainWindow::createToolBar() {
     auto* toolbar = addToolBar("Main");
     toolbar->setObjectName("main_toolbar");
+    toolbar->setMovable(false);
+    toolbar->setIconSize(QSize(20, 20));
+    toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     toolbar->addAction(newGameAction_);
     toolbar->addAction(newTournamentAction_);
     toolbar->addAction(engineManagerAction_);
+    toolbar->addSeparator();
     toolbar->addAction(startAnalysisAction_);
     toolbar->addAction(stopAnalysisAction_);
     toolbar->addAction(resignAction_);
-    toolbar->addSeparator();
-    toolbar->addAction(firstMoveAction_);
-    toolbar->addAction(previousMoveAction_);
-    toolbar->addAction(nextMoveAction_);
-    toolbar->addAction(lastMoveAction_);
-    toolbar->addSeparator();
+
+    auto* spacer = new QWidget(toolbar);
+    spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    toolbar->addWidget(spacer);
     toolbar->addAction(flipBoardAction_);
-    toolbar->addAction(resetLayoutAction_);
+    toolbar->addAction(preferencesAction_);
+}
+
+void MainWindow::updateIcons() {
+    const StyleTokens tokens = currentStyleTokens();
+    const std::pair<QAction*, UiIcon> icons[] = {
+        {newGameAction_, UiIcon::NewGame},
+        {newTournamentAction_, UiIcon::Tournament},
+        {engineManagerAction_, UiIcon::Engine},
+        {startAnalysisAction_, UiIcon::Analyse},
+        {stopAnalysisAction_, UiIcon::Stop},
+        {resignAction_, UiIcon::Resign},
+        {flipBoardAction_, UiIcon::Flip},
+        {preferencesAction_, UiIcon::Preferences},
+        {firstMoveAction_, UiIcon::First},
+        {previousMoveAction_, UiIcon::Previous},
+        {nextMoveAction_, UiIcon::Next},
+        {lastMoveAction_, UiIcon::Last},
+    };
+    for (const auto& [action, icon] : icons) {
+        action->setIcon(uiIcon(icon, tokens.textPrimary, tokens.textMuted));
+        action->setIconVisibleInMenu(false);
+    }
 }
 
 void MainWindow::createDocks() {
-    auto* moveDock = new QDockWidget("Move List", this);
+    auto* moveDock = new QDockWidget("Moves", this);
     moveDock->setObjectName("move_list_dock");
+    moveDock->installEventFilter(this);
+    moveDock_ = moveDock;
     moveListPanel_ = new MoveListPanel(moveDock);
+    moveListPanel_->setNavigationActions({firstMoveAction_, previousMoveAction_, nextMoveAction_, lastMoveAction_});
     moveDock->setWidget(moveListPanel_);
     addDockWidget(Qt::RightDockWidgetArea, moveDock);
     if (viewMenu_ != nullptr) {
         viewMenu_->addAction(moveDock->toggleViewAction());
     }
 
-    auto* clockDock = new QDockWidget("Clocks", this);
-    clockDock->setObjectName("clock_dock");
-    clockPanel_ = new ClockPanel(clockDock);
-    clockDock->setWidget(clockPanel_);
-    addDockWidget(Qt::BottomDockWidgetArea, clockDock);
-    if (viewMenu_ != nullptr) {
-        viewMenu_->addAction(clockDock->toggleViewAction());
-    }
-
-    auto* engineDock = new QDockWidget("Engine Output", this);
+    auto* engineDock = new QDockWidget("Engine", this);
     engineDock->setObjectName("engine_output_dock");
     engineOutputPanel_ = new EngineOutputPanel(engineDock);
     engineDock->setWidget(engineOutputPanel_);
-    addDockWidget(Qt::BottomDockWidgetArea, engineDock);
+    addDockWidget(Qt::RightDockWidgetArea, engineDock);
     if (viewMenu_ != nullptr) {
         viewMenu_->addAction(engineDock->toggleViewAction());
     }
@@ -503,18 +411,23 @@ void MainWindow::createDocks() {
     transcriptPanel_->document()->setMaximumBlockCount(2000);
     transcriptPanel_->setPlaceholderText("Raw engine stdin/stdout/stderr will appear here while engines run.");
     transcriptDock->setWidget(transcriptPanel_);
-    addDockWidget(Qt::BottomDockWidgetArea, transcriptDock);
+    addDockWidget(Qt::RightDockWidgetArea, transcriptDock);
     tabifyDockWidget(engineDock, transcriptDock);
     transcriptDock->hide();
     if (viewMenu_ != nullptr) {
         viewMenu_->addAction(transcriptDock->toggleViewAction());
     }
 
+    // Opened by the first tournament, so it takes no room from players who never run one.
     auto* tournamentDock = new QDockWidget("Tournament", this);
     tournamentDock->setObjectName("tournament_dock");
     tournamentPanel_ = new TournamentPanel(tournamentDock);
     tournamentDock->setWidget(tournamentPanel_);
-    addDockWidget(Qt::LeftDockWidgetArea, tournamentDock);
+    // Beside the moves, so the board keeps its size.
+    addDockWidget(Qt::RightDockWidgetArea, tournamentDock);
+    tabifyDockWidget(engineDock, tournamentDock);
+    tournamentDock->hide();
+    tournamentDock_ = tournamentDock;
     if (viewMenu_ != nullptr) {
         viewMenu_->addAction(tournamentDock->toggleViewAction());
     }
@@ -566,8 +479,8 @@ void MainWindow::createWorkers() {
     connect(analysisWorker_, &AnalysisWorker::engineOutputUpdated, this, [this](const tempo::gui::EngineOutputLine& line) {
         if (analysisActive_) {
             engineOutputPanel_->updateLine(line);
-            if (line.multiPv == 1) {
-                engineOutputPanel_->setEvaluation(line.score, displayedBoard().sideToMove());
+            if (line.multiPv == 1 && line.whiteScore.has_value()) {
+                boardStage_->evalBar()->setScore(*line.whiteScore);
             }
         }
     }, Qt::QueuedConnection);
@@ -600,14 +513,68 @@ void MainWindow::createWorkers() {
 }
 
 void MainWindow::restoreWindowState() {
-    restoreGeometry(settings_->value("gui/geometry").toByteArray());
-    restoreState(settings_->value("gui/state").toByteArray());
+    defaultLayout_ = saveState(kLayoutVersion);
+    if (!restoreGeometry(settings_->value("gui/geometry").toByteArray())) {
+        const QRect available = screen()->availableGeometry();
+        resize(kDefaultWindowSize.boundedTo(available.size() * 0.95));
+    }
+    sideWidthChosen_ = settings_->value("gui/sideWidthChosen", false).toBool();
+    if (!restoreState(settings_->value("gui/state").toByteArray(), kLayoutVersion)) {
+        resetSidePanelsOnShow_ = true;
+    }
 }
 
 void MainWindow::saveWindowState() {
     settings_->setValue("gui/geometry", saveGeometry());
-    settings_->setValue("gui/state", saveState());
+    settings_->setValue("gui/state", saveState(kLayoutVersion));
+    settings_->setValue("gui/sideWidthChosen", sideWidthChosen_);
     savePreferences(*settings_, preferences_);
+}
+
+void MainWindow::showEvent(QShowEvent* event) {
+    QMainWindow::showEvent(event);
+    if (resetSidePanelsOnShow_) {
+        resetSidePanelsOnShow_ = false;
+        QTimer::singleShot(0, this, &MainWindow::resetSidePanels);
+    }
+}
+
+void MainWindow::resizeEvent(QResizeEvent* event) {
+    QMainWindow::resizeEvent(event);
+    if (!sideWidthChosen_) {
+        QTimer::singleShot(0, this, &MainWindow::fitSidePanels);
+    }
+}
+
+bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+    // A panel that gets another width in a window of the same size was dragged there.
+    if (watched == moveDock_ && event->type() == QEvent::Resize && size() == fittedWindowSize_ &&
+        moveDock_->isVisible() && moveDock_->width() != fittedSideWidth_) {
+        sideWidthChosen_ = true;
+    }
+    return QMainWindow::eventFilter(watched, event);
+}
+
+void MainWindow::fitSidePanels() {
+    if (!isVisible() || sideWidthChosen_) {
+        return;
+    }
+    // The board gets the width it can use, and the panels get the rest.
+    const int free = width() - boardStage_->widthForStageHeight(boardStage_->height());
+    fittedWindowSize_ = {};
+    resizeDocks({moveDock_}, {std::max(kMinimumSideWidth, free)}, Qt::Horizontal);
+    QTimer::singleShot(0, this, [this]() {
+        fittedSideWidth_ = moveDock_->width();
+        fittedWindowSize_ = size();
+    });
+}
+
+void MainWindow::resetSidePanels() {
+    sideWidthChosen_ = false;
+    fitSidePanels();
+    if (auto* engineDock = findChild<QDockWidget*>(QStringLiteral("engine_output_dock"))) {
+        resizeDocks({moveDock_, engineDock}, {3, 2}, Qt::Vertical);
+    }
 }
 
 void MainWindow::applyPreferences() {
@@ -615,6 +582,7 @@ void MainWindow::applyPreferences() {
     preferences_.boardTheme = resolveBoardThemeId(preferences_.boardTheme, preferences_.assetRoot);
     preferences_.pieceSet = resolvePieceSetId(preferences_.pieceSet, preferences_.assetRoot);
     applyApplicationStyle(preferences_);
+    updateIcons();
     boardWidget_->setAssetRoot(preferences_.assetRoot);
     boardWidget_->setBoardTheme(preferences_.boardTheme);
     boardWidget_->setPieceSet(preferences_.pieceSet);
@@ -623,7 +591,9 @@ void MainWindow::applyPreferences() {
     boardWidget_->setShowSquareHighlights(preferences_.showSquareHighlights);
     boardWidget_->setHighContrastBoard(preferences_.highContrastBoard);
     boardWidget_->setAnimateMoves(preferences_.animateMoves);
-    boardWidget_->setBoardScalePercent(preferences_.boardScalePercent);
+    boardStage_->setBoardScalePercent(preferences_.boardScalePercent);
+    boardStage_->topStrip()->setPieceSet(preferences_.pieceSet, preferences_.assetRoot);
+    boardStage_->bottomStrip()->setPieceSet(preferences_.pieceSet, preferences_.assetRoot);
     soundPlayer_.setAssetRoot(preferences_.assetRoot);
     soundPlayer_.setEnabled(preferences_.soundsEnabled);
     soundPlayer_.setMuted(preferences_.soundsMuted);
@@ -754,6 +724,9 @@ void MainWindow::launchNewTournamentDialog() {
         "startTournament",
         Qt::QueuedConnection,
         Q_ARG(tempo::gui::TournamentStartRequest, request));
+    tournamentDock_->show();
+    tournamentDock_->raise();
+    resizeDocks({moveDock_, tournamentDock_}, {1, 2}, Qt::Vertical);
     updateStatus("Tournament started");
 }
 
@@ -821,7 +794,7 @@ void MainWindow::enterIdleBoardDemo(const tempo::core::Board& board) {
 
 void MainWindow::applyDemoMove(const tempo::core::Move& move) {
     if (analysisActive_) {
-        updateStatus("Stop analysis before moving pieces on the board demo");
+        updateStatus("Stop the analysis before moving pieces");
         return;
     }
 
@@ -948,8 +921,6 @@ void MainWindow::startAnalysis() {
     if (transcriptPanel_ != nullptr) {
         transcriptPanel_->clear();
     }
-    engineOutputPanel_->setStatusMessage("Engine is analyzing the current position...");
-    engineOutputPanel_->setEvalBarVisible(true);
     tempo::gui::AnalysisStartRequest request;
     request.engine = *it;
     request.multiPv = multiPv;
@@ -969,7 +940,6 @@ void MainWindow::stopAnalysis() {
     }
     analysisActive_ = false;
     engineOutputPanel_->clearLines();
-    engineOutputPanel_->setEvalBarVisible(false);
     QMetaObject::invokeMethod(analysisWorker_, "stopAnalysis", Qt::QueuedConnection);
     updateStatus("Analysis stopped");
     refreshView();
@@ -984,7 +954,7 @@ void MainWindow::pushAnalysisPosition() {
     request.board = displayedBoard();
     request.history = displayedHistory();
     engineOutputPanel_->clearLines();
-    engineOutputPanel_->setEvalBarVisible(true);
+    boardStage_->evalBar()->clearScore();
     QMetaObject::invokeMethod(
         analysisWorker_,
         "setPosition",
@@ -1167,51 +1137,53 @@ void MainWindow::refreshView() {
     } else {
         boardWidget_->setLastMove(std::nullopt);
     }
-    updateBoardPlayerCards(board);
+    updatePlayerStrips(board);
 
     moveListPanel_->setMoves(latestGameState_.snapshot.moves);
     moveListPanel_->setCurrentPly(currentPly_);
 
-    const QString whiteName = QString::fromStdString(currentRequest_.white.name.empty() ? "White" : currentRequest_.white.name);
-    const QString blackName = QString::fromStdString(currentRequest_.black.name.empty() ? "Black" : currentRequest_.black.name);
-    clockPanel_->setPlayers(whiteName, blackName);
-    clockPanel_->setClockStates(
-        latestGameState_.snapshot.whiteClock,
-        latestGameState_.snapshot.blackClock,
-        board.sideToMove(),
-        preferences_.lowTimeWarningSeconds * 1000);
-
     if (analysisActive_) {
-        modeLabel_->setText("Mode: Analysis");
+        modeLabel_->setText("Analysis");
     } else if (tournamentMode_) {
-        modeLabel_->setText("Mode: Tournament");
+        modeLabel_->setText("Tournament");
     } else if (!managedGameActive_) {
-        modeLabel_->setText("Mode: Board Demo");
+        modeLabel_->setText("Free board");
     } else if (currentGameHasSingleHuman()) {
-        modeLabel_->setText("Mode: Human vs Engine");
+        modeLabel_->setText("Game against an engine");
     } else if (currentRequest_.white.kind == tempo::match::PlayerKind::Engine &&
                currentRequest_.black.kind == tempo::match::PlayerKind::Engine) {
-        modeLabel_->setText("Mode: Engine Match");
+        modeLabel_->setText("Engine match");
     } else {
-        modeLabel_->setText("Mode: Hotseat");
+        modeLabel_->setText("Two players");
     }
 
-    engineOutputPanel_->setEvalBarVisible(analysisActive_);
+    boardStage_->evalBar()->setFlipped(currentBoardFlipped_);
+    boardStage_->evalBar()->setVisible(analysisActive_);
+    startAnalysisAction_->setVisible(!analysisActive_);
+    stopAnalysisAction_->setVisible(analysisActive_);
+    const int moveCount = static_cast<int>(latestGameState_.snapshot.moves.size());
+    firstMoveAction_->setEnabled(currentPly_ > 0);
+    previousMoveAction_->setEnabled(currentPly_ > 0);
+    nextMoveAction_->setEnabled(currentPly_ < moveCount);
+    lastMoveAction_->setEnabled(currentPly_ < moveCount);
+
+    const bool gameRunning = managedGameActive_ &&
+        latestGameState_.snapshot.result.outcome == tempo::match::GameOutcome::Ongoing;
     if (analysisActive_) {
-        engineOutputPanel_->setBusy(true, "Engine is analyzing the current position...");
-        engineOutputPanel_->setActionButton("Stop Analysis");
-    } else if (latestGameState_.engineTurn) {
-        engineOutputPanel_->setBusy(true, "Engine is thinking...");
-        engineOutputPanel_->setActionButton(QString{});
-    } else if (!managedGameActive_) {
-        engineOutputPanel_->setBusy(false, "Board demo is active. Move pieces freely, or start a new game when you're ready.");
-        engineOutputPanel_->setActionButton(engines_.empty() ? QString{} : "Start Analysis");
+        engineOutputPanel_->setStatusMessage("The engine is analysing this position...");
+        engineOutputPanel_->setActionButton({});
     } else if (engines_.empty()) {
-        engineOutputPanel_->setBusy(false, "No engines configured yet. Add one to analyze or play against it.");
-        engineOutputPanel_->setActionButton("Open Engine Manager");
+        engineOutputPanel_->setStatusMessage("Add a chess engine to play against it or to analyse.");
+        engineOutputPanel_->setActionButton("Add an Engine");
+    } else if (latestGameState_.engineTurn) {
+        engineOutputPanel_->setStatusMessage("The engine is thinking...");
+        engineOutputPanel_->setActionButton({});
+    } else if (gameRunning || tournamentMode_) {
+        engineOutputPanel_->setStatusMessage("The engine's thoughts appear here while it plays.");
+        engineOutputPanel_->setActionButton({});
     } else {
-        engineOutputPanel_->setBusy(false, "No engine output for the current position.");
-        engineOutputPanel_->setActionButton("Start Analysis");
+        engineOutputPanel_->setStatusMessage("Let an engine show the best moves for this position.");
+        engineOutputPanel_->setActionButton("Analyse");
     }
 
     resignAction_->setEnabled(
@@ -1223,18 +1195,27 @@ void MainWindow::refreshView() {
     updateStatus();
 }
 
-void MainWindow::updateBoardPlayerCards(const tempo::core::Board& board) {
-    const QString whiteName = QString::fromStdString(currentRequest_.white.name.empty() ? "White" : currentRequest_.white.name);
-    const QString blackName = QString::fromStdString(currentRequest_.black.name.empty() ? "Black" : currentRequest_.black.name);
-    const tempo::core::Color topColor = currentBoardFlipped_ ? tempo::core::Color::White : tempo::core::Color::Black;
-    const tempo::core::Color bottomColor = currentBoardFlipped_ ? tempo::core::Color::Black : tempo::core::Color::White;
+void MainWindow::updatePlayerStrips(const tempo::core::Board& board) {
+    const bool running = managedGameActive_ &&
+        latestGameState_.snapshot.result.outcome == tempo::match::GameOutcome::Ongoing;
+    const tempo::core::Color liveSide = latestGameState_.snapshot.board.sideToMove();
+    const int lowTimeMs = preferences_.lowTimeWarningSeconds * 1000;
 
-    auto applyCard = [&](QLabel* nameLabel, QLabel* materialLabel, tempo::core::Color color) {
-        nameLabel->setText(color == tempo::core::Color::White ? whiteName : blackName);
-        materialLabel->setText(materialAdvantageText(board, color));
+    const auto fill = [&](PlayerStrip* strip, tempo::core::Color color) {
+        const bool white = color == tempo::core::Color::White;
+        const std::string& name = white ? currentRequest_.white.name : currentRequest_.black.name;
+        const tempo::match::ClockState& clock =
+            white ? latestGameState_.snapshot.whiteClock : latestGameState_.snapshot.blackClock;
+        strip->setPlayer(name.empty() ? QString(white ? "White" : "Black") : QString::fromStdString(name), color);
+        strip->setMaterial(materialBalance(board, color));
+        strip->setClock(
+            clockText(clock),
+            running && liveSide == color,
+            clock.remainingMs.has_value() && *clock.remainingMs <= lowTimeMs);
     };
-    applyCard(topPlayerNameLabel_, topPlayerMaterialLabel_, topColor);
-    applyCard(bottomPlayerNameLabel_, bottomPlayerMaterialLabel_, bottomColor);
+    using tempo::core::Color;
+    fill(boardStage_->topStrip(), currentBoardFlipped_ ? Color::White : Color::Black);
+    fill(boardStage_->bottomStrip(), currentBoardFlipped_ ? Color::Black : Color::White);
 }
 
 void MainWindow::rebuildHistory() {
@@ -1270,11 +1251,7 @@ void MainWindow::navigateToPly(int ply) {
 
 void MainWindow::updateStatus(const QString& lastError) {
     if (!lastError.isEmpty()) {
-        errorLabel_->setText(lastError);
-        statusBar()->showMessage(lastError, 4000);
-        if (engineOutputPanel_ != nullptr && engineOutputPanel_->isVisible()) {
-            engineOutputPanel_->setStatusMessage(lastError);
-        }
+        statusBar()->showMessage(lastError, 5000);
         soundPlayer_.play(SoundCue::Error);
     }
 
@@ -1284,7 +1261,7 @@ void MainWindow::updateStatus(const QString& lastError) {
         } else if (latestGameState_.engineTurn) {
             stateLabel_->setText("Engine thinking");
         } else if (!managedGameActive_) {
-            stateLabel_->setText(QString("%1 to move on the demo board")
+            stateLabel_->setText(QString("%1 to move")
                 .arg(displayedBoard().sideToMove() == tempo::core::Color::White ? "White" : "Black"));
         } else {
             stateLabel_->setText(QString("%1 to move")

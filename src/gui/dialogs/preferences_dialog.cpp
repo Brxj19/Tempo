@@ -94,7 +94,7 @@ PreferencesDialog::PreferencesDialog(const GuiPreferences& preferences, QWidget*
     categoryList_->setObjectName("preferences_categories");
     categoryList_->setProperty("tempoRole", "sidebar");
     categoryList_->setFixedWidth(160);
-    categoryList_->addItems({"Display", "Board && Pieces", "Clock", "Sound"});
+    categoryList_->addItems({"Display", "Board and Pieces", "Clock", "Sound"});
     categoryList_->setAccessibleName(QStringLiteral("Preference categories"));
     bodyLayout->addWidget(categoryList_);
 
@@ -108,7 +108,7 @@ PreferencesDialog::PreferencesDialog(const GuiPreferences& preferences, QWidget*
     appThemeBox_->setCurrentIndex(
         preferences.appTheme == AppTheme::FollowSystem ? 0 :
         preferences.appTheme == AppTheme::Light ? 1 : 2);
-    displayLayout->addRow("App Theme", appThemeBox_);
+    displayLayout->addRow("Theme", appThemeBox_);
     appThemeBox_->setAccessibleName(QStringLiteral("Application theme"));
     pageStack_->addWidget(displayPage);
 
@@ -121,7 +121,7 @@ PreferencesDialog::PreferencesDialog(const GuiPreferences& preferences, QWidget*
     assetRootEdit_->setAccessibleName(QStringLiteral("External asset root"));
     auto* browseButton = new QPushButton("Browse…", boardPage);
     auto* clearButton = new QPushButton("Clear", boardPage);
-    assetPathLayout->addWidget(new QLabel("External Asset Root", boardPage));
+    assetPathLayout->addWidget(new QLabel("Own pictures folder", boardPage));
     assetPathLayout->addWidget(assetRootEdit_, 1);
     assetPathLayout->addWidget(browseButton);
     assetPathLayout->addWidget(clearButton);
@@ -161,18 +161,18 @@ PreferencesDialog::PreferencesDialog(const GuiPreferences& preferences, QWidget*
     animateMovesCheck_ = new QCheckBox("Animate Moves", previewGroup);
     animateMovesCheck_->setChecked(preferences.animateMoves);
     boardScaleSlider_ = new QSlider(Qt::Horizontal, previewGroup);
-    boardScaleSlider_->setRange(72, 100);
+    boardScaleSlider_->setRange(60, 100);
     boardScaleSlider_->setValue(preferences.boardScalePercent);
-    boardScaleSlider_->setTickPosition(QSlider::TicksBelow);
-    boardScaleSlider_->setTickInterval(4);
+    boardScaleSlider_->setMinimumWidth(100);
     boardScaleSpin_ = new QSpinBox(previewGroup);
-    boardScaleSpin_->setRange(72, 100);
+    boardScaleSpin_->setRange(60, 100);
     boardScaleSpin_->setSuffix("%");
     boardScaleSpin_->setValue(preferences.boardScalePercent);
     auto* boardScaleRow = new QWidget(previewGroup);
     auto* boardScaleLayout = new QHBoxLayout(boardScaleRow);
     boardScaleLayout->setContentsMargins(0, 0, 0, 0);
     boardScaleLayout->addWidget(boardScaleSlider_, 1);
+    boardScaleSpin_->setMaximumWidth(80);
     boardScaleLayout->addWidget(boardScaleSpin_);
     previewOptions->addRow(showCoordinatesCheck_);
     previewOptions->addRow(showMoveHintsCheck_);
@@ -181,9 +181,6 @@ PreferencesDialog::PreferencesDialog(const GuiPreferences& preferences, QWidget*
     previewOptions->addRow(animateMovesCheck_);
     previewOptions->addRow("Board Size", boardScaleRow);
     previewLayout->addLayout(previewOptions);
-    previewLayout->addWidget(new QLabel(
-        "Theme, piece set, board theme, coordinates, hints, highlights, contrast, and animation all update instantly here.",
-        previewGroup));
     boardLayout->addWidget(previewGroup, 1);
     pageStack_->addWidget(boardPage);
 
@@ -198,9 +195,9 @@ PreferencesDialog::PreferencesDialog(const GuiPreferences& preferences, QWidget*
     lowTimeWarningSpin_ = new QSpinBox(clockPage);
     lowTimeWarningSpin_->setRange(1, 60);
     lowTimeWarningSpin_->setValue(preferences.lowTimeWarningSeconds);
-    clockLayout->addRow("Default Base (min)", baseMinutesSpin_);
-    clockLayout->addRow("Default Increment (sec)", incrementSecondsSpin_);
-    clockLayout->addRow("Low-Time Warning (sec)", lowTimeWarningSpin_);
+    clockLayout->addRow("Minutes for each player", baseMinutesSpin_);
+    clockLayout->addRow("Seconds added per move", incrementSecondsSpin_);
+    clockLayout->addRow("Warn below (seconds)", lowTimeWarningSpin_);
     pageStack_->addWidget(clockPage);
 
     auto* soundPage = new QWidget(this);

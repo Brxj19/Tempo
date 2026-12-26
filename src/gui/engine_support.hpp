@@ -12,7 +12,7 @@ namespace tempo::gui {
 
 [[nodiscard]] std::unique_ptr<tempo::engine::Engine> createEngineInstance(
     const tempo::engine::EngineDefinition& definition);
-[[nodiscard]] QString formatScore(const tempo::engine::SearchInfo& info);
+[[nodiscard]] QString formatScore(const tempo::engine::SearchScore& score);
 [[nodiscard]] QString pvToSan(
     const tempo::core::Board& board,
     const std::vector<tempo::core::Move>& pv);
