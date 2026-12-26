@@ -20,7 +20,7 @@ ctest --test-dir build --output-on-failure
 ./build/tempo_tui --engine /path/to/engine
 ```
 
-Press `?` in the app for all keys and `e` to choose or add an engine. The pieces are smooth images in iTerm2, Ghostty, kitty, WezTerm, and VS Code (with its setting `terminal.integrated.enableImages`), and chess characters elsewhere.
+Press `?` in the app for all keys and `e` to choose or add an engine. The pieces are smooth images in iTerm2, Ghostty, kitty, WezTerm, and VS Code (with its setting `terminal.integrated.enableImages`, which is on in this folder), and chess characters elsewhere.
 
 ## Documentation Website
 
