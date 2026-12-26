@@ -22,8 +22,10 @@ src/match/         clocks, games, books, adjudication
 src/tournament/    schedules, standings, SPRT
 src/pgn/           PGN and EPD tools
 src/gui/           Qt Widgets application
+src/tui/           full screen terminal app
 src/cli/           headless command runner
 tests/             GoogleTest suite and mock engines
+tools/tui_pieces/  draws the pieces of the terminal app
 assets/            runtime visual and sound assets
 docs/              internal specifications
 website/           public documentation site

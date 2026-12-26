@@ -10,6 +10,18 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
+## Terminal App
+
+`tempo_tui` is Tempo for the terminal, on macOS and Linux: play against a UCI engine, analyse, and find the mistakes in a game, with the keyboard or the mouse.
+
+```bash
+./build/tempo_tui                       # the engines are those of the desktop app
+./build/tempo_tui game.pgn              # open a game
+./build/tempo_tui --engine /path/to/engine
+```
+
+Press `?` in the app for all keys and `e` to choose or add an engine. The pieces are smooth images in iTerm2, Ghostty, kitty, WezTerm, and VS Code (with its setting `terminal.integrated.enableImages`), and chess characters elsewhere.
+
 ## Documentation Website
 
 The public documentation site lives in `website/` and uses Astro + Starlight.

@@ -17,6 +17,7 @@ Tempo has not published a stable v1.0 release yet.
 
 ### Unreleased
 
+- Terminal app `tempo_tui`: play against an engine, analyse, and review games in a terminal.
 - Public documentation site foundation.
 - Desktop and CLI user documentation.
 - Contributor documentation and docs automation.

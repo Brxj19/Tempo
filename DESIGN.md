@@ -34,8 +34,8 @@ Tempo is divided into strict layers:
                           |
                           v
 +-------------------------------------------------------------+
-|                         tempo_cli                           |
-| Headless command parser and reporting                         |
+|                   tempo_tui, tempo_cli                      |
+| Terminal app; headless command parser and reporting          |
 +-------------------------+-----------------------------------+
                           |
                           v
@@ -66,6 +66,8 @@ tempo_gui  ─┐
 tempo_cli  ─┼──> tempo_tournament ──> tempo_match ──> tempo_engine
             │                         │
             └─────────────────────────┴──> tempo_core
+
+tempo_tui  ───> tempo_pgn, tempo_engine, tempo_core
 ```
 
 Rules:
@@ -74,7 +76,7 @@ Rules:
 - `src/match/`, `src/tournament/`, and `src/pgn/` should be standard C++ where possible.
 - `src/engine/` may use Qt Core for `QProcess`, timers, and signals if the project decides to implement engine I/O through Qt. It must not depend on Qt Widgets.
 - Only `src/gui/` may link `Qt6::Widgets`.
-- `tempo-cli` must not link GUI or Widgets code.
+- `tempo-cli` and `tempo_tui` must not link GUI or Widgets code.
 
 ---
 
@@ -120,6 +122,15 @@ Tempo/
 │   │   ├── board/
 │   │   ├── panels/
 │   │   └── dialogs/
+│   ├── tui/
+│   │   ├── main.cpp
+│   │   ├── app.hpp / app.cpp / app_draw.cpp
+│   │   ├── game_record.hpp / game_record.cpp
+│   │   ├── evaluation.hpp / evaluation.cpp
+│   │   ├── engine_session.hpp / engine_session.cpp
+│   │   ├── engine_choice.hpp / engine_choice.cpp
+│   │   ├── terminal.hpp / terminal.cpp
+│   │   └── images.hpp / images.cpp / piece_images.hpp
 │   └── cli/
 │       └── main.cpp
 ├── tests/
@@ -150,10 +161,22 @@ The root CMake project should expose these targets:
 | `tempo_tournament` | static lib | Pairings, concurrency, recovery, standings, stats. |
 | `tempo_pgn` | static lib | PGN/FEN/EPD import/export. |
 | `tempo_gui` | executable | Qt Widgets desktop application. |
+| `tempo_tui_lib` | static lib | Everything of the terminal app but `main`, so that tests can use it (not on Windows). |
+| `tempo_tui` | executable | Full screen terminal app to play, analyse, and review games (not on Windows). |
 | `tempo_cli` | executable | Headless match/tournament runner. |
 | `tempo_tests` | executable | GTest test suite. |
 
 CMake should fail fast when a forbidden dependency is introduced, especially if non-GUI targets start depending on Qt Widgets.
+
+### 4.1 Terminal App
+
+`tempo_tui` keeps the layer rules of the desktop app: moves are legal only when `tempo_core` says so, PGN goes through `tempo_pgn`, and engine output arrives as typed objects.
+
+- `EngineSession` owns a `UciEngine` on one worker thread, because `go()` blocks. A pipe wakes the `poll()` loop of the screen when there is news. Every search has a number, and results of an older search are dropped.
+- `SearchLimits::stopRequested` lets the owner end a UCI search early. `UciEngine::go()` asks it between lines and in every I/O slice, sends `stop` once, and reports a `SearchTimeout` when the engine doesn't answer within the ready timeout.
+- `GameRecord` shares immutable boards between copies, because each board carries its history and undo keeps hundreds of games.
+- The engine list is the `engines.json` of the desktop app. A list that can't be read is never overwritten. CECP engines are left out, as they have no way to stop an analysis yet.
+- Pieces are images where the terminal can show them (kitty, iTerm2, or sixel protocol) and characters elsewhere. `tools/tui_pieces/make_pieces.py` draws them; they are not part of the lila asset pack.
 
 ---
 

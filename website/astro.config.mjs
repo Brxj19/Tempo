@@ -32,6 +32,10 @@ export default defineConfig({
           autogenerate: { directory: 'desktop' },
         },
         {
+          label: 'Terminal App',
+          autogenerate: { directory: 'terminal' },
+        },
+        {
           label: 'CLI',
           autogenerate: { directory: 'cli' },
         },

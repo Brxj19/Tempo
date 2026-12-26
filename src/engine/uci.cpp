@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <limits>
 #include <sstream>
 #include <string>
 
@@ -389,8 +391,28 @@ void UciEngine::go(const SearchLimits& limits) {
         }
         sendLine(command.str());
 
+        std::optional<std::chrono::steady_clock::time_point> stopSentAt;
+        const auto checkStop = [&] {
+            if (!limits.stopRequested) {
+                return;
+            }
+            const auto now = std::chrono::steady_clock::now();
+            if (!stopSentAt.has_value()) {
+                if (limits.stopRequested()) {
+                    stop();
+                    stopSentAt = now;
+                }
+            } else if (now - *stopSentAt > std::chrono::milliseconds(timeouts().readyMs)) {
+                fail(EngineErrorCode::SearchTimeout, "Engine did not answer the stop command");
+            }
+        };
+        // an endless search that can be stopped may be silent for as long as it likes
+        const bool patient = limits.infinite && limits.stopRequested;
+        const int searchMs = patient ? std::numeric_limits<int>::max() : timeouts().searchMs;
+
         while (true) {
-            const std::string line = readLineOrThrow(timeouts().searchMs, EngineErrorCode::SearchTimeout, "Timed out waiting for bestmove");
+            checkStop();
+            const std::string line = readLineOrThrow(searchMs, EngineErrorCode::SearchTimeout, "Timed out waiting for bestmove", checkStop);
             const auto parsed = parseUciLine(line, currentBoard());
             if (parsed.kind == UciParseResult::Kind::Info) {
                 infoReceived.notify(parsed.info);

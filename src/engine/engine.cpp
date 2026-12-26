@@ -80,7 +80,8 @@ void ProcessEngineBase::sendLine(const std::string& line) {
     process_.waitForBytesWritten(timeouts().ioPollMs);
 }
 
-std::string ProcessEngineBase::readLineOrThrow(int timeoutMs, EngineErrorCode timeoutCode, const std::string& timeoutMessage) {
+std::string ProcessEngineBase::readLineOrThrow(int timeoutMs, EngineErrorCode timeoutCode, const std::string& timeoutMessage,
+                                               const std::function<void()>& whileWaiting) {
     std::string line;
     if (tryReadLine(line)) {
         return line;
@@ -100,6 +101,9 @@ std::string ProcessEngineBase::readLineOrThrow(int timeoutMs, EngineErrorCode ti
         }
         waited += slice;
         flushStandardError();
+        if (whileWaiting) {
+            whileWaiting();
+        }
     }
 
     fail(timeoutCode, timeoutMessage);

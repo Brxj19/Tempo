@@ -41,6 +41,7 @@ _deps/
 tempo
 tempo_cli
 tempo_gui
+tempo_tui
 
 # Qt
 *.moc

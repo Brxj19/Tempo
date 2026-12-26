@@ -1,8 +1,10 @@
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "core/board.hpp"
@@ -22,7 +24,7 @@ std::vector<std::string> splitTokens(const std::string& line) {
 }
 
 bool usesDeterministicBoardMode(const std::string& mode) {
-    return mode == "deterministic" || mode == "illegal_move";
+    return mode == "deterministic" || mode == "illegal_move" || mode == "interactive";
 }
 
 tempo::core::Board parseUciPosition(const std::string& line) {
@@ -70,9 +72,32 @@ std::vector<tempo::core::Move> sortedMoves(const tempo::core::Board& board) {
     return moves;
 }
 
+// Sees a checkmate in one move and plays the first move in alphabetical order otherwise
+std::string searchLikeAPlayer(const tempo::core::Board& board) {
+    const std::vector<tempo::core::Move> moves = sortedMoves(board);
+    if (moves.empty()) {
+        return "0000";
+    }
+    tempo::core::Move best = moves.front();
+    std::string score = "cp 12";
+    for (const tempo::core::Move& move : moves) {
+        const tempo::core::GameResult result = board.afterMove(move).result();
+        if (result == tempo::core::GameResult::WhiteWinsCheckmate || result == tempo::core::GameResult::BlackWinsCheckmate) {
+            best = move;
+            score = "mate 1";
+            break;
+        }
+    }
+    const std::string uci = tempo::core::moveToUci(best, board);
+    std::cout << "info depth 3 score " << score << " nodes 2048 nps 4096 time 5 pv " << uci << "\n";
+    std::cout << "info depth 4 currmove " << uci << " currmovenumber 1\n";
+    return uci;
+}
+
 void runUci(const std::string& mode) {
     tempo::core::Board board = tempo::core::standardRules().initialBoard();
     int multiPv = 1;
+    std::string pendingBestMove;  // of a search that goes on until "stop"
     std::string line;
     while (std::getline(std::cin, line)) {
         if (line == "uci") {
@@ -104,7 +129,20 @@ void runUci(const std::string& mode) {
             if (mode == "crash_after_go") {
                 std::exit(2);
             }
-            if (mode == "garbage_search") {
+            if (mode == "ignore_stop") {
+                std::cout << "info depth 5 score cp 23 nodes 1000 time 10 pv e2e4 e7e5\n";
+                std::cout.flush();
+            } else if (mode == "interactive") {
+                pendingBestMove = searchLikeAPlayer(board);
+                if (line.find("movetime") != std::string::npos) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                }
+                if (line.find("infinite") == std::string::npos) {
+                    std::cout << "bestmove " << pendingBestMove << "\n";
+                    pendingBestMove.clear();
+                }
+                std::cout.flush();
+            } else if (mode == "garbage_search") {
                 std::cout << "bestmove ???\n";
                 std::cout.flush();
             } else if (usesDeterministicBoardMode(mode)) {
@@ -141,6 +179,10 @@ void runUci(const std::string& mode) {
                 std::cout << "bestmove e2e4 ponder e7e5\n";
                 std::cout.flush();
             }
+        } else if (line == "stop" && !pendingBestMove.empty()) {
+            std::cout << "bestmove " << pendingBestMove << "\n";
+            pendingBestMove.clear();
+            std::cout.flush();
         } else if (line == "quit") {
             break;
         }
