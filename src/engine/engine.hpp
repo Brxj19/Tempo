@@ -85,6 +85,8 @@ struct SearchLimits {
     std::optional<std::uint64_t> nodes;
     bool infinite = false;
     bool ponder = false;
+    // Asked again and again during a UCI search; once it answers true, the engine is told to stop
+    std::function<bool()> stopRequested;
 };
 
 enum class EngineErrorCode {
@@ -150,7 +152,8 @@ protected:
 
     void startProcess();
     void sendLine(const std::string& line);
-    [[nodiscard]] std::string readLineOrThrow(int timeoutMs, EngineErrorCode timeoutCode, const std::string& timeoutMessage);
+    [[nodiscard]] std::string readLineOrThrow(int timeoutMs, EngineErrorCode timeoutCode, const std::string& timeoutMessage,
+                                              const std::function<void()>& whileWaiting = {});
     [[nodiscard]] bool tryReadLine(std::string& line);
     void storePositionContext(const tempo::core::Board& board, const std::vector<tempo::core::Move>& history);
     [[nodiscard]] const tempo::core::Board& currentBoard() const;

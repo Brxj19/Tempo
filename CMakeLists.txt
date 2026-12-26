@@ -160,6 +160,35 @@ target_compile_options(tempo_cli PRIVATE ${TEMPO_WARNING_FLAGS})
 set_target_properties(tempo_cli PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 target_link_libraries(tempo_cli PRIVATE tempo_tournament)
 
+# The terminal app uses termios and poll, so there is no Windows build of it
+if(UNIX)
+  find_package(Threads REQUIRED)
+
+  add_library(tempo_tui_lib STATIC
+    src/tui/app.cpp
+    src/tui/app_draw.cpp
+    src/tui/engine_choice.cpp
+    src/tui/engine_session.cpp
+    src/tui/evaluation.cpp
+    src/tui/game_record.cpp
+    src/tui/images.cpp
+    src/tui/terminal.cpp
+  )
+
+  target_compile_features(tempo_tui_lib PUBLIC cxx_std_17)
+  target_include_directories(tempo_tui_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_compile_options(tempo_tui_lib PRIVATE ${TEMPO_WARNING_FLAGS})
+  set_target_properties(tempo_tui_lib PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+  target_link_libraries(tempo_tui_lib PUBLIC tempo_pgn tempo_engine tempo_core Qt6::Core Threads::Threads)
+
+  add_executable(tempo_tui src/tui/main.cpp)
+  target_compile_options(tempo_tui PRIVATE ${TEMPO_WARNING_FLAGS})
+  set_target_properties(tempo_tui PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+  target_link_libraries(tempo_tui PRIVATE tempo_tui_lib)
+
+  install(TARGETS tempo_tui RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
+
 set(TEMPO_GUI_RUNTIME_ASSET_DIR "$<TARGET_FILE_DIR:tempo_gui>/assets")
 add_custom_command(TARGET tempo_gui POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E make_directory "${TEMPO_GUI_RUNTIME_ASSET_DIR}"
@@ -252,6 +281,18 @@ if(TEMPO_BUILD_TESTS)
   target_compile_definitions(tempo_tests PRIVATE TEMPO_TEST_BINARY_DIR="${CMAKE_BINARY_DIR}")
   target_link_libraries(tempo_tests PRIVATE tempo_tournament tempo_pgn tempo_match tempo_engine Qt6::Core GTest::gtest)
   add_dependencies(tempo_tests tempo_mock_engine)
+
+  if(UNIX)
+    target_sources(tempo_tests PRIVATE tests/test_tui_engine.cpp tests/test_tui_game.cpp)
+    target_link_libraries(tempo_tests PRIVATE tempo_tui_lib)
+
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_FOUND)
+      add_test(NAME TerminalApp
+        COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tui.py ${CMAKE_BINARY_DIR}
+      )
+    endif()
+  endif()
 
   gtest_discover_tests(tempo_tests)
 

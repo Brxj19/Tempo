@@ -9,7 +9,7 @@ sidebar:
 
 Tempo is a C++17 and Qt 6 chess application for playing, analysing, and testing chess engines.
 
-It combines a desktop GUI, engine management, match execution, tournament scheduling, PGN tools, and a headless `tempo-cli`.
+It combines a desktop GUI, a terminal app, engine management, match execution, tournament scheduling, PGN tools, and a headless `tempo-cli`.
 
 ## Before you begin
 
@@ -17,7 +17,7 @@ You should be comfortable with chess notation and with running terminal commands
 
 ## Basic example
 
-Use the desktop app when you want to play or analyse interactively. Use `tempo-cli` when you want reproducible matches, tournaments, SPRT tests, perft checks, or CI automation.
+Use the desktop app or the [terminal app](/terminal/overview/) when you want to play or analyse interactively. Use `tempo-cli` when you want reproducible matches, tournaments, SPRT tests, perft checks, or CI automation.
 
 ## Options and behaviour
 
