@@ -116,6 +116,12 @@ TournamentPanel::TournamentPanel(QWidget* parent)
         }
     });
 
+    connect(runningList_, &QListWidget::currentItemChanged, this, [this](const QListWidgetItem* item) {
+        if (item != nullptr) {
+            emit runningGameSelected(item->data(Qt::UserRole).toInt());
+        }
+    });
+
     outerLayout->addWidget(emptyLabel_);
     outerLayout->addWidget(content_, 1);
     outerLayout->addStretch(0);
@@ -184,12 +190,19 @@ void TournamentPanel::setSnapshot(const tempo::tournament::TournamentSnapshot& s
         }
     }
 
+    const QSignalBlocker runningBlocker(runningList_);
+    const QListWidgetItem* followed = runningList_->currentItem();
+    const int followedId = followed != nullptr ? followed->data(Qt::UserRole).toInt() : -1;
     runningList_->clear();
     for (const auto& game : snapshot.runningGames) {
-        runningList_->addItem(QStringLiteral("Round %1:  %2 - %3")
+        auto* item = new QListWidgetItem(QStringLiteral("Round %1:  %2 - %3")
             .arg(game.spec.round)
             .arg(QString::fromStdString(game.whiteName))
-            .arg(QString::fromStdString(game.blackName)));
+            .arg(QString::fromStdString(game.blackName)), runningList_);
+        item->setData(Qt::UserRole, game.spec.id);
+        if (game.spec.id == followedId) {
+            runningList_->setCurrentItem(item);
+        }
     }
 
     // New results must not move the selection or open another game.
@@ -205,6 +218,18 @@ void TournamentPanel::setSnapshot(const tempo::tournament::TournamentSnapshot& s
             .arg(QString::fromStdString(game.result.reason)));
     }
     completedList_->setCurrentRow(selected);
+}
+
+void TournamentPanel::showSelection(int runningGameId, int completedIndex) {
+    const QSignalBlocker runningBlocker(runningList_);
+    const QSignalBlocker completedBlocker(completedList_);
+    runningList_->setCurrentRow(-1);
+    for (int row = 0; row < runningList_->count(); ++row) {
+        if (runningList_->item(row)->data(Qt::UserRole).toInt() == runningGameId) {
+            runningList_->setCurrentRow(row);
+        }
+    }
+    completedList_->setCurrentRow(completedIndex);
 }
 
 }  // namespace tempo::gui

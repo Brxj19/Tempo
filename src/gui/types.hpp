@@ -15,6 +15,8 @@
 namespace tempo::gui {
 
 struct GameStartRequest {
+    /// From GameWorker::beginNextGame().
+    quint64 id = 0;
     tempo::match::PlayerSpec white;
     tempo::match::PlayerSpec black;
     tempo::match::TimeControl timeControl;
@@ -23,10 +25,12 @@ struct GameStartRequest {
 };
 
 struct GameStateUpdate {
+    quint64 gameId = 0;
     tempo::match::GameSnapshot snapshot;
     std::vector<tempo::core::Move> legalMoves;
     bool interactive = false;
     bool engineTurn = false;
+    bool canTakeBack = false;
 };
 
 struct AnalysisStartRequest {
@@ -35,15 +39,21 @@ struct AnalysisStartRequest {
 };
 
 struct TournamentStartRequest {
+    /// From TournamentWorker::beginNext().
+    quint64 id = 0;
     tempo::tournament::TournamentConfig config;
 };
 
 struct AnalysisPositionRequest {
+    /// From AnalysisWorker::beginNextSearch().
+    quint64 id = 0;
     tempo::core::Board board;
     std::vector<tempo::core::Move> history;
 };
 
 struct EngineOutputLine {
+    /// The game or the search that it belongs to, so that late lines can be told apart.
+    quint64 searchId = 0;
     QString source;
     int multiPv = 1;
     QString depth;
@@ -74,7 +84,7 @@ inline void registerGuiMetaTypes() {
     qRegisterMetaType<tempo::gui::EngineOutputLine>("tempo::gui::EngineOutputLine");
     qRegisterMetaType<tempo::gui::EngineProbeResult>("tempo::gui::EngineProbeResult");
     qRegisterMetaType<tempo::tournament::TournamentSnapshot>("tempo::tournament::TournamentSnapshot");
-    qRegisterMetaType<tempo::tournament::CompletedGame>("tempo::tournament::CompletedGame");
+    qRegisterMetaType<tempo::tournament::LiveGame>("tempo::tournament::LiveGame");
 }
 
 }  // namespace tempo::gui
@@ -89,4 +99,4 @@ Q_DECLARE_METATYPE(tempo::gui::AnalysisPositionRequest)
 Q_DECLARE_METATYPE(tempo::gui::EngineOutputLine)
 Q_DECLARE_METATYPE(tempo::gui::EngineProbeResult)
 Q_DECLARE_METATYPE(tempo::tournament::TournamentSnapshot)
-Q_DECLARE_METATYPE(tempo::tournament::CompletedGame)
+Q_DECLARE_METATYPE(tempo::tournament::LiveGame)

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <map>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -10,11 +12,13 @@
 #include "gui/settings.hpp"
 #include "gui/sound_player.hpp"
 #include "gui/types.hpp"
+#include "pgn/pgn.hpp"
 
 class QLabel;
 class QDockWidget;
 class QSettings;
 class QThread;
+class QTimer;
 class QAction;
 class QMenu;
 class QTextEdit;
@@ -61,24 +65,42 @@ private:
     void saveEngineRegistry();
     void launchNewGameDialog();
     void launchNewTournamentDialog();
+    /// Ends the game, the tournament or the analysis that runs.
+    void leaveCurrentGame();
     void startGame(const tempo::gui::GameStartRequest& request);
     void enterIdleBoardDemo(const tempo::core::Board& board);
     void applyDemoMove(const tempo::core::Move& move);
     void applyOptimisticManagedMove(const tempo::core::Move& move);
     void resignCurrentSide();
+    void stopGame();
+    void takeBack();
+    void showGameEnd();
+    [[nodiscard]] bool gameIsRunning() const;
+    [[nodiscard]] bool confirm(const QString& title, const QString& question, const QString& action);
+    [[nodiscard]] QStringList engineNames() const;
     void startAnalysis();
     void stopAnalysis();
+    void changeAnalysis(int engine, int lines);
     void pushAnalysisPosition();
     void handleGameState(const tempo::gui::GameStateUpdate& update);
-    void handleTournamentSnapshot(const tempo::tournament::TournamentSnapshot& snapshot);
+    void handleTournamentSnapshot(quint64 tournamentId, const tempo::tournament::TournamentSnapshot& snapshot);
+    void handleLiveTournamentGame(quint64 tournamentId, const tempo::tournament::LiveGame& game);
     void showCompletedTournamentGame(int index);
+    void followTournamentGame(int gameId);
+    void showLiveTournamentGame();
+    void showTournamentPlayers(const tempo::tournament::GameSpec& spec);
     void appendEngineTranscript(const QString& line);
     void refreshView();
     void updatePlayerStrips(const tempo::core::Board& board);
+    void updateClocks();
     void rebuildHistory();
     void navigateToPly(int ply);
-    void updateStatus(const QString& lastError = {});
+    void updateStatus(const QString& message = {});
+    void showError(const QString& message);
+    void openPgn();
+    void showImportedGame(const tempo::pgn::ImportedGame& game);
     void exportPgn();
+    [[nodiscard]] std::string currentGameAsPgn() const;
     void copyEpd();
     [[nodiscard]] tempo::core::Board displayedBoard() const;
     [[nodiscard]] std::vector<tempo::core::Move> displayedHistory() const;
@@ -86,7 +108,7 @@ private:
     [[nodiscard]] bool currentGameIsHotseat() const;
     [[nodiscard]] bool latestPlySelected() const;
 
-    QSettings* settings_ = nullptr;
+    std::unique_ptr<QSettings> settings_;
     GuiPreferences preferences_;
     std::vector<tempo::engine::EngineDefinition> engines_;
     tempo::gui::GameStartRequest currentRequest_{};
@@ -95,6 +117,13 @@ private:
     std::vector<tempo::core::Board> history_;
     int currentPly_ = 0;
     int selectedTournamentGameIndex_ = -1;
+    /// The newest positions of the games that run, by game number.
+    std::map<int, tempo::tournament::LiveGame> liveTournamentGames_;
+    int followedGameId_ = -1;
+    quint64 gameId_ = 0;
+    quint64 tournamentId_ = 0;
+    std::optional<tempo::pgn::ImportedGame> importedGame_;
+    quint64 analysisSearchId_ = 0;
     bool analysisActive_ = false;
     bool currentBoardFlipped_ = false;
     bool tournamentMode_ = false;
@@ -110,6 +139,7 @@ private:
     QSize fittedWindowSize_;
     QByteArray defaultLayout_;
 
+    QTimer* clockTimer_ = nullptr;
     QThread* gameThread_ = nullptr;
     GameWorker* gameWorker_ = nullptr;
     QThread* tournamentThread_ = nullptr;
@@ -131,7 +161,10 @@ private:
     QAction* newGameAction_ = nullptr;
     QAction* newTournamentAction_ = nullptr;
     QAction* stopTournamentAction_ = nullptr;
+    QAction* openPgnAction_ = nullptr;
     QAction* exportPgnAction_ = nullptr;
+    QAction* takeBackAction_ = nullptr;
+    QAction* stopGameAction_ = nullptr;
     QAction* copyFenAction_ = nullptr;
     QAction* copyEpdAction_ = nullptr;
     QAction* positionEditorAction_ = nullptr;

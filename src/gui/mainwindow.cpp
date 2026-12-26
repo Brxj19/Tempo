@@ -1,6 +1,7 @@
 #include "gui/mainwindow.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <utility>
 
 #include <QAction>
@@ -10,12 +11,11 @@
 #include <QDialogButtonBox>
 #include <QDockWidget>
 #include <QFile>
-#include <QFileDialog>
 #include <QFormLayout>
-#include <QInputDialog>
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QScreen>
 #include <QSettings>
 #include <QStatusBar>
@@ -23,7 +23,6 @@
 #include <QTextEdit>
 #include <QTextCursor>
 #include <QTextDocument>
-#include <QTextStream>
 #include <QThread>
 #include <QTimer>
 #include <QToolBar>
@@ -32,6 +31,7 @@
 #include "core/notation.hpp"
 #include "core/variant.hpp"
 #include "engine/option.hpp"
+#include "engine/settings_store.hpp"
 #include "gui/analysis_worker.hpp"
 #include "gui/board/asset_search.hpp"
 #include "gui/board/board_stage.hpp"
@@ -43,7 +43,6 @@
 #include "gui/clock_text.hpp"
 #include "gui/dialogs/engine_manager_dialog.hpp"
 #include "gui/dialogs/new_game_dialog.hpp"
-#include "gui/dialogs/new_tournament_dialog.hpp"
 #include "gui/dialogs/position_editor_dialog.hpp"
 #include "gui/dialogs/preferences_dialog.hpp"
 #include "gui/game_worker.hpp"
@@ -54,7 +53,6 @@
 #include "gui/style_manager.hpp"
 #include "gui/tournament_worker.hpp"
 #include "gui/types.hpp"
-#include "pgn/pgn.hpp"
 
 namespace tempo::gui {
 namespace {
@@ -63,6 +61,7 @@ namespace {
 constexpr int kLayoutVersion = 2;
 constexpr QSize kDefaultWindowSize(1200, 780);
 constexpr int kMinimumSideWidth = 300;
+constexpr int kClockIntervalMs = 100;
 
 tempo::match::GameResult mapBoardResult(tempo::core::GameResult result) {
     using CoreResult = tempo::core::GameResult;
@@ -96,7 +95,7 @@ tempo::match::GameResult mapBoardResult(tempo::core::GameResult result) {
 
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent),
-      settings_(new QSettings("OpenAI", "Tempo", this)) {
+      settings_(tempo::engine::openSettings()) {
     registerGuiMetaTypes();
     preferences_ = loadPreferences(*settings_);
     loadEngineRegistry();
@@ -133,27 +132,15 @@ MainWindow::MainWindow(QWidget* parent)
 }
 
 MainWindow::~MainWindow() {
-    if (analysisWorker_ != nullptr) {
-        QMetaObject::invokeMethod(analysisWorker_, "stopAnalysis", Qt::QueuedConnection);
+    // Engines that think are told to stop first, so that no thread keeps the window waiting.
+    analysisWorker_->beginNextSearch();
+    gameWorker_->beginNextGame();
+    tournamentWorker_->beginNext();
+    for (QThread* thread : {analysisThread_, gameThread_, tournamentThread_}) {
+        thread->quit();
     }
-    if (gameWorker_ != nullptr) {
-        QMetaObject::invokeMethod(gameWorker_, "stopGame", Qt::QueuedConnection);
-    }
-    if (tournamentWorker_ != nullptr) {
-        QMetaObject::invokeMethod(tournamentWorker_, "stopTournament", Qt::QueuedConnection);
-    }
-
-    if (analysisThread_ != nullptr) {
-        analysisThread_->quit();
-        analysisThread_->wait();
-    }
-    if (tournamentThread_ != nullptr) {
-        tournamentThread_->quit();
-        tournamentThread_->wait();
-    }
-    if (gameThread_ != nullptr) {
-        gameThread_->quit();
-        gameThread_->wait();
+    for (QThread* thread : {analysisThread_, gameThread_, tournamentThread_}) {
+        thread->wait();
     }
 }
 
@@ -166,13 +153,16 @@ void MainWindow::createActions() {
     newGameAction_ = new QAction("New Game...", this);
     newTournamentAction_ = new QAction("New Tournament...", this);
     stopTournamentAction_ = new QAction("Stop Tournament", this);
+    openPgnAction_ = new QAction("Open PGN...", this);
     exportPgnAction_ = new QAction("Export PGN...", this);
+    takeBackAction_ = new QAction("Take Back Move", this);
+    stopGameAction_ = new QAction("Stop Game", this);
     copyFenAction_ = new QAction("Copy FEN", this);
     copyEpdAction_ = new QAction("Copy EPD", this);
     positionEditorAction_ = new QAction("Position Editor...", this);
     preferencesAction_ = new QAction("Preferences...", this);
     engineManagerAction_ = new QAction("Engine Manager...", this);
-    startAnalysisAction_ = new QAction("Start Analysis...", this);
+    startAnalysisAction_ = new QAction("Start Analysis", this);
     stopAnalysisAction_ = new QAction("Stop Analysis", this);
     resignAction_ = new QAction("Resign", this);
     flipBoardAction_ = new QAction("Flip Board", this);
@@ -191,6 +181,8 @@ void MainWindow::createActions() {
     stopAnalysisAction_->setShortcut(QKeySequence(Qt::SHIFT | Qt::CTRL | Qt::Key_A));
     resignAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_R));
     positionEditorAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));
+    openPgnAction_->setShortcut(QKeySequence::Open);
+    takeBackAction_->setShortcut(QKeySequence::Undo);
     exportPgnAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S));
     copyFenAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C));
     copyEpdAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_C));
@@ -202,7 +194,8 @@ void MainWindow::createActions() {
     lastMoveAction_->setShortcut(QKeySequence(Qt::Key_End));
 
     const QList<QAction*> allActions = {
-        newGameAction_, newTournamentAction_, stopTournamentAction_, exportPgnAction_,
+        newGameAction_, newTournamentAction_, stopTournamentAction_, openPgnAction_, exportPgnAction_,
+        takeBackAction_, stopGameAction_,
         copyFenAction_, copyEpdAction_, positionEditorAction_, preferencesAction_,
         engineManagerAction_, startAnalysisAction_, stopAnalysisAction_, resignAction_, flipBoardAction_,
         resetLayoutAction_, shortcutsAction_, firstMoveAction_, previousMoveAction_,
@@ -228,10 +221,12 @@ void MainWindow::createActions() {
     connect(newGameAction_, &QAction::triggered, this, &MainWindow::launchNewGameDialog);
     connect(newTournamentAction_, &QAction::triggered, this, &MainWindow::launchNewTournamentDialog);
     connect(stopTournamentAction_, &QAction::triggered, this, [this]() {
-        if (tournamentWorker_ != nullptr) {
-            QMetaObject::invokeMethod(tournamentWorker_, "stopTournament", Qt::QueuedConnection);
-        }
+        tournamentWorker_->beginNext();
+        updateStatus("Stopping the tournament");
     });
+    connect(openPgnAction_, &QAction::triggered, this, &MainWindow::openPgn);
+    connect(takeBackAction_, &QAction::triggered, this, &MainWindow::takeBack);
+    connect(stopGameAction_, &QAction::triggered, this, &MainWindow::stopGame);
     connect(engineManagerAction_, &QAction::triggered, this, [this]() {
         const std::size_t beforeCount = engines_.size();
         EngineManagerDialog dialog(engines_, this);
@@ -261,6 +256,10 @@ void MainWindow::createActions() {
         }
         const auto start = dialog.startPosition();
         if (!start.hasValue()) {
+            return;
+        }
+        if (!managedGameActive_) {
+            enterIdleBoardDemo(start.value().board);
             return;
         }
         auto request = currentRequest_;
@@ -307,18 +306,25 @@ void MainWindow::createMenus() {
     auto* fileMenu = menuBar()->addMenu("&File");
     fileMenu->addAction(newGameAction_);
     fileMenu->addAction(newTournamentAction_);
-    fileMenu->addAction(stopTournamentAction_);
+    fileMenu->addSeparator();
+    fileMenu->addAction(openPgnAction_);
     fileMenu->addAction(exportPgnAction_);
     fileMenu->addAction(copyFenAction_);
     fileMenu->addAction(copyEpdAction_);
     fileMenu->addSeparator();
     fileMenu->addAction("Quit", this, &QWidget::close);
 
+    auto* gameMenu = menuBar()->addMenu("&Game");
+    gameMenu->addAction(takeBackAction_);
+    gameMenu->addAction(resignAction_);
+    gameMenu->addAction(stopGameAction_);
+    gameMenu->addSeparator();
+    gameMenu->addAction(stopTournamentAction_);
+
     auto* enginesMenu = menuBar()->addMenu("&Engines");
     enginesMenu->addAction(engineManagerAction_);
     enginesMenu->addAction(startAnalysisAction_);
     enginesMenu->addAction(stopAnalysisAction_);
-    enginesMenu->addAction(resignAction_);
 
     viewMenu_ = menuBar()->addMenu("&View");
     viewMenu_->addAction(flipBoardAction_);
@@ -435,6 +441,8 @@ void MainWindow::createDocks() {
     connect(moveListPanel_, &MoveListPanel::plySelected, this, &MainWindow::navigateToPly);
     connect(moveListPanel_, &MoveListPanel::newGameRequested, this, &MainWindow::launchNewGameDialog);
     connect(tournamentPanel_, &TournamentPanel::completedGameSelected, this, &MainWindow::showCompletedTournamentGame);
+    connect(tournamentPanel_, &TournamentPanel::runningGameSelected, this, &MainWindow::followTournamentGame);
+    connect(engineOutputPanel_, &EngineOutputPanel::analysisChanged, this, &MainWindow::changeAnalysis);
     connect(engineOutputPanel_, &EngineOutputPanel::actionRequested, this, [this]() {
         if (analysisActive_) {
             stopAnalysisAction_->trigger();
@@ -451,17 +459,20 @@ void MainWindow::createWorkers() {
     gameWorker_ = new GameWorker;
     gameWorker_->moveToThread(gameThread_);
     connect(gameThread_, &QThread::finished, gameWorker_, &QObject::deleteLater);
-    connect(gameWorker_, &GameWorker::stateUpdated, this, &MainWindow::handleGameState, Qt::QueuedConnection);
+    connect(gameWorker_, &GameWorker::stateUpdated, this, [this](const tempo::gui::GameStateUpdate& update) {
+        // A game that was left can still send its end.
+        if (managedGameActive_ && update.gameId == gameId_) {
+            handleGameState(update);
+        }
+    }, Qt::QueuedConnection);
     connect(gameWorker_, &GameWorker::engineOutputUpdated, this, [this](const tempo::gui::EngineOutputLine& line) {
-        if (!analysisActive_) {
+        if (!analysisActive_ && line.searchId == gameId_) {
             engineOutputPanel_->updateLine(line);
         }
     }, Qt::QueuedConnection);
     connect(gameWorker_, &GameWorker::engineTranscriptLine, this, &MainWindow::appendEngineTranscript, Qt::QueuedConnection);
     connect(gameWorker_, &GameWorker::statusMessage, this, &MainWindow::updateStatus, Qt::QueuedConnection);
-    connect(gameWorker_, &GameWorker::pgnExported, this, [this](const QString&) {
-        updateStatus("PGN exported");
-    }, Qt::QueuedConnection);
+    connect(gameWorker_, &GameWorker::errorMessage, this, &MainWindow::showError, Qt::QueuedConnection);
     gameThread_->start();
 
     tournamentThread_ = new QThread(this);
@@ -469,6 +480,7 @@ void MainWindow::createWorkers() {
     tournamentWorker_->moveToThread(tournamentThread_);
     connect(tournamentThread_, &QThread::finished, tournamentWorker_, &QObject::deleteLater);
     connect(tournamentWorker_, &TournamentWorker::snapshotUpdated, this, &MainWindow::handleTournamentSnapshot, Qt::QueuedConnection);
+    connect(tournamentWorker_, &TournamentWorker::gameUpdated, this, &MainWindow::handleLiveTournamentGame, Qt::QueuedConnection);
     connect(tournamentWorker_, &TournamentWorker::statusMessage, this, &MainWindow::updateStatus, Qt::QueuedConnection);
     tournamentThread_->start();
 
@@ -477,7 +489,7 @@ void MainWindow::createWorkers() {
     analysisWorker_->moveToThread(analysisThread_);
     connect(analysisThread_, &QThread::finished, analysisWorker_, &QObject::deleteLater);
     connect(analysisWorker_, &AnalysisWorker::engineOutputUpdated, this, [this](const tempo::gui::EngineOutputLine& line) {
-        if (analysisActive_) {
+        if (analysisActive_ && line.searchId == analysisSearchId_) {
             engineOutputPanel_->updateLine(line);
             if (line.multiPv == 1 && line.whiteScore.has_value()) {
                 boardStage_->evalBar()->setScore(*line.whiteScore);
@@ -485,12 +497,20 @@ void MainWindow::createWorkers() {
         }
     }, Qt::QueuedConnection);
     connect(analysisWorker_, &AnalysisWorker::engineTranscriptLine, this, &MainWindow::appendEngineTranscript, Qt::QueuedConnection);
-    connect(analysisWorker_, &AnalysisWorker::statusMessage, this, &MainWindow::updateStatus, Qt::QueuedConnection);
+    connect(analysisWorker_, &AnalysisWorker::errorMessage, this, [this](const QString& message) {
+        stopAnalysis();
+        showError(message);
+    }, Qt::QueuedConnection);
     analysisThread_->start();
+
+    clockTimer_ = new QTimer(this);
+    clockTimer_->setInterval(kClockIntervalMs);
+    connect(clockTimer_, &QTimer::timeout, this, &MainWindow::updateClocks);
+    clockTimer_->start();
 
     connect(boardWidget_, &BoardWidget::moveRequested, this, [this](const tempo::core::Move& move, bool) {
         if (!latestPlySelected()) {
-            updateStatus("Navigate to the latest move to continue playing");
+            showError("Go to the latest move to continue the game");
             return;
         }
         if (!managedGameActive_) {
@@ -499,7 +519,7 @@ void MainWindow::createWorkers() {
         }
         const bool hotseatGame = currentGameIsHotseat();
         if (!latestGameState_.interactive && !hotseatGame) {
-            updateStatus("Wait for the engine or stop analysis before moving");
+            showError("The engine is to move");
             return;
         }
         applyOptimisticManagedMove(move);
@@ -521,6 +541,8 @@ void MainWindow::restoreWindowState() {
     if (!restoreState(settings_->value("gui/state").toByteArray(), kLayoutVersion)) {
         resetSidePanelsOnShow_ = true;
     }
+    // It comes with the next tournament.
+    tournamentDock_->hide();
 }
 
 void MainWindow::saveWindowState() {
@@ -648,7 +670,7 @@ void MainWindow::loadEngineRegistry() {
 
     auto loaded = tempo::engine::EngineRegistry::load(path.toStdString());
     if (!loaded.hasValue()) {
-        updateStatus(QString::fromStdString(loaded.error()));
+        showError(QString::fromStdString(loaded.error()));
         return;
     }
     engines_ = loaded.value();
@@ -657,19 +679,11 @@ void MainWindow::loadEngineRegistry() {
 void MainWindow::saveEngineRegistry() {
     std::string errorMessage;
     if (!tempo::engine::EngineRegistry::save(engines_, engineRegistryPath(*settings_).toStdString(), &errorMessage)) {
-        updateStatus(QString::fromStdString(errorMessage));
+        showError(QString::fromStdString(errorMessage));
     }
 }
 
 void MainWindow::launchNewGameDialog() {
-    stopAnalysis();
-    tournamentMode_ = false;
-    latestTournamentSnapshot_ = {};
-    selectedTournamentGameIndex_ = -1;
-    if (tournamentWorker_ != nullptr) {
-        QMetaObject::invokeMethod(tournamentWorker_, "stopTournament", Qt::QueuedConnection);
-    }
-
     NewGameDialog dialog(preferences_, engines_, this);
     if (dialog.exec() != QDialog::Accepted) {
         return;
@@ -688,62 +702,37 @@ void MainWindow::launchNewGameDialog() {
     startGame(request);
 }
 
-void MainWindow::launchNewTournamentDialog() {
+void MainWindow::leaveCurrentGame() {
     stopAnalysis();
-    if (gameWorker_ != nullptr) {
-        QMetaObject::invokeMethod(gameWorker_, "stopGame", Qt::QueuedConnection);
-    }
-
-    NewTournamentDialog dialog(preferences_, engines_, this);
-    if (dialog.exec() != QDialog::Accepted) {
-        return;
-    }
-    const auto config = dialog.buildConfig();
-    if (!config.hasValue()) {
-        return;
-    }
-
-    tournamentMode_ = true;
+    gameId_ = gameWorker_->beginNextGame();
+    tournamentWorker_->beginNext();
     managedGameActive_ = false;
+    tournamentMode_ = false;
     latestTournamentSnapshot_ = {};
-    latestGameState_ = {};
+    tournamentPanel_->setSnapshot(latestTournamentSnapshot_);
+    tournamentDock_->hide();
+    liveTournamentGames_.clear();
+    followedGameId_ = -1;
     selectedTournamentGameIndex_ = -1;
-    history_.clear();
-    boardWidget_->setLegalMoves({});
-    moveListPanel_->setMoves({});
-    engineOutputPanel_->clearLines();
-    if (transcriptPanel_ != nullptr) {
-        transcriptPanel_->clear();
-    }
-
-    tempo::gui::TournamentStartRequest request;
-    request.config = config.value();
-    QMetaObject::invokeMethod(
-        tournamentWorker_,
-        "startTournament",
-        Qt::QueuedConnection,
-        Q_ARG(tempo::gui::TournamentStartRequest, request));
-    tournamentDock_->show();
-    tournamentDock_->raise();
-    resizeDocks({moveDock_, tournamentDock_}, {1, 2}, Qt::Vertical);
-    updateStatus("Tournament started");
+    latestGameState_ = {};
+    importedGame_.reset();
 }
 
 void MainWindow::startGame(const tempo::gui::GameStartRequest& request) {
+    leaveCurrentGame();
     managedGameActive_ = true;
-    tournamentMode_ = false;
     currentRequest_ = request;
+    currentRequest_.id = gameId_;
+    latestGameState_.snapshot.board = request.startPosition.board;
     currentPly_ = 0;
     lastObservedMoveCount_ = 0;
     whiteLowTimeAlerted_ = false;
     blackLowTimeAlerted_ = false;
     gameEndPromptShown_ = false;
-    QMetaObject::invokeMethod(analysisWorker_, "stopAnalysis", Qt::QueuedConnection);
     engineOutputPanel_->clearLines();
     if (transcriptPanel_ != nullptr) {
         transcriptPanel_->clear();
     }
-    analysisActive_ = false;
 
     tempo::core::Color humanSide = tempo::core::Color::White;
     if (currentGameHasSingleHuman(&humanSide)) {
@@ -758,16 +747,13 @@ void MainWindow::startGame(const tempo::gui::GameStartRequest& request) {
         gameWorker_,
         "startGame",
         Qt::QueuedConnection,
-        Q_ARG(tempo::gui::GameStartRequest, request));
+        Q_ARG(tempo::gui::GameStartRequest, currentRequest_));
+    refreshView();
     soundPlayer_.play(SoundCue::GameStart);
 }
 
 void MainWindow::enterIdleBoardDemo(const tempo::core::Board& board) {
-    managedGameActive_ = false;
-    tournamentMode_ = false;
-    analysisActive_ = false;
-    selectedTournamentGameIndex_ = -1;
-    latestTournamentSnapshot_ = {};
+    leaveCurrentGame();
     currentPly_ = 0;
     lastObservedMoveCount_ = 0;
     gameEndPromptShown_ = false;
@@ -792,14 +778,9 @@ void MainWindow::enterIdleBoardDemo(const tempo::core::Board& board) {
 }
 
 void MainWindow::applyDemoMove(const tempo::core::Move& move) {
-    if (analysisActive_) {
-        updateStatus("Stop the analysis before moving pieces");
-        return;
-    }
-
     tempo::core::Board board = displayedBoard();
     if (!board.isLegal(move)) {
-        updateStatus("That move is not legal in the current position");
+        showError("That move is not legal in the current position");
         return;
     }
 
@@ -820,6 +801,7 @@ void MainWindow::applyDemoMove(const tempo::core::Move& move) {
     update.engineTurn = false;
     update.legalMoves = update.interactive ? board.legalMoves() : std::vector<tempo::core::Move>{};
     handleGameState(update);
+    pushAnalysisPosition();
 }
 
 void MainWindow::applyOptimisticManagedMove(const tempo::core::Move& move) {
@@ -840,6 +822,15 @@ void MainWindow::applyOptimisticManagedMove(const tempo::core::Move& move) {
     update.snapshot.moves.push_back(record);
     update.snapshot.board = board;
     update.snapshot.result = mapBoardResult(board.result());
+    // The other clock runs from now on, before the answer of the worker arrives.
+    update.snapshot.whiteClock = tempo::match::liveClock(latestGameState_.snapshot, tempo::core::Color::White);
+    update.snapshot.blackClock = tempo::match::liveClock(latestGameState_.snapshot, tempo::core::Color::Black);
+    update.snapshot.takenAt = std::chrono::steady_clock::now();
+    update.snapshot.clockRunningFor.reset();
+    if (update.snapshot.result.outcome == tempo::match::GameOutcome::Ongoing) {
+        update.snapshot.clockRunningFor = board.sideToMove();
+    }
+    update.canTakeBack = false;
 
     const bool whiteHuman = currentRequest_.white.kind == tempo::match::PlayerKind::Human;
     const bool blackHuman = currentRequest_.black.kind == tempo::match::PlayerKind::Human;
@@ -857,80 +848,113 @@ void MainWindow::applyOptimisticManagedMove(const tempo::core::Move& move) {
     handleGameState(update);
 }
 
-void MainWindow::resignCurrentSide() {
-    if (!managedGameActive_ || tournamentMode_) {
-        updateStatus("Resign is available during a live game");
-        return;
-    }
-    if (!latestPlySelected()) {
-        updateStatus("Navigate back to the live position before resigning");
-        return;
-    }
-    if (latestGameState_.snapshot.result.outcome != tempo::match::GameOutcome::Ongoing) {
-        updateStatus("The current game has already finished");
-        return;
-    }
-
-    QMetaObject::invokeMethod(
-        gameWorker_,
-        "resign",
-        Qt::QueuedConnection,
-        Q_ARG(tempo::core::Color, displayedBoard().sideToMove()));
+bool MainWindow::gameIsRunning() const {
+    return managedGameActive_ && latestGameState_.snapshot.result.outcome == tempo::match::GameOutcome::Ongoing;
 }
 
-void MainWindow::startAnalysis() {
-    if (engines_.empty()) {
-        engineOutputPanel_->setStatusMessage("No engines registered. Add one in Engine Manager to analyze.");
-        QMessageBox::information(this, "No Engines", "Register an engine first.");
+bool MainWindow::confirm(const QString& title, const QString& question, const QString& action) {
+    QMessageBox box(QMessageBox::Question, title, question, QMessageBox::Cancel, this);
+    QPushButton* yes = box.addButton(action, QMessageBox::AcceptRole);
+    box.setDefaultButton(QMessageBox::Cancel);
+    box.exec();
+    return box.clickedButton() == yes;
+}
+
+void MainWindow::resignCurrentSide() {
+    const quint64 game = gameId_;
+    if (!gameIsRunning() || !confirm("Resign", "Do you want to give up this game?", "Resign")) {
+        return;
+    }
+    // Against an engine it is always the person who resigns, also while the engine thinks.
+    tempo::core::Color side = latestGameState_.snapshot.board.sideToMove();
+    static_cast<void>(currentGameHasSingleHuman(&side));
+    if (gameIsRunning() && game == gameId_) {
+        gameWorker_->requestResignation(side);
+    }
+}
+
+void MainWindow::stopGame() {
+    const quint64 game = gameId_;
+    if (gameIsRunning() && confirm("Stop Game", "Do you want to stop this game without a result?", "Stop Game") &&
+        gameIsRunning() && game == gameId_) {
+        gameWorker_->requestStop();
+    }
+}
+
+void MainWindow::takeBack() {
+    if (managedGameActive_) {
+        if (latestGameState_.canTakeBack) {
+            QMetaObject::invokeMethod(gameWorker_, "takeBack", Qt::QueuedConnection);
+        }
+        return;
+    }
+    if (tournamentMode_ || latestGameState_.snapshot.moves.empty()) {
         return;
     }
 
-    if (managedGameActive_ &&
-        latestGameState_.snapshot.result.outcome == tempo::match::GameOutcome::Ongoing &&
-        (latestGameState_.interactive || latestGameState_.engineTurn)) {
-        QMessageBox::information(this, "Analysis", "Stop the current game or navigate away from the live position before starting analysis.");
-        return;
+    tempo::gui::GameStateUpdate update = latestGameState_;
+    update.snapshot.moves.pop_back();
+    tempo::core::Board board = currentRequest_.startPosition.board;
+    for (const tempo::match::MoveRecord& record : update.snapshot.moves) {
+        board.makeMove(record.move);
     }
+    update.snapshot.board = board;
+    update.snapshot.result = mapBoardResult(board.result());
+    update.interactive = update.snapshot.result.outcome == tempo::match::GameOutcome::Ongoing;
+    update.legalMoves = board.legalMoves();
+    handleGameState(update);
+    pushAnalysisPosition();
+}
 
+QStringList MainWindow::engineNames() const {
     QStringList names;
     for (const auto& engine : engines_) {
         names.push_back(QString::fromStdString(engine.name.empty() ? engine.detectedName : engine.name));
     }
+    return names;
+}
 
-    bool ok = false;
-    const QString name = QInputDialog::getItem(this, "Start Analysis", "Engine", names, 0, false, &ok);
-    if (!ok || name.isEmpty()) {
+void MainWindow::startAnalysis() {
+    if (engines_.empty()) {
+        engineManagerAction_->trigger();
         return;
     }
-    const int multiPv = QInputDialog::getInt(this, "Start Analysis", "MultiPV", 3, 1, 4, 1, &ok);
-    if (!ok) {
-        return;
-    }
-
-    auto it = std::find_if(engines_.begin(), engines_.end(), [&](const tempo::engine::EngineDefinition& engine) {
-        const QString engineName = QString::fromStdString(engine.name.empty() ? engine.detectedName : engine.name);
-        return engineName == name;
-    });
-    if (it == engines_.end()) {
+    if (gameIsRunning()) {
+        QMessageBox::information(
+            this, "Analysis", "An engine can't help during a game. Finish the game or stop it first.");
         return;
     }
 
+    // The engine and the number of lines of the last time. Both can be changed in the engine panel.
+    const int engine = std::max(0, static_cast<int>(engineNames().indexOf(preferences_.analysisEngine)));
     analysisActive_ = true;
+    engineOutputPanel_->showAnalysisChoices(engineNames(), engine, preferences_.analysisLines);
     engineOutputPanel_->clearLines();
     if (transcriptPanel_ != nullptr) {
         transcriptPanel_->clear();
     }
     tempo::gui::AnalysisStartRequest request;
-    request.engine = *it;
-    request.multiPv = multiPv;
+    request.engine = engines_[static_cast<std::size_t>(engine)];
+    request.multiPv = preferences_.analysisLines;
+    analysisWorker_->beginNextSearch();
     QMetaObject::invokeMethod(
         analysisWorker_,
         "startAnalysis",
         Qt::QueuedConnection,
         Q_ARG(tempo::gui::AnalysisStartRequest, request));
     pushAnalysisPosition();
-    updateStatus("Analysis started");
     refreshView();
+}
+
+void MainWindow::changeAnalysis(int engine, int lines) {
+    if (engine >= 0 && engine < static_cast<int>(engines_.size())) {
+        preferences_.analysisEngine = engineNames().at(engine);
+    }
+    preferences_.analysisLines = lines;
+    savePreferences(*settings_, preferences_);
+    if (analysisActive_) {
+        startAnalysis();
+    }
 }
 
 void MainWindow::stopAnalysis() {
@@ -939,8 +963,9 @@ void MainWindow::stopAnalysis() {
     }
     analysisActive_ = false;
     engineOutputPanel_->clearLines();
+    engineOutputPanel_->hideAnalysisChoices();
+    analysisSearchId_ = analysisWorker_->beginNextSearch();
     QMetaObject::invokeMethod(analysisWorker_, "stopAnalysis", Qt::QueuedConnection);
-    updateStatus("Analysis stopped");
     refreshView();
 }
 
@@ -949,7 +974,9 @@ void MainWindow::pushAnalysisPosition() {
         return;
     }
 
+    analysisSearchId_ = analysisWorker_->beginNextSearch();
     tempo::gui::AnalysisPositionRequest request;
+    request.id = analysisSearchId_;
     request.board = displayedBoard();
     request.history = displayedHistory();
     engineOutputPanel_->clearLines();
@@ -983,25 +1010,6 @@ void MainWindow::handleGameState(const tempo::gui::GameStateUpdate& update) {
         }
     }
 
-    const bool whiteLow = latestGameState_.snapshot.whiteClock.remainingMs > 0 &&
-        latestGameState_.snapshot.whiteClock.remainingMs <= preferences_.lowTimeWarningSeconds * 1000;
-    const bool blackLow = latestGameState_.snapshot.blackClock.remainingMs > 0 &&
-        latestGameState_.snapshot.blackClock.remainingMs <= preferences_.lowTimeWarningSeconds * 1000;
-    if (whiteLow && !whiteLowTimeAlerted_) {
-        soundPlayer_.play(SoundCue::LowTime);
-        whiteLowTimeAlerted_ = true;
-    }
-    if (blackLow && !blackLowTimeAlerted_) {
-        soundPlayer_.play(SoundCue::LowTime);
-        blackLowTimeAlerted_ = true;
-    }
-    if (!whiteLow) {
-        whiteLowTimeAlerted_ = false;
-    }
-    if (!blackLow) {
-        blackLowTimeAlerted_ = false;
-    }
-
     if (previousState.snapshot.result.outcome == tempo::match::GameOutcome::Ongoing &&
         latestGameState_.snapshot.result.outcome != tempo::match::GameOutcome::Ongoing) {
         soundPlayer_.play(
@@ -1016,70 +1024,25 @@ void MainWindow::handleGameState(const tempo::gui::GameStateUpdate& update) {
         previousState.snapshot.result.outcome == tempo::match::GameOutcome::Ongoing &&
         latestGameState_.snapshot.result.outcome != tempo::match::GameOutcome::Ongoing) {
         gameEndPromptShown_ = true;
-        QTimer::singleShot(0, this, [this]() {
-            const QString reason = QString::fromStdString(latestGameState_.snapshot.result.reason);
-            const auto button = QMessageBox::question(
-                this,
-                "Game Complete",
-                reason.isEmpty()
-                    ? QStringLiteral("Open this game in analysis mode?")
-                    : reason + "\n\nOpen this game in analysis mode?",
-                QMessageBox::Yes | QMessageBox::No,
-                QMessageBox::Yes);
-            if (button == QMessageBox::Yes) {
-                if (engines_.empty()) {
-                    updateStatus("Register an engine first to analyze the finished game");
-                    engineManagerAction_->trigger();
-                } else {
-                    startAnalysis();
-                }
-            }
-        });
+        if (latestGameState_.snapshot.result.termination != tempo::match::GameTermination::Stopped) {
+            QTimer::singleShot(0, this, &MainWindow::showGameEnd);
+        }
     }
 }
 
-void MainWindow::handleTournamentSnapshot(const tempo::tournament::TournamentSnapshot& snapshot) {
-    latestTournamentSnapshot_ = snapshot;
-    if (tournamentPanel_ != nullptr) {
-        tournamentPanel_->setSnapshot(snapshot);
+void MainWindow::showGameEnd() {
+    QMessageBox box(
+        QMessageBox::NoIcon,
+        "Game Over",
+        QString::fromStdString(latestGameState_.snapshot.result.reason),
+        QMessageBox::Close,
+        this);
+    QPushButton* analyse = engines_.empty() ? nullptr : box.addButton("Analyse", QMessageBox::ActionRole);
+    box.setDefaultButton(QMessageBox::Close);
+    box.exec();
+    if (analyse != nullptr && box.clickedButton() == analyse) {
+        startAnalysis();
     }
-    if (selectedTournamentGameIndex_ < 0 && !snapshot.completedGames.empty()) {
-        showCompletedTournamentGame(static_cast<int>(snapshot.completedGames.size()) - 1);
-    }
-    if (!snapshot.statusMessage.empty()) {
-        updateStatus(QString::fromStdString(snapshot.statusMessage));
-    } else {
-        updateStatus("Tournament running");
-    }
-}
-
-void MainWindow::showCompletedTournamentGame(int index) {
-    if (index < 0 || index >= static_cast<int>(latestTournamentSnapshot_.completedGames.size())) {
-        return;
-    }
-
-    selectedTournamentGameIndex_ = index;
-    managedGameActive_ = false;
-    const auto& completed = latestTournamentSnapshot_.completedGames[static_cast<std::size_t>(index)];
-    currentRequest_.white.kind = tempo::match::PlayerKind::Engine;
-    currentRequest_.white.name = latestTournamentSnapshot_.config.participants[static_cast<std::size_t>(completed.whiteParticipantIndex)].name;
-    currentRequest_.black.kind = tempo::match::PlayerKind::Engine;
-    currentRequest_.black.name = latestTournamentSnapshot_.config.participants[static_cast<std::size_t>(completed.blackParticipantIndex)].name;
-    currentRequest_.startPosition = completed.startPosition;
-
-    latestGameState_ = {};
-    latestGameState_.snapshot.moves = completed.moves;
-    latestGameState_.snapshot.result = completed.result;
-    latestGameState_.snapshot.openingSource = completed.startPosition.openingSource;
-    tempo::core::Board board = completed.startPosition.board;
-    for (const auto& move : completed.moves) {
-        board.makeMove(move.move);
-    }
-    latestGameState_.snapshot.board = board;
-    latestGameState_.interactive = false;
-    latestGameState_.engineTurn = false;
-    currentPly_ = static_cast<int>(completed.moves.size());
-    refreshView();
 }
 
 void MainWindow::appendEngineTranscript(const QString& line) {
@@ -1104,11 +1067,10 @@ void MainWindow::refreshView() {
         managedGameActive_ &&
         currentGameIsHotseat() &&
         latestPlySelected() &&
-        !analysisActive_ &&
         latestGameState_.snapshot.result.outcome == tempo::match::GameOutcome::Ongoing;
     const bool boardInteractive =
         hotseatInteractive ||
-        (latestPlySelected() && latestGameState_.interactive && !analysisActive_);
+        (latestPlySelected() && latestGameState_.interactive);
     boardWidget_->setBoard(board);
     boardWidget_->setInteractionMode(BoardWidget::InteractionMode::Play);
     boardWidget_->setInteractive(boardInteractive);
@@ -1151,6 +1113,11 @@ void MainWindow::refreshView() {
 
     boardStage_->evalBar()->setFlipped(currentBoardFlipped_);
     boardStage_->evalBar()->setVisible(analysisActive_);
+    takeBackAction_->setEnabled(
+        managedGameActive_ ? latestGameState_.canTakeBack
+                           : !tournamentMode_ && !latestGameState_.snapshot.moves.empty());
+    stopGameAction_->setEnabled(gameIsRunning());
+    stopTournamentAction_->setEnabled(tournamentMode_ && !latestTournamentSnapshot_.finished);
     startAnalysisAction_->setVisible(!analysisActive_);
     stopAnalysisAction_->setVisible(analysisActive_);
     const int moveCount = static_cast<int>(latestGameState_.snapshot.moves.size());
@@ -1159,8 +1126,6 @@ void MainWindow::refreshView() {
     nextMoveAction_->setEnabled(currentPly_ < moveCount);
     lastMoveAction_->setEnabled(currentPly_ < moveCount);
 
-    const bool gameRunning = managedGameActive_ &&
-        latestGameState_.snapshot.result.outcome == tempo::match::GameOutcome::Ongoing;
     if (analysisActive_) {
         engineOutputPanel_->setStatusMessage("The engine is analysing this position...");
         engineOutputPanel_->setActionButton({});
@@ -1170,7 +1135,7 @@ void MainWindow::refreshView() {
     } else if (latestGameState_.engineTurn) {
         engineOutputPanel_->setStatusMessage("The engine is thinking...");
         engineOutputPanel_->setActionButton({});
-    } else if (gameRunning || tournamentMode_) {
+    } else if (gameIsRunning() || tournamentMode_) {
         engineOutputPanel_->setStatusMessage("The engine's thoughts appear here while it plays.");
         engineOutputPanel_->setActionButton({});
     } else {
@@ -1178,36 +1143,42 @@ void MainWindow::refreshView() {
         engineOutputPanel_->setActionButton("Analyse");
     }
 
-    resignAction_->setEnabled(
-        managedGameActive_ &&
-        !analysisActive_ &&
-        latestPlySelected() &&
-        latestGameState_.snapshot.result.outcome == tempo::match::GameOutcome::Ongoing);
+    const bool personPlays = currentGameHasSingleHuman() || currentGameIsHotseat();
+    resignAction_->setEnabled(gameIsRunning() && personPlays);
 
     updateStatus();
 }
 
 void MainWindow::updatePlayerStrips(const tempo::core::Board& board) {
-    const bool running = managedGameActive_ &&
-        latestGameState_.snapshot.result.outcome == tempo::match::GameOutcome::Ongoing;
-    const tempo::core::Color liveSide = latestGameState_.snapshot.board.sideToMove();
-    const int lowTimeMs = preferences_.lowTimeWarningSeconds * 1000;
-
     const auto fill = [&](PlayerStrip* strip, tempo::core::Color color) {
         const bool white = color == tempo::core::Color::White;
         const std::string& name = white ? currentRequest_.white.name : currentRequest_.black.name;
-        const tempo::match::ClockState& clock =
-            white ? latestGameState_.snapshot.whiteClock : latestGameState_.snapshot.blackClock;
         strip->setPlayer(name.empty() ? QString(white ? "White" : "Black") : QString::fromStdString(name), color);
         strip->setMaterial(materialBalance(board, color));
-        strip->setClock(
-            clockText(clock),
-            running && liveSide == color,
-            clock.remainingMs.has_value() && *clock.remainingMs <= lowTimeMs);
     };
     using tempo::core::Color;
     fill(boardStage_->topStrip(), currentBoardFlipped_ ? Color::White : Color::Black);
     fill(boardStage_->bottomStrip(), currentBoardFlipped_ ? Color::Black : Color::White);
+    updateClocks();
+}
+
+void MainWindow::updateClocks() {
+    using tempo::core::Color;
+    const tempo::match::GameSnapshot& snapshot = latestGameState_.snapshot;
+    const int lowTimeMs = preferences_.lowTimeWarningSeconds * 1000;
+    const auto show = [&](PlayerStrip* strip, Color color, bool& alerted) {
+        const tempo::match::ClockState clock = tempo::match::liveClock(snapshot, color);
+        const bool low = clock.remainingMs.has_value() && *clock.remainingMs <= lowTimeMs;
+        strip->setClock(clockText(clock), snapshot.clockRunningFor == color, low);
+        if (low && !alerted && gameIsRunning()) {
+            soundPlayer_.play(SoundCue::LowTime);
+        }
+        alerted = low;
+    };
+    PlayerStrip* top = boardStage_->topStrip();
+    PlayerStrip* bottom = boardStage_->bottomStrip();
+    show(currentBoardFlipped_ ? top : bottom, Color::White, whiteLowTimeAlerted_);
+    show(currentBoardFlipped_ ? bottom : top, Color::Black, blackLowTimeAlerted_);
 }
 
 void MainWindow::rebuildHistory() {
@@ -1241,10 +1212,14 @@ void MainWindow::navigateToPly(int ply) {
     pushAnalysisPosition();
 }
 
-void MainWindow::updateStatus(const QString& lastError) {
-    if (!lastError.isEmpty()) {
-        statusBar()->showMessage(lastError, 5000);
-        soundPlayer_.play(SoundCue::Error);
+void MainWindow::showError(const QString& message) {
+    soundPlayer_.play(SoundCue::Error);
+    updateStatus(message);
+}
+
+void MainWindow::updateStatus(const QString& message) {
+    if (!message.isEmpty()) {
+        statusBar()->showMessage(message, 5000);
     }
 
     if (latestGameState_.snapshot.result.outcome == tempo::match::GameOutcome::Ongoing) {
@@ -1264,36 +1239,6 @@ void MainWindow::updateStatus(const QString& lastError) {
     } else {
         stateLabel_->setText("Ready");
     }
-}
-
-void MainWindow::exportPgn() {
-    const QString path = QFileDialog::getSaveFileName(this, "Export PGN", {}, "PGN Files (*.pgn)");
-    if (path.isEmpty()) {
-        return;
-    }
-
-    if (tournamentMode_ &&
-        selectedTournamentGameIndex_ >= 0 &&
-        selectedTournamentGameIndex_ < static_cast<int>(latestTournamentSnapshot_.completedGames.size())) {
-        QFile file(path);
-        if (file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
-            file.write(QByteArray::fromStdString(
-                latestTournamentSnapshot_.completedGames[static_cast<std::size_t>(selectedTournamentGameIndex_)].pgn));
-            updateStatus("Tournament game PGN exported");
-        }
-        return;
-    }
-
-    QMetaObject::invokeMethod(
-        gameWorker_,
-        "exportPgn",
-        Qt::QueuedConnection,
-        Q_ARG(QString, path));
-}
-
-void MainWindow::copyEpd() {
-    QApplication::clipboard()->setText(QString::fromStdString(tempo::pgn::writeEpd(displayedBoard())));
-    updateStatus("Current EPD copied to clipboard");
 }
 
 tempo::core::Board MainWindow::displayedBoard() const {

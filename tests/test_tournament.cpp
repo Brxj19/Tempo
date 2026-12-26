@@ -1,5 +1,8 @@
+#include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -111,6 +114,28 @@ TEST(TournamentRunnerTest, UsesConfiguredConcurrencyAndCompletesGames) {
     EXPECT_TRUE(tournament.snapshot().finished);
     EXPECT_EQ(tournament.snapshot().completedGamesCount, 6);
     EXPECT_GE(maxRunning, 2);
+}
+
+// REQ-GUI-03c: Stop Tournament works while engines think, and half games are not counted.
+TEST(TournamentRunnerTest, StopEndsRunningGamesAtOnce) {
+    TournamentConfig config = makeTournamentConfig(3, "thinks_until_stop");
+    for (TournamentParticipant& participant : config.participants) {
+        participant.engine.timeoutPolicy.searchMs = 20000;
+    }
+    Tournament tournament;
+    std::atomic<int> liveUpdates{0};
+    tournament.gameUpdated.connect([&](const LiveGame&) { ++liveUpdates; });
+    std::thread runner([&] { tournament.start(config); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    const auto asked = std::chrono::steady_clock::now();
+    tournament.stop();
+    runner.join();
+    EXPECT_LT(std::chrono::steady_clock::now() - asked, std::chrono::seconds(3));
+    EXPECT_TRUE(tournament.snapshot().finished);
+    EXPECT_TRUE(tournament.snapshot().completedGames.empty());
+    EXPECT_TRUE(tournament.snapshot().runningGames.empty());
+    EXPECT_EQ(tournament.snapshot().statusMessage, "Tournament stopped");
+    EXPECT_GE(liveUpdates.load(), 2);
 }
 
 TEST(TournamentRunnerTest, ResumeSkipsAlreadyCompletedGamesFromState) {

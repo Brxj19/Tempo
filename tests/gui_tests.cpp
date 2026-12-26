@@ -1,16 +1,25 @@
 #include <optional>
 
+#include <QAction>
 #include <QApplication>
 #include <QComboBox>
 #include <QDockWidget>
 #include <QImage>
+#include <QFile>
 #include <QLineEdit>
+#include <QSettings>
+#include <QTableWidget>
+#include <QThread>
 #include <QTemporaryDir>
 #include <QtTest/QTest>
 
 #include <gtest/gtest.h>
 
+#include "core/notation.hpp"
 #include "core/variant.hpp"
+#include "engine/settings_store.hpp"
+#include "gui/analysis_worker.hpp"
+#include "gui/game_worker.hpp"
 #include "gui/board/board_stage.hpp"
 #include "gui/board/board_widget.hpp"
 #include "gui/board/eval_bar.hpp"
@@ -344,6 +353,155 @@ TEST(GuiMainWindow, TournamentPanelWaitsForATournament) {
     EXPECT_EQ(moves->width(), 330);
 #else
     GTEST_SKIP() << "The window would read the settings of the person who runs the tests.";
+#endif
+}
+
+tempo::engine::EngineDefinition thinkingEngine() {
+    tempo::engine::EngineDefinition engine = engineNamed("Thinker");
+    engine.executablePath = std::string(TEMPO_TEST_BINARY_DIR) + "/tempo_mock_engine";
+    engine.arguments = {"uci", "thinks_until_stop"};
+    return engine;
+}
+
+/// Runs a worker as the window does.
+template <typename Worker>
+struct WorkerThread {
+    WorkerThread() {
+        worker->moveToThread(&thread);
+        QObject::connect(&thread, &QThread::finished, worker, &QObject::deleteLater);
+        thread.start();
+    }
+    ~WorkerThread() {
+        thread.quit();
+        thread.wait();
+    }
+    QThread thread;
+    Worker* worker = new Worker;
+};
+
+// REQ-MATCH-01b: the window is never kept waiting by an engine that thinks.
+TEST(GuiGameWorker, APersonResignsWhileTheEngineThinksAndTheNextGameStartsAtOnce) {
+    tempo::gui::registerGuiMetaTypes();
+    tempo::gui::GameStateUpdate newest;
+    QObject receiver;
+    WorkerThread<tempo::gui::GameWorker> game;
+    QObject::connect(
+        game.worker, &tempo::gui::GameWorker::stateUpdated, &receiver,
+        [&](const tempo::gui::GameStateUpdate& update) { newest = update; });
+
+    tempo::gui::GameStartRequest request;
+    request.white = {tempo::match::PlayerKind::Engine, "Thinker", thinkingEngine()};
+    request.black = {tempo::match::PlayerKind::Human, "Me", std::nullopt};
+    request.timeControl.periods = {{0, 300000, false}};
+    request.startPosition = tempo::match::StartPosition::standard();
+    const auto start = [&] {
+        request.id = game.worker->beginNextGame();
+        QMetaObject::invokeMethod(
+            game.worker, "startGame", Qt::QueuedConnection, Q_ARG(tempo::gui::GameStartRequest, request));
+        return QTest::qWaitFor(
+            [&] { return newest.gameId == request.id && newest.engineTurn && newest.snapshot.clockRunningFor.has_value(); },
+            3000);
+    };
+    ASSERT_TRUE(start());
+    QTest::qWait(150);
+    game.worker->requestResignation(Color::Black);
+    ASSERT_TRUE(QTest::qWaitFor(
+        [&] { return newest.snapshot.result.outcome == tempo::match::GameOutcome::WhiteWin; }, 2000));
+    EXPECT_EQ(newest.snapshot.result.termination, tempo::match::GameTermination::Resignation);
+
+    ASSERT_TRUE(start());
+    QTest::qWait(150);
+    // A new game while the engine of the old one thinks.
+    ASSERT_TRUE(start());
+    EXPECT_EQ(newest.snapshot.result.outcome, tempo::match::GameOutcome::Ongoing);
+    game.worker->beginNextGame();
+}
+
+// REQ-MATCH-01d: a search goes on until the position changes.
+TEST(GuiAnalysisWorker, ANewPositionEndsTheSearchOfTheOldOne) {
+    tempo::gui::registerGuiMetaTypes();
+    QObject receiver;
+    quint64 newest = 0;
+    WorkerThread<tempo::gui::AnalysisWorker> analysis;
+    QObject::connect(
+        analysis.worker, &tempo::gui::AnalysisWorker::engineOutputUpdated, &receiver,
+        [&](const tempo::gui::EngineOutputLine& line) { newest = line.searchId; });
+    tempo::gui::AnalysisStartRequest start;
+    start.engine = thinkingEngine();
+    QMetaObject::invokeMethod(
+        analysis.worker, "startAnalysis", Qt::QueuedConnection, Q_ARG(tempo::gui::AnalysisStartRequest, start));
+    tempo::core::Board board = tempo::core::standardRules().initialBoard();
+    for (int ply = 0; ply < 3; ++ply) {
+        tempo::gui::AnalysisPositionRequest position;
+        position.id = analysis.worker->beginNextSearch();
+        position.board = board;
+        QMetaObject::invokeMethod(
+            analysis.worker, "setPosition", Qt::QueuedConnection, Q_ARG(tempo::gui::AnalysisPositionRequest, position));
+        ASSERT_TRUE(QTest::qWaitFor([&] { return newest == position.id; }, 2000)) << ply;
+        board.makeMove(board.legalMoves().front());
+    }
+    analysis.worker->beginNextSearch();
+}
+
+// REQ-GUI-02a, REQ-GUI-02b
+TEST(GuiMainWindow, MovesOfTheFreeBoardCanBeTakenBack) {
+#ifdef Q_OS_LINUX
+    tempo::gui::MainWindow window;
+    auto* board = window.findChild<tempo::gui::BoardStage*>()->board();
+    auto* moves = window.findChild<QDockWidget*>("move_list_dock")->findChild<QTableWidget*>();
+    QAction* takeBack = nullptr;
+    for (QAction* action : window.findChildren<QAction*>()) {
+        if (action->text() == "Take Back Move") {
+            takeBack = action;
+        }
+    }
+    ASSERT_NE(takeBack, nullptr);
+    EXPECT_FALSE(takeBack->isEnabled());
+
+    auto position = tempo::core::standardRules().initialBoard();
+    for (const char* san : {"e4", "e5", "Nf3"}) {
+        const auto move = tempo::core::moveFromSan(san, position);
+        ASSERT_TRUE(move.hasValue());
+        position.makeMove(move.value());
+        emit board->moveRequested(move.value(), false);
+    }
+    ASSERT_EQ(moves->rowCount(), 2);
+    EXPECT_EQ(moves->item(1, 0)->text(), "Nf3");
+
+    takeBack->trigger();
+    EXPECT_EQ(moves->rowCount(), 1);
+    EXPECT_EQ(moves->item(0, 1)->text(), "e5");
+    takeBack->trigger();
+    ASSERT_EQ(moves->rowCount(), 1);
+    EXPECT_EQ(moves->item(0, 1), nullptr);
+    takeBack->trigger();
+    EXPECT_EQ(moves->rowCount(), 0);
+    EXPECT_FALSE(takeBack->isEnabled());
+#else
+    GTEST_SKIP() << "The window would read the settings of the person who runs the tests.";
+#endif
+}
+
+// Settings of older versions stay, although they are stored under another name now.
+TEST(GuiSettings, OldSettingsAreCopiedOnce) {
+#ifdef Q_OS_LINUX
+    const QByteArray before = qgetenv("XDG_CONFIG_HOME");
+    QTemporaryDir home;
+    QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, home.path());
+    {
+        QSettings old("OpenAI", "Tempo");
+        old.setValue("preferences/pieceSet", "alpha");
+        old.sync();
+        QFile list(home.filePath("OpenAI/engines.json"));
+        ASSERT_TRUE(list.open(QIODevice::WriteOnly));
+        list.write("[]");
+    }
+    EXPECT_EQ(tempo::engine::openSettings()->value("preferences/pieceSet").toString(), "alpha");
+    EXPECT_TRUE(QFile::exists(home.filePath("Tempo/engines.json")));
+
+    tempo::engine::openSettings()->setValue("preferences/pieceSet", "merida");
+    EXPECT_EQ(tempo::engine::openSettings()->value("preferences/pieceSet").toString(), "merida");
+    QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, QString::fromUtf8(before));
 #endif
 }
 

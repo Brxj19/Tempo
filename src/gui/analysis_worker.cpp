@@ -2,15 +2,14 @@
 
 #include <algorithm>
 
-#include <QTimer>
-
 #include "core/variant.hpp"
 #include "gui/engine_support.hpp"
 
 namespace tempo::gui {
 namespace {
 
-constexpr int kAnalysisMoveTimeMs = 1200;
+// Older engines have no search without an end.
+constexpr int kCecpMoveTimeMs = 5000;
 
 }  // namespace
 
@@ -18,102 +17,97 @@ AnalysisWorker::AnalysisWorker(QObject* parent)
     : QObject(parent),
       position_(tempo::core::standardRules().initialBoard()) {}
 
+quint64 AnalysisWorker::beginNextSearch() {
+    return ++newestSearchId_;
+}
+
 void AnalysisWorker::startAnalysis(const tempo::gui::AnalysisStartRequest& request) {
     stopAnalysis();
 
     definition_ = request.engine;
     multiPv_ = std::max(1, request.multiPv);
+    failed_ = false;
     engine_ = createEngineInstance(definition_);
     connectEngineSignals();
 
     engine_->start();
-    if (!engine_->isRunning()) {
-        resetEngine();
+    if (stoppedByError()) {
         return;
-    }
-
-    if (definition_.protocol == tempo::engine::EngineProtocol::Uci) {
-        engine_->setOption("UCI_Chess960", position_.isChess960() ? "true" : "false");
     }
     engine_->setOption("MultiPV", std::to_string(multiPv_));
     for (const auto& [name, value] : definition_.storedOptionValues) {
-        engine_->setOption(name, value);
+        if (name != "MultiPV") {
+            engine_->setOption(name, value);
+        }
     }
     engine_->newGame();
-    active_ = true;
-    pendingRun_ = hasPosition_;
-    if (pendingRun_) {
-        QTimer::singleShot(0, this, &AnalysisWorker::runIteration);
-    }
+    active_ = !stoppedByError();
 }
 
 void AnalysisWorker::setPosition(const tempo::gui::AnalysisPositionRequest& request) {
     position_ = request.board;
     history_ = request.history;
-    hasPosition_ = true;
-    pendingRun_ = true;
-    if (active_ && !busy_) {
-        QTimer::singleShot(0, this, &AnalysisWorker::runIteration);
+    searchId_ = request.id;
+    if (active_ && searchId_ == newestSearchId_) {
+        search();
     }
 }
 
 void AnalysisWorker::stopAnalysis() {
     active_ = false;
-    pendingRun_ = false;
-    busy_ = false;
     resetEngine();
 }
 
-void AnalysisWorker::runIteration() {
-    if (!active_ || !hasPosition_ || busy_ || engine_ == nullptr || !engine_->isRunning()) {
-        return;
-    }
-
-    busy_ = true;
-    pendingRun_ = false;
+void AnalysisWorker::search() {
     if (definition_.protocol == tempo::engine::EngineProtocol::Uci) {
         engine_->setOption("UCI_Chess960", position_.isChess960() ? "true" : "false");
     }
     engine_->setPosition(position_, history_);
-
-    tempo::engine::SearchLimits limits;
-    limits.moveTimeMs = kAnalysisMoveTimeMs;
-    engine_->go(limits);
-
-    busy_ = false;
-    if (!active_) {
+    if (stoppedByError()) {
         return;
     }
 
-    if (pendingRun_) {
-        QTimer::singleShot(0, this, &AnalysisWorker::runIteration);
+    tempo::engine::SearchLimits limits;
+    if (definition_.protocol == tempo::engine::EngineProtocol::Uci) {
+        limits.infinite = true;
+    } else {
+        limits.moveTimeMs = kCecpMoveTimeMs;
     }
+    limits.stopRequested = [this] { return searchId_ != newestSearchId_; };
+    engine_->go(limits);
+    static_cast<void>(stoppedByError());
+}
+
+bool AnalysisWorker::stoppedByError() {
+    if (!failed_ && engine_ != nullptr && engine_->isRunning()) {
+        return false;
+    }
+    stopAnalysis();
+    return true;
+}
+
+QString AnalysisWorker::engineName() const {
+    if (!definition_.name.empty()) {
+        return QString::fromStdString(definition_.name);
+    }
+    return definition_.detectedName.empty()
+        ? QStringLiteral("Analysis")
+        : QString::fromStdString(definition_.detectedName);
 }
 
 void AnalysisWorker::connectEngineSignals() {
-    if (engine_ == nullptr) {
-        return;
-    }
-
     engine_->infoReceived.connect([this](const tempo::engine::SearchInfo& info) {
-        const QString source = definition_.name.empty()
-            ? QString::fromStdString(
-                definition_.detectedName.empty() ? "Analysis" : definition_.detectedName)
-            : QString::fromStdString(definition_.name);
-        emit engineOutputUpdated(makeEngineOutputLine(source, true, position_, info));
+        EngineOutputLine line = makeEngineOutputLine(engineName(), true, position_, info);
+        line.searchId = searchId_;
+        emit engineOutputUpdated(line);
     });
     engine_->errorOccurred.connect([this](const tempo::engine::EngineError& error) {
-        emit statusMessage(QString::fromStdString(error.message));
-        active_ = false;
-        resetEngine();
+        failed_ = true;
+        emit errorMessage(QString::fromStdString(error.message));
     });
     engine_->transcriptLineReceived.connect([this](const std::string& line) {
-        const QString source = definition_.name.empty()
-            ? QString::fromStdString(
-                definition_.detectedName.empty() ? "Analysis" : definition_.detectedName)
-            : QString::fromStdString(definition_.name);
         emit engineTranscriptLine(QStringLiteral("[Analysis/%1] %2")
-            .arg(source, QString::fromStdString(line)));
+            .arg(engineName(), QString::fromStdString(line)));
     });
 }
 

@@ -5,6 +5,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QTableWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -46,12 +47,8 @@ MoveListPanel::MoveListPanel(QWidget* parent) : QWidget(parent) {
     navigationLayout_->setSpacing(4);
     layout->addLayout(navigationLayout_);
 
-    connect(table_, &QTableWidget::cellClicked, this, [this](int row, int column) {
-        const int ply = row * 2 + column + 1;
-        emit plySelected(ply);
-    });
     connect(table_, &QTableWidget::currentCellChanged, this, [this](int row, int column, int, int) {
-        if (syncingSelection_ || row < 0 || column < 0 || table_->item(row, column) == nullptr) {
+        if (row < 0 || column < 0 || table_->item(row, column) == nullptr) {
             return;
         }
         emit plySelected(row * 2 + column + 1);
@@ -73,38 +70,42 @@ void MoveListPanel::setNavigationActions(const QList<QAction*>& actions) {
 }
 
 void MoveListPanel::setMoves(const std::vector<tempo::match::MoveRecord>& moves) {
+    const QSignalBlocker blocker(table_);
     const int rows = static_cast<int>((moves.size() + 1U) / 2U);
-    table_->clearContents();
+    const int oldRows = table_->rowCount();
     table_->setRowCount(rows);
-
-    for (int row = 0; row < rows; ++row) {
+    for (int row = oldRows; row < rows; ++row) {
         table_->setVerticalHeaderItem(row, new QTableWidgetItem(QString::number(row + 1)));
     }
 
+    // Only cells that differ are touched, so a long game stays quick.
     for (std::size_t index = 0; index < moves.size(); ++index) {
         const int row = static_cast<int>(index / 2U);
         const int column = static_cast<int>(index % 2U);
-        table_->setItem(row, column, new QTableWidgetItem(QString::fromStdString(moves[index].san)));
+        const QString san = QString::fromStdString(moves[index].san);
+        if (QTableWidgetItem* item = table_->item(row, column); item == nullptr) {
+            table_->setItem(row, column, new QTableWidgetItem(san));
+        } else if (item->text() != san) {
+            item->setText(san);
+        }
+    }
+    if (moves.size() % 2U == 1U) {
+        delete table_->takeItem(rows - 1, 1);
     }
 
     updateEmptyState(moves.empty());
 }
 
 void MoveListPanel::setCurrentPly(int ply) {
-    syncingSelection_ = true;
-    table_->clearSelection();
-    if (ply <= 0) {
-        syncingSelection_ = false;
-        return;
-    }
-
+    const QSignalBlocker blocker(table_);
     const int row = (ply - 1) / 2;
     const int column = (ply - 1) % 2;
-    if (table_->item(row, column) != nullptr) {
-        table_->setCurrentCell(row, column);
-        table_->scrollToItem(table_->item(row, column), QAbstractItemView::PositionAtCenter);
+    if (ply <= 0 || table_->item(row, column) == nullptr) {
+        table_->setCurrentCell(-1, -1);
+        return;
     }
-    syncingSelection_ = false;
+    table_->setCurrentCell(row, column);
+    table_->scrollToItem(table_->item(row, column), QAbstractItemView::PositionAtCenter);
 }
 
 void MoveListPanel::updateEmptyState(bool empty) {

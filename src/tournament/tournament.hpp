@@ -151,6 +151,13 @@ struct RunningGame {
     std::string blackName;
 };
 
+/// A game of a running tournament as it stands now.
+struct LiveGame {
+    GameSpec spec;
+    tempo::match::StartPosition startPosition;
+    tempo::match::GameSnapshot game;
+};
+
 struct TournamentSnapshot {
     TournamentConfig config;
     std::vector<StandingEntry> standings;
@@ -170,12 +177,15 @@ public:
     Tournament();
 
     void start(const TournamentConfig& config);
+    /// Ends the tournament and the games that run. May be called from any thread.
     void stop();
 
     [[nodiscard]] const TournamentSnapshot& snapshot() const;
 
     tempo::engine::Signal<TournamentSnapshot> updated;
     tempo::engine::Signal<CompletedGame> gameFinished;
+    /// The newest position of every running game, a few times per second.
+    tempo::engine::Signal<LiveGame> gameUpdated;
     tempo::engine::Signal<std::string> statusMessage;
 
 private:

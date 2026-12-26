@@ -39,6 +39,7 @@ add_library(tempo_engine STATIC
   src/engine/uci.cpp
   src/engine/cecp.cpp
   src/engine/option.cpp
+  src/engine/settings_store.cpp
   src/engine/transcript_logger.cpp
 )
 
@@ -108,6 +109,8 @@ add_library(tempo_gui_lib STATIC
   src/gui/icons.cpp
   src/gui/icons.hpp
   src/gui/mainwindow.cpp
+  src/gui/mainwindow_pgn.cpp
+  src/gui/mainwindow_tournament.cpp
   src/gui/mainwindow.hpp
   src/gui/settings.cpp
   src/gui/settings.hpp
@@ -319,6 +322,8 @@ if(TEMPO_BUILD_TESTS)
     tests/gui_tests.cpp
   )
   target_compile_options(tempo_gui_tests PRIVATE ${TEMPO_WARNING_FLAGS})
+  target_compile_definitions(tempo_gui_tests PRIVATE TEMPO_TEST_BINARY_DIR="${CMAKE_BINARY_DIR}")
+  add_dependencies(tempo_gui_tests tempo_mock_engine)
   target_link_libraries(tempo_gui_tests PRIVATE tempo_gui_lib GTest::gtest Qt6::Test)
   gtest_discover_tests(tempo_gui_tests DISCOVERY_MODE PRE_TEST)
 

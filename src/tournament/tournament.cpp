@@ -4,6 +4,7 @@
 #include <chrono>
 #include <future>
 #include <map>
+#include <mutex>
 #include <numeric>
 #include <set>
 #include <thread>
@@ -20,6 +21,33 @@
 
 namespace tempo::tournament {
 namespace {
+
+constexpr std::chrono::milliseconds kLiveUpdateInterval(200);
+
+/// Takes the positions from the threads that play and gives them to the one that reports.
+class LiveGames {
+public:
+    void put(LiveGame game) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        const int id = game.spec.id;
+        newest_.insert_or_assign(id, std::move(game));
+    }
+
+    [[nodiscard]] std::vector<LiveGame> take() {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        std::vector<LiveGame> games;
+        games.reserve(newest_.size());
+        for (auto& [id, game] : newest_) {
+            games.push_back(std::move(game));
+        }
+        newest_.clear();
+        return games;
+    }
+
+private:
+    std::mutex mutex_;
+    std::map<int, LiveGame> newest_;
+};
 
 struct PersistedState {
     std::vector<CompletedGame> completedGames;
@@ -147,7 +175,9 @@ CompletedGame playGame(
     const TournamentConfig& config,
     const std::vector<TournamentParticipant>& participants,
     const GameSpec& spec,
-    const std::optional<tempo::match::OpeningSuite>& openings) {
+    const std::optional<tempo::match::OpeningSuite>& openings,
+    const std::atomic<bool>& stopRequested,
+    LiveGames& live) {
     tempo::match::PlayerSpec white;
     white.kind = tempo::match::PlayerKind::Engine;
     white.name = participantName(participants[static_cast<std::size_t>(spec.whiteIndex)]);
@@ -167,10 +197,16 @@ CompletedGame playGame(
     while (true) {
         ++attempts;
         game = tempo::match::Game(config.adjudication);
+        game.setInterruption([&stopRequested] {
+            return stopRequested.load() ? tempo::match::Interruption::Stop : tempo::match::Interruption::None;
+        });
+        game.positionChanged.connect([&](const tempo::match::GameSnapshot& snapshot) {
+            live.put({spec, start, snapshot});
+        });
         game.start(white, black, config.timeControl, start);
         if (game.result().termination != tempo::match::GameTermination::EngineError ||
             config.crashPolicy != CrashPolicy::Recover ||
-            attempts > config.recoverRetries) {
+            attempts > config.recoverRetries || stopRequested.load()) {
             break;
         }
     }
@@ -267,6 +303,7 @@ void runRound(
     std::atomic<bool>& stopRequested,
     tempo::engine::Signal<TournamentSnapshot>& updated,
     tempo::engine::Signal<CompletedGame>& gameFinished,
+    tempo::engine::Signal<LiveGame>& gameUpdated,
     tempo::engine::Signal<std::string>& statusMessageSignal,
     const std::optional<tempo::match::OpeningSuite>& openings,
     PersistedState& persisted,
@@ -276,6 +313,8 @@ void runRound(
         std::future<CompletedGame> future;
     };
 
+    LiveGames live;
+    auto lastLiveUpdate = std::chrono::steady_clock::now();
     std::vector<ActiveTask> active;
     std::vector<GameSpec> pending = roundGames;
     std::set<int> completedIds;
@@ -305,8 +344,9 @@ void runRound(
                 spec,
                 std::async(
                     std::launch::async,
-                    [&snapshot, &openings, spec]() {
-                        return playGame(snapshot.config, snapshot.config.participants, spec, openings);
+                    [&snapshot, &openings, &stopRequested, &live, spec]() {
+                        return playGame(
+                            snapshot.config, snapshot.config.participants, spec, openings, stopRequested, live);
                     })});
         }
     };
@@ -329,6 +369,14 @@ void runRound(
                     [&](const RunningGame& running) { return running.spec.id == completed.spec.id; }),
                 snapshot.runningGames.end());
 
+            // A game that was cut off has no result. It is played again when the tournament goes on.
+            if (completed.result.termination == tempo::match::GameTermination::Stopped && stopRequested.load()) {
+                updated.notify(snapshot);
+                it = active.erase(it);
+                processedCompletion = true;
+                continue;
+            }
+
             snapshot.completedGames.push_back(completed);
             persisted.completedGames.push_back(completed);
             if (!snapshot.config.pgnOutputPath.empty()) {
@@ -345,6 +393,13 @@ void runRound(
 
             it = active.erase(it);
             processedCompletion = true;
+        }
+
+        if (const auto now = std::chrono::steady_clock::now(); now - lastLiveUpdate >= kLiveUpdateInterval) {
+            lastLiveUpdate = now;
+            for (const LiveGame& game : live.take()) {
+                gameUpdated.notify(game);
+            }
         }
 
         if (stopRequested.load() || sprtDone(snapshot)) {
@@ -366,11 +421,15 @@ void Tournament::start(const TournamentConfig& config) {
     snapshot_ = {};
     snapshot_.config = config;
 
-    if (config.participants.size() < 2U) {
-        snapshot_.statusMessage = "A tournament requires at least two participants";
-        updated.notify(snapshot_);
-        statusMessage.notify(snapshot_.statusMessage);
+    const auto fail = [this](const std::string& message) {
+        snapshot_.statusMessage = message;
         snapshot_.finished = true;
+        updated.notify(snapshot_);
+        statusMessage.notify(message);
+    };
+
+    if (config.participants.size() < 2U) {
+        fail("A tournament requires at least two participants");
         return;
     }
 
@@ -378,10 +437,7 @@ void Tournament::start(const TournamentConfig& config) {
     if (config.openings.enabled && !config.openings.path.empty()) {
         QFile file(QString::fromStdString(config.openings.path));
         if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-            snapshot_.statusMessage = "Failed to open openings file";
-            updated.notify(snapshot_);
-            statusMessage.notify(snapshot_.statusMessage);
-            snapshot_.finished = true;
+            fail("Failed to open openings file");
             return;
         }
         const auto loaded = tempo::match::loadOpenings(
@@ -389,10 +445,7 @@ void Tournament::start(const TournamentConfig& config) {
             config.openings.format,
             config.openings.maxPlies);
         if (!loaded.hasValue()) {
-            snapshot_.statusMessage = loaded.error();
-            updated.notify(snapshot_);
-            statusMessage.notify(snapshot_.statusMessage);
-            snapshot_.finished = true;
+            fail(loaded.error());
             return;
         }
         openings = loaded.value();
@@ -417,25 +470,19 @@ void Tournament::start(const TournamentConfig& config) {
     if (config.type == TournamentType::RoundRobin) {
         auto schedule = generateRoundRobinSchedule(config, nextGameId, nextMatchId);
         if (!schedule.hasValue()) {
-            snapshot_.statusMessage = schedule.error();
-            updated.notify(snapshot_);
-            statusMessage.notify(snapshot_.statusMessage);
-            snapshot_.finished = true;
+            fail(schedule.error());
             return;
         }
         updateCounts(schedule.value());
-        runRound<void>(snapshot_, stopRequested_, updated, gameFinished, statusMessage, openings, persisted, schedule.value());
+        runRound<void>(snapshot_, stopRequested_, updated, gameFinished, gameUpdated, statusMessage, openings, persisted, schedule.value());
     } else if (config.type == TournamentType::Gauntlet) {
         auto schedule = generateGauntletSchedule(config, nextGameId, nextMatchId);
         if (!schedule.hasValue()) {
-            snapshot_.statusMessage = schedule.error();
-            updated.notify(snapshot_);
-            statusMessage.notify(snapshot_.statusMessage);
-            snapshot_.finished = true;
+            fail(schedule.error());
             return;
         }
         updateCounts(schedule.value());
-        runRound<void>(snapshot_, stopRequested_, updated, gameFinished, statusMessage, openings, persisted, schedule.value());
+        runRound<void>(snapshot_, stopRequested_, updated, gameFinished, gameUpdated, statusMessage, openings, persisted, schedule.value());
     } else if (config.type == TournamentType::Knockout) {
         std::vector<int> seeds(config.participants.size());
         std::iota(seeds.begin(), seeds.end(), 0);
@@ -443,22 +490,16 @@ void Tournament::start(const TournamentConfig& config) {
         for (int round = 1; round <= totalRounds && seeds.size() > 1U && !stopRequested_.load(); ++round) {
             auto roundGames = generateKnockoutRound(config, seeds, round, nextGameId, nextMatchId);
             if (!roundGames.hasValue()) {
-                snapshot_.statusMessage = roundGames.error();
-                updated.notify(snapshot_);
-                statusMessage.notify(snapshot_.statusMessage);
-                snapshot_.finished = true;
+                fail(roundGames.error());
                 return;
             }
             updateCounts(roundGames.value());
-            runRound<void>(snapshot_, stopRequested_, updated, gameFinished, statusMessage, openings, persisted, roundGames.value());
+            runRound<void>(snapshot_, stopRequested_, updated, gameFinished, gameUpdated, statusMessage, openings, persisted, roundGames.value());
             seeds = knockoutAdvancers(seeds, round, snapshot_.completedGames);
         }
     } else {
         if (config.participants.size() % 2U == 1U) {
-            snapshot_.statusMessage = "Swiss pairing currently requires an even number of participants";
-            updated.notify(snapshot_);
-            statusMessage.notify(snapshot_.statusMessage);
-            snapshot_.finished = true;
+            fail("Swiss pairing currently requires an even number of participants");
             return;
         }
 
@@ -487,14 +528,11 @@ void Tournament::start(const TournamentConfig& config) {
                 nextGameId,
                 nextMatchId);
             if (!roundGames.hasValue()) {
-                snapshot_.statusMessage = roundGames.error();
-                updated.notify(snapshot_);
-                statusMessage.notify(snapshot_.statusMessage);
-                snapshot_.finished = true;
+                fail(roundGames.error());
                 return;
             }
             updateCounts(roundGames.value());
-            runRound<void>(snapshot_, stopRequested_, updated, gameFinished, statusMessage, openings, persisted, roundGames.value());
+            runRound<void>(snapshot_, stopRequested_, updated, gameFinished, gameUpdated, statusMessage, openings, persisted, roundGames.value());
             for (const GameSpec& game : roundGames.value()) {
                 playedPairs.insert(std::minmax(game.whiteIndex, game.blackIndex));
             }

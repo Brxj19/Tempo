@@ -216,8 +216,15 @@ tempo::core::Expected<tempo::tournament::TournamentConfig, QString> NewTournamen
     config.gamesPerEncounter = gamesSpin_->value();
     config.rounds = roundsSpin_->value();
     config.concurrency = concurrencySpin_->value();
-    config.timeControl.periods = {{0, baseMinutesSpin_->value() * 60 * 1000, false}};
-    config.timeControl.incrementMs = incrementSecondsSpin_->value() * 1000;
+    const int incrementMs = incrementSecondsSpin_->value() * 1000;
+    // With no minutes the first move has the time of the increment.
+    const int baseMs = baseMinutesSpin_->value() > 0 ? baseMinutesSpin_->value() * 60 * 1000 : incrementMs;
+    if (baseMs > 0) {
+        config.timeControl.periods = {{0, baseMs, false}};
+        config.timeControl.incrementMs = incrementMs;
+    } else {
+        return QStringLiteral("Give the engines some time");
+    }
 
     switch (typeBox_->currentIndex()) {
     case 0:

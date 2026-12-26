@@ -1,6 +1,8 @@
 #include "engine/cecp.hpp"
 
 #include <cctype>
+#include <chrono>
+#include <optional>
 #include <sstream>
 #include <string>
 
@@ -209,8 +211,23 @@ void CecpEngine::go(const SearchLimits& limits) {
         }
         sendLine("go");
 
+        std::optional<std::chrono::steady_clock::time_point> stopSentAt;
+        const auto checkStop = [&] {
+            const auto now = std::chrono::steady_clock::now();
+            if (!stopSentAt.has_value()) {
+                if (limits.stopRequested && limits.stopRequested()) {
+                    stop();
+                    stopSentAt = now;
+                }
+            } else if (now - *stopSentAt > std::chrono::milliseconds(timeouts().readyMs)) {
+                fail(EngineErrorCode::SearchTimeout, "Engine did not answer the stop command");
+            }
+        };
+
         while (true) {
-            const std::string line = readLineOrThrow(timeouts().searchMs, EngineErrorCode::SearchTimeout, "Timed out waiting for CECP move");
+            checkStop();
+            const std::string line = readLineOrThrow(
+                timeouts().searchMs, EngineErrorCode::SearchTimeout, "Timed out waiting for CECP move", checkStop);
             const auto parsed = parseCecpLine(line, currentBoard());
             if (parsed.kind == CecpParseResult::Kind::Info) {
                 infoReceived.notify(parsed.info);
@@ -231,7 +248,8 @@ void CecpEngine::go(const SearchLimits& limits) {
 }
 
 void CecpEngine::stop() {
-    sendLine("force");
+    // "Move now": the engine ends the search and answers with its move.
+    sendLine("?");
 }
 
 }  // namespace tempo::engine

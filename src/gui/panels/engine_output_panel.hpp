@@ -4,6 +4,8 @@
 
 #include "gui/types.hpp"
 
+class QComboBox;
+class QSpinBox;
 class QTableWidget;
 class QLabel;
 class QPushButton;
@@ -25,15 +27,22 @@ public:
     void setStatusMessage(const QString& message);
     void updateLine(const tempo::gui::EngineOutputLine& line);
     void setActionButton(const QString& text);
+    /// Choices for a running analysis. They stand above the lines until it ends.
+    void showAnalysisChoices(const QStringList& engines, int engine, int lines);
+    void hideAnalysisChoices();
 
 signals:
     void actionRequested();
+    void analysisChanged(int engine, int lines);
 
 private:
     void updatePlaceholderVisibility();
     void updateEngineColumn();
     [[nodiscard]] int rowForLine(const QString& source, int multiPv);
 
+    QWidget* choices_ = nullptr;
+    QComboBox* engineBox_ = nullptr;
+    QSpinBox* linesSpin_ = nullptr;
     QLabel* placeholderLabel_ = nullptr;
     QLabel* searchLabel_ = nullptr;
     QPushButton* actionButton_ = nullptr;

@@ -20,6 +20,16 @@ struct WriteOptions {
     std::optional<std::string> dateOverride;
 };
 
+/// A game as it was played, for callers that don't run it themselves.
+struct GameRecord {
+    tempo::match::PlayerSpec white;
+    tempo::match::PlayerSpec black;
+    tempo::match::TimeControl timeControl;
+    tempo::match::StartPosition startPosition;
+    tempo::match::GameResult result;
+    std::vector<tempo::match::MoveRecord> moves;
+};
+
 struct TagPair {
     std::string name;
     std::string value;
@@ -64,6 +74,7 @@ struct PgnError {
 };
 
 [[nodiscard]] std::string write(const tempo::match::Game& game, const WriteOptions& options = {});
+[[nodiscard]] std::string write(const GameRecord& game, const WriteOptions& options = {});
 [[nodiscard]] std::string write(const ImportedGame& game);
 [[nodiscard]] tempo::core::Expected<std::vector<ImportedGame>, PgnError> parse(
     std::string_view text);
