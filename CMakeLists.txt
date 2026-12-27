@@ -120,6 +120,8 @@ add_library(tempo_gui_lib STATIC
   src/gui/board/board_widget.hpp
   src/gui/board/eval_bar.cpp
   src/gui/board/eval_bar.hpp
+  src/gui/board/piece_motion.cpp
+  src/gui/board/piece_motion.hpp
   src/gui/board/player_strip.cpp
   src/gui/board/player_strip.hpp
   src/gui/board/asset_search.cpp

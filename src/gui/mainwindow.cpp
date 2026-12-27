@@ -488,12 +488,11 @@ void MainWindow::createWorkers() {
     connect(analysisWorker_, &AnalysisWorker::statusMessage, this, &MainWindow::updateStatus, Qt::QueuedConnection);
     analysisThread_->start();
 
-    connect(boardWidget_, &BoardWidget::moveRequested, this, [this](const tempo::core::Move& move, bool viaDrag) {
+    connect(boardWidget_, &BoardWidget::moveRequested, this, [this](const tempo::core::Move& move, bool) {
         if (!latestPlySelected()) {
             updateStatus("Navigate to the latest move to continue playing");
             return;
         }
-        suppressNextBoardAnimation_ = viaDrag;
         if (!managedGameActive_) {
             applyDemoMove(move);
             return;
@@ -1012,13 +1011,6 @@ void MainWindow::handleGameState(const tempo::gui::GameStateUpdate& update) {
     }
     refreshView();
 
-    if (wasAtLatestPly &&
-        lastObservedMoveCount_ > previousMoveCount &&
-        latestPlySelected() &&
-        !suppressNextBoardAnimation_) {
-        boardWidget_->animateMove(latestGameState_.snapshot.moves.back().move);
-    }
-    suppressNextBoardAnimation_ = false;
     if (managedGameActive_ &&
         !gameEndPromptShown_ &&
         previousState.snapshot.result.outcome == tempo::match::GameOutcome::Ongoing &&

@@ -14,6 +14,7 @@
 #include "gui/board/board_stage.hpp"
 #include "gui/board/board_widget.hpp"
 #include "gui/board/eval_bar.hpp"
+#include "gui/board/piece_motion.hpp"
 #include "gui/board/player_strip.hpp"
 #include "gui/clock_text.hpp"
 #include "gui/dialogs/new_game_dialog.hpp"
@@ -96,6 +97,108 @@ TEST(GuiBoard, ClicksReachTheSquareUnderThePointerWhenFlipped) {
         EXPECT_EQ(played->from, Square::G1);
         EXPECT_EQ(played->to, Square::F3);
     }
+}
+
+tempo::gui::PieceArray piecesOf(const tempo::core::Board& board) {
+    tempo::gui::PieceArray pieces{};
+    for (std::size_t index = 0; index < pieces.size(); ++index) {
+        pieces[index] = board.pieceAt(static_cast<Square>(index));
+    }
+    return pieces;
+}
+
+std::vector<tempo::gui::PieceMotion> motionsFor(const char* fen, const char* uci, bool takenBack = false) {
+    const auto before = boardFrom(fen);
+    const auto after = before.afterMove(tempo::core::moveFromUci(uci, before).value());
+    return takenBack ? tempo::gui::planMotions(piecesOf(after), piecesOf(before))
+                     : tempo::gui::planMotions(piecesOf(before), piecesOf(after));
+}
+
+// REQ-GUI-01b
+TEST(GuiMotion, EveryKindOfMoveHasItsMotions) {
+    using Kind = tempo::gui::PieceMotion::Kind;
+    using tempo::core::PieceType;
+    const auto capture = motionsFor("4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1", "e4d5");
+    ASSERT_EQ(capture.size(), 2U);
+    EXPECT_EQ(capture[0].square, Square::D5);
+    EXPECT_EQ(capture[0].from, tempo::gui::squareMiddle(Square::E4));
+    EXPECT_EQ(capture[1].kind, Kind::Vanish);
+    EXPECT_EQ(capture[1].piece.color, Color::Black);
+
+    const auto enPassant = motionsFor("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1", "e5d6");
+    ASSERT_EQ(enPassant.size(), 2U);
+    EXPECT_EQ(enPassant[1].from, tempo::gui::squareMiddle(Square::D5));
+
+    const auto castling = motionsFor("4k3/8/8/8/8/8/8/4K2R w K - 0 1", "e1g1");
+    ASSERT_EQ(castling.size(), 2U);
+    EXPECT_EQ(castling[0].kind, Kind::Glide);
+    EXPECT_EQ(castling[1].kind, Kind::Glide);
+
+    // The pawn travels, the queen is there at the end; and the other way round
+    for (const bool takenBack : {false, true}) {
+        const auto promotion = motionsFor("4k3/P7/8/8/8/8/8/4K3 w - - 0 1", "a7a8q", takenBack);
+        ASSERT_EQ(promotion.size(), 1U);
+        EXPECT_EQ(promotion[0].piece.type, PieceType::Pawn);
+        EXPECT_EQ(promotion[0].square, takenBack ? Square::A7 : Square::A8);
+    }
+    const auto takenBack = motionsFor("4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1", "e4d5", true);
+    ASSERT_EQ(takenBack.size(), 2U);
+    EXPECT_EQ(takenBack[1].kind, Kind::Appear);
+
+    // Another game is not a move
+    EXPECT_TRUE(tempo::gui::planMotions(
+        piecesOf(tempo::core::standardRules().initialBoard()), piecesOf(boardFrom("4k3/8/8/8/8/8/8/4K3 w - - 0 1"))).empty());
+}
+
+// REQ-GUI-01b
+TEST(GuiMotion, StartsAndEndsSlowly) {
+    const auto motion = motionsFor("4k3/8/8/8/8/8/8/R3K3 w - - 0 1", "a1a8").front();
+    const int duration = motion.durationMs;
+    const auto rankAt = [&](double share) { return motion.placeAt(static_cast<int>(duration * share)).y(); };
+    EXPECT_DOUBLE_EQ(rankAt(0.0), 0.5);
+    EXPECT_DOUBLE_EQ(rankAt(1.0), 7.5);
+    EXPECT_NEAR(rankAt(0.5), 4.0, 0.1);
+    const double start = rankAt(0.2) - rankAt(0.0);
+    const double middle = rankAt(0.6) - rankAt(0.4);
+    const double end = rankAt(1.0) - rankAt(0.8);
+    EXPECT_GT(middle, 5.0 * start);
+    EXPECT_GT(middle, 5.0 * end);
+}
+
+// REQ-GUI-01b
+TEST(GuiMotion, AQuickAnswerDoesNotMakeAPieceJump) {
+    tempo::gui::BoardWidget widget;
+    widget.setBoardTheme("none");
+    widget.resize(480, 480);
+    auto board = tempo::core::standardRules().initialBoard();
+    widget.setBoard(board);
+    widget.show();
+    QTest::qWait(20);
+    const QImage still = widget.grab().toImage();
+    const auto play = [&](const char* uci) {
+        board.makeMove(tempo::core::moveFromUci(uci, board).value());
+        widget.setBoard(board);
+    };
+    const auto shows = [&](Square square, const QImage& picture) {
+        return widget.grab().toImage().copy(widget.squareRect(square)) == picture.copy(widget.squareRect(square));
+    };
+    play("e2e4");
+    QTest::qWait(70);
+    play("e7e5");
+    // White's pawn is still on its way
+    QTest::qWait(10);
+    const QImage under = widget.grab().toImage();
+    QTest::qWait(600);
+    EXPECT_FALSE(shows(Square::E4, under));
+    // At the end everything stands where a board without motion shows it
+    tempo::gui::BoardWidget plain;
+    plain.setAnimateMoves(false);
+    plain.setBoardTheme("none");
+    plain.resize(480, 480);
+    plain.setBoard(board);
+    plain.show();
+    EXPECT_EQ(widget.grab().toImage(), plain.grab().toImage());
+    EXPECT_NE(widget.grab().toImage(), still);
 }
 
 // REQ-GUI-02f

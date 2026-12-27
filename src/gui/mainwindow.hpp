@@ -99,7 +99,6 @@ private:
     bool currentBoardFlipped_ = false;
     bool tournamentMode_ = false;
     bool managedGameActive_ = false;
-    bool suppressNextBoardAnimation_ = false;
     int lastObservedMoveCount_ = 0;
     bool whiteLowTimeAlerted_ = false;
     bool blackLowTimeAlerted_ = false;

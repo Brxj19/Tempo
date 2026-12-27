@@ -490,6 +490,7 @@ Persist user-facing configuration as JSON or `QSettings`:
 | Widget | Responsibility |
 |---|---|
 | `BoardWidget` | Render board, pieces, coordinates, highlights, drag/click input. |
+| `PieceMotion` | How each piece gets from one position to the next: easing, duration, captures, castling, promotion. |
 | `MoveListPanel` | SAN move list, navigation, variations. |
 | `BoardStage` | Lay out the board with a player strip above and below it and the evaluation bar beside it. |
 | `PlayerStrip` | Player name, captured material, live clock and low time warning. |
