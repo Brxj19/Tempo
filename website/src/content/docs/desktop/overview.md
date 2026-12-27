@@ -47,7 +47,8 @@ New games, preferences, and tournaments use focused dialogs that fit within norm
 
 - Start a hotseat game from **File → New Game** or the toolbar.
 - Register engines from **Engines → Engine Manager**.
-- Open analysis mode and watch principal variations in the engine output panel.
+- Press **Analyse**. The engine thinks until you stop it, and follows you through the moves. Choose another engine or more lines in the engine panel.
+- Start a tournament and watch it: the board follows a running game. Click another game in the tournament panel to see that one. **Game → Stop Tournament** ends it at once; games that were cut off are not counted.
 - Export a completed game to PGN.
 - Use **Preferences** to choose piece set, board theme, time control defaults, and external asset folders.
 

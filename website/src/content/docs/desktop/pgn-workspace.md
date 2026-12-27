@@ -21,13 +21,18 @@ Play a legal move. The move list updates with SAN, the board advances, clocks sw
 
 ## Options and behaviour
 
-The move list is two-column SAN. Clicking a move navigates to that position. Forward navigation plays the move sound; backward navigation is silent. After a game ends, Tempo offers to open the game in analysis mode.
+The move list is two-column SAN. Clicking a move navigates to that position. Forward navigation plays the move sound; backward navigation is silent. After a game ends, Tempo offers to analyse it.
+
+**File → Open PGN** shows a game from a file. If the file holds several games, you choose one. You can go on from its last position on the free board. **File → Export PGN** saves the game on the board: your own game, the free board, an opened game, or a tournament game.
+
+**Game → Take Back Move** takes back your last move and the answer of the engine, and gives back the time on the clocks. It works while you are to move. **Game → Stop Game** ends a game without a result.
 
 The position editor accepts FEN, validates it, and lets play continue from arbitrary standard or Chess960 positions.
 
 ## Common workflows
 
-- Export a completed game to PGN.
+- Open a game from a PGN file and analyse it.
+- Export a game to PGN.
 - Navigate to an earlier move and inspect it with analysis mode.
 - Use the position editor to create a tactical test position.
 - Copy a FEN into the editor and apply it before starting play.

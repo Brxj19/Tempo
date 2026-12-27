@@ -436,32 +436,32 @@ std::optional<std::string> findTagValue(
     return std::nullopt;
 }
 
-ImportedGame importedFromMatch(const tempo::match::Game& game, const WriteOptions& options) {
+ImportedGame importedFromRecord(const GameRecord& game, const WriteOptions& options) {
     ImportedGame imported;
-    imported.initialBoard = game.startPosition().board;
-    imported.resultToken = tempo::match::resultToPgn(game.result());
+    imported.initialBoard = game.startPosition.board;
+    imported.resultToken = tempo::match::resultToPgn(game.result);
     imported.tags = {
         {"Event", options.event},
         {"Site", options.site},
         {"Date", options.dateOverride.value_or(todayDate())},
         {"Round", options.round},
-        {"White", playerName(game.whitePlayer())},
-        {"Black", playerName(game.blackPlayer())},
+        {"White", playerName(game.white)},
+        {"Black", playerName(game.black)},
         {"Result", imported.resultToken},
-        {"TimeControl", tempo::match::timeControlToPgn(game.timeControl())}
+        {"TimeControl", tempo::match::timeControlToPgn(game.timeControl)}
     };
-    if (!game.startPosition().openingSource.empty()) {
-        imported.tags.push_back({"OpeningSource", game.startPosition().openingSource});
+    if (!game.startPosition.openingSource.empty()) {
+        imported.tags.push_back({"OpeningSource", game.startPosition.openingSource});
     }
-    if (!game.result().reason.empty()) {
-        imported.tags.push_back({"Termination", game.result().reason});
+    if (!game.result.reason.empty()) {
+        imported.tags.push_back({"Termination", game.result.reason});
     }
-    if (game.startPosition().board.toFen() != tempo::core::standardRules().initialBoard().toFen()) {
+    if (game.startPosition.board.toFen() != tempo::core::standardRules().initialBoard().toFen()) {
         imported.tags.push_back({"SetUp", "1"});
-        imported.tags.push_back({"FEN", game.startPosition().board.toFen()});
+        imported.tags.push_back({"FEN", game.startPosition.board.toFen()});
     }
 
-    for (const tempo::match::MoveRecord& record : game.moveRecords()) {
+    for (const tempo::match::MoveRecord& record : game.moves) {
         ImportedMoveNode node;
         node.move = record.move;
         node.san = record.san;
@@ -480,7 +480,19 @@ ImportedGame importedFromMatch(const tempo::match::Game& game, const WriteOption
 }  // namespace
 
 std::string write(const tempo::match::Game& game, const WriteOptions& options) {
-    return write(importedFromMatch(game, options));
+    return write(
+        GameRecord{
+            game.whitePlayer(),
+            game.blackPlayer(),
+            game.timeControl(),
+            game.startPosition(),
+            game.result(),
+            game.moveRecords()},
+        options);
+}
+
+std::string write(const GameRecord& game, const WriteOptions& options) {
+    return write(importedFromRecord(game, options));
 }
 
 std::string write(const ImportedGame& game) {

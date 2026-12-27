@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <memory>
 
 #include <QObject>
@@ -15,20 +16,24 @@ class AnalysisWorker : public QObject {
 public:
     explicit AnalysisWorker(QObject* parent = nullptr);
 
+    /// Ends the search that runs, if any, and gives the number for the next one. For any thread.
+    quint64 beginNextSearch();
+
 signals:
     void engineOutputUpdated(const tempo::gui::EngineOutputLine& line);
     void engineTranscriptLine(const QString& line);
-    void statusMessage(const QString& message);
+    void errorMessage(const QString& message);
 
 public slots:
     void startAnalysis(const tempo::gui::AnalysisStartRequest& request);
     void setPosition(const tempo::gui::AnalysisPositionRequest& request);
     void stopAnalysis();
 
-private slots:
-    void runIteration();
-
 private:
+    void search();
+    /// The engine can't be deleted inside its own callback, so failures are handled after each call.
+    [[nodiscard]] bool stoppedByError();
+    [[nodiscard]] QString engineName() const;
     void connectEngineSignals();
     void resetEngine();
 
@@ -37,10 +42,10 @@ private:
     tempo::core::Board position_;
     std::vector<tempo::core::Move> history_;
     int multiPv_ = 3;
+    std::atomic<quint64> newestSearchId_{0};
+    quint64 searchId_ = 0;
     bool active_ = false;
-    bool busy_ = false;
-    bool hasPosition_ = false;
-    bool pendingRun_ = false;
+    bool failed_ = false;
 };
 
 }  // namespace tempo::gui

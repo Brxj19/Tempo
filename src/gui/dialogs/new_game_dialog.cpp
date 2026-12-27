@@ -241,8 +241,16 @@ tempo::core::Expected<NewGameDialog::Config, QString> NewGameDialog::buildConfig
         config.startPosition = tempo::match::StartPosition::standard();
     }
 
-    config.timeControl.periods = {{0, baseMinutesSpin_->value() * 60 * 1000, false}};
-    config.timeControl.incrementMs = incrementSecondsSpin_->value() * 1000;
+    const int incrementMs = incrementSecondsSpin_->value() * 1000;
+    // With no minutes the first move has the time of the increment.
+    const int baseMs = baseMinutesSpin_->value() > 0 ? baseMinutesSpin_->value() * 60 * 1000 : incrementMs;
+    if (baseMs > 0) {
+        config.timeControl.periods = {{0, baseMs, false}};
+        config.timeControl.incrementMs = incrementMs;
+    } else if (config.white.kind == tempo::match::PlayerKind::Engine ||
+               config.black.kind == tempo::match::PlayerKind::Engine) {
+        return QStringLiteral("Give the players some time. Only two people can play without a clock.");
+    }
 
     // An engine's opinion must not end the game of a person.
     if (config.white.kind != tempo::match::PlayerKind::Engine ||

@@ -31,6 +31,10 @@ Board highlights come from legal moves. Engine output comes from typed search in
 
 Colours come from the tokens in `style_manager.hpp`. Toolbar pictures are drawn by `uiIcon()` in the colours of the theme. Everything except `main.cpp` is in `tempo_gui_lib`, and `tests/gui_tests.cpp` tests it without a screen.
 
+Games, analysis, and tournaments run in worker threads that an engine can block while it thinks. A queued call can't reach such a worker. Use its thread-safe methods, such as `GameWorker::requestStop()` or `AnalysisWorker::beginNextSearch()`; the search asks for them all the time. Updates carry the number of their game or search, so the window can drop late ones. The window counts the clocks itself from `GameSnapshot::takenAt`.
+
+`tempo::engine::openSettings()` opens the settings that the desktop app and the terminal app share.
+
 ## Common workflows
 
 Add UI state as a panel or dialog first; move business logic into non-widget libraries when it must be tested.

@@ -1,3 +1,4 @@
+#include <atomic>
 #include <optional>
 #include <string>
 #include <thread>
@@ -260,6 +261,94 @@ TEST(GameTest, HumanVsEngineTurnHandoffUsesValidatedGameFlow) {
     EXPECT_EQ(game.moveRecords().front().san, "e4");
     EXPECT_EQ(game.moveRecords().back().side, tempo::core::Color::Black);
     EXPECT_TRUE(game.isHumanTurn());
+}
+
+TimeControl fiveMinutes() {
+    TimeControl timeControl;
+    timeControl.periods = {{0, 300000, false}};
+    return timeControl;
+}
+
+tempo::core::Move moveFrom(const Game& game, const std::string& san) {
+    const auto move = tempo::core::moveFromSan(san, game.snapshot().board);
+    EXPECT_TRUE(move.hasValue()) << san;
+    return move.value();
+}
+
+PlayerSpec makeThinker(const std::string& name) {
+    PlayerSpec player = makeEnginePlayer(name, "thinks_until_stop");
+    player.engineDefinition->timeoutPolicy.searchMs = 20000;
+    return player;
+}
+
+// The game must not wait for an engine that thinks (REQ-MATCH-01).
+TEST(GameTest, StopEndsASearchThatWouldNeverEnd) {
+    std::atomic<bool> stop{false};
+    Game game;
+    game.setInterruption([&] { return stop.load() ? Interruption::Stop : Interruption::None; });
+    std::thread runner([&] { game.start(makeThinker("A"), makeThinker("B"), fiveMinutes(), StartPosition::standard()); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    const auto asked = std::chrono::steady_clock::now();
+    stop = true;
+    runner.join();
+    EXPECT_LT(std::chrono::steady_clock::now() - asked, std::chrono::seconds(2));
+    EXPECT_FALSE(game.isRunning());
+    EXPECT_EQ(game.result().termination, GameTermination::Stopped);
+    EXPECT_TRUE(game.moveRecords().empty());
+}
+
+TEST(GameTest, APersonCanResignWhileTheEngineThinks) {
+    std::atomic<bool> resign{false};
+    Game game;
+    game.setInterruption([&] { return resign.load() ? Interruption::WhiteResigns : Interruption::None; });
+    game.start(makeHumanPlayer("Me"), makeThinker("Engine"), fiveMinutes(), StartPosition::standard());
+    game.submitHumanMove(moveFrom(game, "e4"));
+    std::thread runner([&] { game.processEngineTurn(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    resign = true;
+    runner.join();
+    EXPECT_EQ(game.result().outcome, GameOutcome::BlackWin);
+    EXPECT_EQ(game.result().termination, GameTermination::Resignation);
+    // The time that the engine thought stays on its clock.
+    EXPECT_LE(*game.snapshot().blackClock.remainingMs, 299750);
+}
+
+TEST(GameTest, LiveClockRunsOnlyForTheSideToMoveAndKeepsItsTimeAtTheEnd) {
+    Game game;
+    game.start(makeHumanPlayer("A"), makeHumanPlayer("B"), fiveMinutes(), StartPosition::standard());
+    const GameSnapshot snapshot = game.snapshot();
+    const auto later = snapshot.takenAt + std::chrono::milliseconds(4000);
+    ASSERT_EQ(snapshot.clockRunningFor, tempo::core::Color::White);
+    EXPECT_EQ(*liveClock(snapshot, tempo::core::Color::White, later).remainingMs, *snapshot.whiteClock.remainingMs - 4000);
+    EXPECT_EQ(*liveClock(snapshot, tempo::core::Color::Black, later).remainingMs, 300000);
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(120));
+    game.resign(tempo::core::Color::White);
+    const GameSnapshot ended = game.snapshot();
+    EXPECT_LE(*ended.whiteClock.remainingMs, 299880);
+    EXPECT_FALSE(ended.clockRunningFor.has_value());
+}
+
+TEST(GameTest, TakeBackReturnsMovesAndTime) {
+    Game game;
+    game.start(makeHumanPlayer("Me"), makeEnginePlayer("Engine", "interactive"), fiveMinutes(), StartPosition::standard());
+    EXPECT_FALSE(game.takeBack());
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    game.submitHumanMove(moveFrom(game, "e4"));
+    EXPECT_FALSE(game.takeBack()) << "the engine is to move";
+    game.processEngineTurn();
+    ASSERT_EQ(game.moveRecords().size(), 2U);
+    EXPECT_LE(*game.snapshot().whiteClock.remainingMs, 299940);
+
+    ASSERT_TRUE(game.takeBack());
+    EXPECT_TRUE(game.moveRecords().empty());
+    EXPECT_EQ(game.snapshot().board.toFen(), StartPosition::standard().board.toFen());
+    EXPECT_GT(*game.snapshot().whiteClock.remainingMs, 299940);
+
+    game.submitHumanMove(moveFrom(game, "d4"));
+    game.processEngineTurn();
+    EXPECT_EQ(game.moveRecords().size(), 2U);
+    EXPECT_EQ(game.result().outcome, GameOutcome::Ongoing);
 }
 
 TEST(GameTest, ExternalStockfishCanReplyToHumanMoveWhenConfigured) {

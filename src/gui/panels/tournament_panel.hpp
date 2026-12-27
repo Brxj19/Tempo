@@ -20,9 +20,12 @@ public:
     explicit TournamentPanel(QWidget* parent = nullptr);
 
     void setSnapshot(const tempo::tournament::TournamentSnapshot& snapshot);
+    /// Marks the game on the board. Use -1 for the list that it is not in.
+    void showSelection(int runningGameId, int completedIndex);
 
 signals:
     void completedGameSelected(int index);
+    void runningGameSelected(int gameId);
 
 private:
     QWidget* content_ = nullptr;

@@ -48,7 +48,7 @@ class Window:
         # a home of its own, so that the tests never see or change the settings of the person who runs them
         self.home = tempfile.TemporaryDirectory()
         home = Path(self.home.name)
-        self.engine_list = home / ("Library/Preferences" if sys.platform == "darwin" else ".config/OpenAI") / "engines.json"
+        self.engine_list = home / ("Library/Preferences" if sys.platform == "darwin" else ".config/Tempo") / "engines.json"
         self.engine_list.parent.mkdir(parents=True)
         self.engine_list.write_text(engines if isinstance(engines, str) else json.dumps([player()] if engines is None else engines))
         self.grid = {}

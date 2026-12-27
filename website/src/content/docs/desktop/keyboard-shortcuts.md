@@ -31,6 +31,10 @@ Use arrow-key navigation to step through the move list and board history.
 | Left click board | Clear local arrows and highlights |
 | First / Previous / Next / Last controls | Navigate game history |
 | Board flip action | Switch board orientation |
+| Ctrl/Command + O | Open a PGN file |
+| Ctrl/Command + Z | Take back a move |
+| Ctrl/Command + A | Start the analysis |
+| Ctrl/Command + Shift + A | Stop the analysis |
 
 ## Common workflows
 

@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <chrono>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -120,6 +121,23 @@ struct GameSnapshot {
     GameResult result;
     std::string openingSource;
     std::vector<MoveRecord> moves;
+    /// The side whose clock runs since `takenAt`; empty while no clock runs.
+    std::optional<tempo::core::Color> clockRunningFor;
+    std::chrono::steady_clock::time_point takenAt{};
+};
+
+/// The clock of a side now, although the snapshot was taken earlier.
+[[nodiscard]] ClockState liveClock(
+    const GameSnapshot& snapshot,
+    tempo::core::Color side,
+    std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
+
+/// What somebody outside wants from a game while an engine is thinking.
+enum class Interruption {
+    None,
+    Stop,
+    WhiteResigns,
+    BlackResigns
 };
 
 class Game {
@@ -131,6 +149,15 @@ public:
     void resign(tempo::core::Color side);
     void stop();
     void tick();
+    /// Takes back the last move of the person to move, and the answer of an engine opponent.
+    /// Possible only when a person is to move.
+    bool takeBack();
+    [[nodiscard]] bool canTakeBack() const;
+    /// `ask` is called again and again while an engine thinks, from the thread that runs the game.
+    /// As soon as it answers something else than None, the search ends and the game with it.
+    void setInterruption(std::function<Interruption()> ask);
+    /// Ends the game if `ask` wants that, also when no engine thinks.
+    bool endIfInterrupted();
 
     [[nodiscard]] const GameResult& result() const;
     [[nodiscard]] const std::vector<MoveRecord>& moveRecords() const;
@@ -204,9 +231,13 @@ private:
     AdjudicationConfig adjudicationConfig_;
     Adjudicator adjudicator_;
     std::optional<Clock> clock_;
+    std::vector<Clock> clocksBeforeMoves_;
+    std::function<Interruption()> interruption_;
     EngineSlot whiteEngine_;
     EngineSlot blackEngine_;
     std::chrono::steady_clock::time_point turnStartTime_{};
+    int finalElapsedMs_ = 0;
+    bool clockStarted_ = false;
     bool running_ = false;
 };
 

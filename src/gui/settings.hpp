@@ -29,6 +29,8 @@ struct GuiPreferences {
     bool highContrastBoard = false;
     bool animateMoves = true;
     int boardScalePercent = 100;
+    QString analysisEngine;
+    int analysisLines = 3;
     bool soundsEnabled = false;
     bool soundsMuted = false;
     int soundVolume = 60;

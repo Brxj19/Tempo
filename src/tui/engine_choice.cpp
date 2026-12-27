@@ -4,8 +4,9 @@
 
 #include <QDir>
 #include <QFileInfo>
-#include <QSettings>
 #include <QStandardPaths>
+
+#include "engine/settings_store.hpp"
 
 namespace tempo::tui {
 namespace {
@@ -17,13 +18,8 @@ using tempo::engine::EngineRegistry;
 
 constexpr const char* kLastEngineKey = "tui/engine";
 
-// The same places as in the desktop app, see src/gui/settings.cpp
-QSettings settings() {
-    return QSettings("OpenAI", "Tempo");
-}
-
 std::string listPath() {
-    return QFileInfo(settings().fileName()).dir().filePath("engines.json").toStdString();
+    return QFileInfo(tempo::engine::openSettings()->fileName()).dir().filePath("engines.json").toStdString();
 }
 
 }  // namespace
@@ -63,7 +59,7 @@ std::vector<EngineDefinition> EngineChoice::engines() const {
 
 std::optional<EngineDefinition> EngineChoice::preferred() const {
     const std::vector<EngineDefinition> usable = engines();
-    const std::string last = settings().value(kLastEngineKey).toString().toStdString();
+    const std::string last = tempo::engine::openSettings()->value(kLastEngineKey).toString().toStdString();
     for (const EngineDefinition& engine : usable) {
         if (engine.executablePath == last) {
             return engine;
@@ -85,7 +81,7 @@ std::optional<EngineDefinition> EngineChoice::preferred() const {
 }
 
 void EngineChoice::remember(const EngineDefinition& engine) const {
-    settings().setValue(kLastEngineKey, QString::fromStdString(engine.executablePath));
+    tempo::engine::openSettings()->setValue(kLastEngineKey, QString::fromStdString(engine.executablePath));
 }
 
 Expected<EngineDefinition, std::string> EngineChoice::fromPath(const std::string& path) {

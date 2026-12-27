@@ -1,10 +1,14 @@
 #include "gui/panels/engine_output_panel.hpp"
 
 #include <QAbstractItemView>
+#include <QComboBox>
 #include <QFont>
+#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
+#include <QSignalBlocker>
+#include <QSpinBox>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -40,6 +44,24 @@ EngineOutputPanel::EngineOutputPanel(QWidget* parent) : QWidget(parent) {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(10, 8, 10, 10);
     layout->setSpacing(8);
+
+    choices_ = new QWidget(this);
+    auto* choicesLayout = new QHBoxLayout(choices_);
+    choicesLayout->setContentsMargins(0, 0, 0, 0);
+    choicesLayout->setSpacing(8);
+    engineBox_ = new QComboBox(choices_);
+    engineBox_->setAccessibleName(QStringLiteral("Analysis engine"));
+    linesSpin_ = new QSpinBox(choices_);
+    linesSpin_->setRange(1, 5);
+    linesSpin_->setAccessibleName(QStringLiteral("Number of lines"));
+    choicesLayout->addWidget(engineBox_, 1);
+    choicesLayout->addWidget(new QLabel("Lines", choices_));
+    choicesLayout->addWidget(linesSpin_);
+    layout->addWidget(choices_);
+    const auto report = [this]() { emit analysisChanged(engineBox_->currentIndex(), linesSpin_->value()); };
+    connect(engineBox_, &QComboBox::activated, this, report);
+    connect(linesSpin_, &QSpinBox::valueChanged, this, report);
+    choices_->hide();
 
     searchLabel_ = new QLabel(this);
     searchLabel_->setProperty("tempoRole", "secondary");
@@ -86,6 +108,19 @@ void EngineOutputPanel::clearLines() {
     table_->setRowCount(0);
     searchLabel_->clear();
     updatePlaceholderVisibility();
+}
+
+void EngineOutputPanel::showAnalysisChoices(const QStringList& engines, int engine, int lines) {
+    const QSignalBlocker blocker(linesSpin_);
+    engineBox_->clear();
+    engineBox_->addItems(engines);
+    engineBox_->setCurrentIndex(engine);
+    linesSpin_->setValue(lines);
+    choices_->show();
+}
+
+void EngineOutputPanel::hideAnalysisChoices() {
+    choices_->hide();
 }
 
 void EngineOutputPanel::setStatusMessage(const QString& message) {

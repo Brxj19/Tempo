@@ -1,5 +1,6 @@
 #include "match/game.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <utility>
 
@@ -36,6 +37,18 @@ GameResult mapCoreResult(tempo::core::GameResult coreResult) {
 
 }  // namespace
 
+ClockState liveClock(
+    const GameSnapshot& snapshot,
+    tempo::core::Color side,
+    std::chrono::steady_clock::time_point now) {
+    ClockState state = side == tempo::core::Color::White ? snapshot.whiteClock : snapshot.blackClock;
+    if (snapshot.clockRunningFor == side && state.remainingMs.has_value()) {
+        const auto passed = std::chrono::duration_cast<std::chrono::milliseconds>(now - snapshot.takenAt);
+        state.remainingMs = std::max(0, *state.remainingMs - static_cast<int>(passed.count()));
+    }
+    return state;
+}
+
 StartPosition StartPosition::standard() {
     StartPosition position;
     position.board = tempo::core::standardRules().initialBoard();
@@ -59,19 +72,18 @@ void Game::start(PlayerSpec white, PlayerSpec black, TimeControl tc, StartPositi
     clock_.emplace(timeControl_);
     adjudicator_ = Adjudicator(adjudicationConfig_);
     running_ = true;
-    turnStartTime_ = std::chrono::steady_clock::now();
-
     emitSnapshot();
-
-    if (white_.kind == PlayerKind::Human && black_.kind == PlayerKind::Human) {
-        return;
-    }
 
     if (!setupEngines()) {
         teardownEngines();
         running_ = false;
         return;
     }
+
+    // The start of the engines is not on anybody's clock.
+    clockStarted_ = true;
+    turnStartTime_ = std::chrono::steady_clock::now();
+    emitSnapshot();
 
     if (white_.kind == PlayerKind::Engine && black_.kind == PlayerKind::Engine) {
         while (running_ && result_.outcome == GameOutcome::Ongoing) {
@@ -150,6 +162,59 @@ void Game::tick() {
     }
 }
 
+bool Game::canTakeBack() const {
+    const std::size_t plies =
+        white_.kind == PlayerKind::Human && black_.kind == PlayerKind::Human ? 1U : 2U;
+    return result_.outcome == GameOutcome::Ongoing && isHumanTurn() && moves_.size() >= plies;
+}
+
+bool Game::takeBack() {
+    if (!canTakeBack()) {
+        return false;
+    }
+
+    const std::size_t plies =
+        white_.kind == PlayerKind::Human && black_.kind == PlayerKind::Human ? 1U : 2U;
+    const std::size_t kept = moves_.size() - plies;
+    moves_.erase(moves_.begin() + static_cast<std::ptrdiff_t>(kept), moves_.end());
+    clock_ = clocksBeforeMoves_[kept];
+    clocksBeforeMoves_.erase(
+        clocksBeforeMoves_.begin() + static_cast<std::ptrdiff_t>(kept), clocksBeforeMoves_.end());
+    board_ = startPosition_.board;
+    for (const MoveRecord& record : moves_) {
+        board_.makeMove(record.move);
+    }
+    adjudicator_ = Adjudicator(adjudicationConfig_);
+    turnStartTime_ = std::chrono::steady_clock::now();
+    emitSnapshot();
+    return true;
+}
+
+void Game::setInterruption(std::function<Interruption()> ask) {
+    interruption_ = std::move(ask);
+}
+
+bool Game::endIfInterrupted() {
+    if (!running_) {
+        return false;
+    }
+
+    switch (interruption_ ? interruption_() : Interruption::None) {
+    case Interruption::None:
+        return false;
+    case Interruption::Stop:
+        stop();
+        break;
+    case Interruption::WhiteResigns:
+        resign(tempo::core::Color::White);
+        break;
+    case Interruption::BlackResigns:
+        resign(tempo::core::Color::Black);
+        break;
+    }
+    return true;
+}
+
 const GameResult& Game::result() const {
     return result_;
 }
@@ -206,6 +271,10 @@ GameSnapshot Game::snapshot() const {
     current.result = result_;
     current.openingSource = startPosition_.openingSource;
     current.moves = moves_;
+    current.takenAt = std::chrono::steady_clock::now();
+    if (running_ && clockStarted_ && result_.outcome == GameOutcome::Ongoing) {
+        current.clockRunningFor = board_.sideToMove();
+    }
     return current;
 }
 
@@ -239,8 +308,8 @@ const PlayerSpec& Game::playerFor(tempo::core::Color side) const {
 }
 
 int Game::elapsedTurnMs() const {
-    if (!running_) {
-        return 0;
+    if (!running_ || !clockStarted_) {
+        return finalElapsedMs_;
     }
 
     return static_cast<int>(
@@ -254,7 +323,7 @@ ClockState Game::displayedClockStateInternal(tempo::core::Color side) const {
     }
 
     ClockState state = clock_->state(side);
-    if (!running_ || side != board_.sideToMove() || !state.remainingMs.has_value()) {
+    if (side != board_.sideToMove() || !state.remainingMs.has_value()) {
         return state;
     }
 
@@ -412,6 +481,10 @@ bool Game::configureEngine(tempo::core::Color side) {
 }
 
 bool Game::processTurn() {
+    if (endIfInterrupted()) {
+        return false;
+    }
+
     const tempo::core::Color activeSide = board_.sideToMove();
     EngineSlot& engineSlot = slot(activeSide);
     engineSlot.bestMove.reset();
@@ -447,10 +520,19 @@ bool Game::processTurn() {
     }
 
     const auto startTime = std::chrono::steady_clock::now();
-    engineSlot.engine->go(clock_->limitsFor(activeSide));
+    turnStartTime_ = startTime;
+    tempo::engine::SearchLimits limits = clock_->limitsFor(activeSide);
+    if (interruption_) {
+        limits.stopRequested = [this] { return interruption_() != Interruption::None; };
+    }
+    engineSlot.engine->go(limits);
     const int elapsedMs = static_cast<int>(
         std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - startTime).count());
+
+    if (endIfInterrupted()) {
+        return false;
+    }
 
     if (engineSlot.lastError.has_value()) {
         if (engineSlot.lastError->code == tempo::engine::EngineErrorCode::ParseError ||
@@ -504,6 +586,7 @@ void Game::emitGameError(const GameError& error) {
 }
 
 void Game::finalize(GameResult result) {
+    finalElapsedMs_ = elapsedTurnMs();
     result_ = std::move(result);
     emitSnapshot();
     teardownEngines();
@@ -525,8 +608,11 @@ void Game::clearRunState() {
     whiteEngine_ = EngineSlot{};
     blackEngine_ = EngineSlot{};
     moves_.clear();
+    clocksBeforeMoves_.clear();
     result_ = {};
     running_ = false;
+    clockStarted_ = false;
+    finalElapsedMs_ = 0;
     turnStartTime_ = std::chrono::steady_clock::time_point{};
 }
 
@@ -585,7 +671,8 @@ void Game::applyMove(
     record.info = info;
     record.elapsedMs = elapsedMs;
 
-    if (clock_.has_value() && elapsedMs.has_value()) {
+    clocksBeforeMoves_.push_back(*clock_);
+    if (elapsedMs.has_value()) {
         clock_->finishMove(activeSide, *elapsedMs);
     }
 
@@ -619,6 +706,10 @@ void Game::applyMove(
 }
 
 std::string resultToPgn(const GameResult& result) {
+    if (result.termination == GameTermination::Stopped) {
+        return "*";
+    }
+
     switch (result.outcome) {
     case GameOutcome::WhiteWin:
         return "1-0";

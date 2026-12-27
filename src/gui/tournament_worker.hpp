@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+
 #include <QObject>
 
 #include "gui/types.hpp"
@@ -13,18 +15,22 @@ class TournamentWorker : public QObject {
 public:
     explicit TournamentWorker(QObject* parent = nullptr);
 
+    /// Ends the tournament that runs, if any, and gives the number for the next one. For any thread.
+    quint64 beginNext();
+
 signals:
-    void snapshotUpdated(const tempo::tournament::TournamentSnapshot& snapshot);
-    void completedGameAvailable(const tempo::tournament::CompletedGame& game);
+    void snapshotUpdated(quint64 id, const tempo::tournament::TournamentSnapshot& snapshot);
+    void gameUpdated(quint64 id, const tempo::tournament::LiveGame& game);
     void statusMessage(const QString& message);
 
 public slots:
     void startTournament(const tempo::gui::TournamentStartRequest& request);
-    void stopTournament();
 
 private:
     void connectSignals();
 
+    std::atomic<quint64> newestId_{0};
+    quint64 id_ = 0;
     tempo::tournament::Tournament tournament_;
 };
 

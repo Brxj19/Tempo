@@ -24,7 +24,8 @@ std::vector<std::string> splitTokens(const std::string& line) {
 }
 
 bool usesDeterministicBoardMode(const std::string& mode) {
-    return mode == "deterministic" || mode == "illegal_move" || mode == "interactive";
+    return mode == "deterministic" || mode == "illegal_move" || mode == "interactive" ||
+        mode == "thinks_until_stop";
 }
 
 tempo::core::Board parseUciPosition(const std::string& line) {
@@ -132,12 +133,12 @@ void runUci(const std::string& mode) {
             if (mode == "ignore_stop") {
                 std::cout << "info depth 5 score cp 23 nodes 1000 time 10 pv e2e4 e7e5\n";
                 std::cout.flush();
-            } else if (mode == "interactive") {
+            } else if (mode == "interactive" || mode == "thinks_until_stop") {
                 pendingBestMove = searchLikeAPlayer(board);
                 if (line.find("movetime") != std::string::npos) {
                     std::this_thread::sleep_for(std::chrono::milliseconds(50));
                 }
-                if (line.find("infinite") == std::string::npos) {
+                if (mode == "interactive" && line.find("infinite") == std::string::npos) {
                     std::cout << "bestmove " << pendingBestMove << "\n";
                     pendingBestMove.clear();
                 }
