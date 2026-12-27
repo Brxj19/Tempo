@@ -1,19 +1,22 @@
 #include "gui/panels/move_list_panel.hpp"
 
+#include <QAction>
+#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
 #include <QTableWidget>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 namespace tempo::gui {
 
 MoveListPanel::MoveListPanel(QWidget* parent) : QWidget(parent) {
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(12, 12, 12, 12);
+    layout->setContentsMargins(10, 8, 10, 8);
     layout->setSpacing(8);
 
-    emptyLabel_ = new QLabel("No moves yet. Start a new game or make the first move on the board.", this);
+    emptyLabel_ = new QLabel("No moves yet. Make the first move on the board, or start a new game.", this);
     emptyLabel_->setProperty("tempoRole", "secondary");
     emptyLabel_->setWordWrap(true);
     emptyActionButton_ = new QPushButton("New Game", this);
@@ -25,14 +28,23 @@ MoveListPanel::MoveListPanel(QWidget* parent) : QWidget(parent) {
     table_->setColumnCount(2);
     table_->setHorizontalHeaderLabels({"White", "Black"});
     table_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    table_->verticalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    table_->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    table_->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
+    table_->verticalHeader()->setDefaultSectionSize(28);
+    table_->verticalHeader()->setDefaultAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    table_->verticalHeader()->setMinimumWidth(40);
+    table_->setCornerButtonEnabled(false);
+    table_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     table_->setSelectionBehavior(QAbstractItemView::SelectItems);
     table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    table_->setAlternatingRowColors(true);
     table_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     table_->setAccessibleName(QStringLiteral("Move list"));
     table_->setAccessibleDescription(QStringLiteral("Use the arrow keys to review moves and press Enter to jump the board to the selected ply."));
-    layout->addWidget(table_);
+    layout->addWidget(table_, 1);
+    layout->addStretch(0);
+    navigationLayout_ = new QHBoxLayout;
+    navigationLayout_->setSpacing(4);
+    layout->addLayout(navigationLayout_);
 
     connect(table_, &QTableWidget::cellClicked, this, [this](int row, int column) {
         const int ply = row * 2 + column + 1;
@@ -46,6 +58,18 @@ MoveListPanel::MoveListPanel(QWidget* parent) : QWidget(parent) {
     });
 
     updateEmptyState(true);
+}
+
+void MoveListPanel::setNavigationActions(const QList<QAction*>& actions) {
+    for (QAction* action : actions) {
+        auto* button = new QToolButton(this);
+        button->setDefaultAction(action);
+        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        button->setIconSize(QSize(20, 20));
+        button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        button->setFocusPolicy(Qt::TabFocus);
+        navigationLayout_->addWidget(button);
+    }
 }
 
 void MoveListPanel::setMoves(const std::vector<tempo::match::MoveRecord>& moves) {

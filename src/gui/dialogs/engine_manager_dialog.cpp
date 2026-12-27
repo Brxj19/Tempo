@@ -66,9 +66,8 @@ public:
 
         auto* layout = new QVBoxLayout(this);
         layout->setSpacing(12);
-        layout->addWidget(createDialogHeader(
-            "Engine",
-            "Register an engine, test its handshake, and review the typed options Tempo discovered.",
+        layout->addWidget(createDialogIntro(
+        "Choose the engine's program, then press Test Launch to load its name and options.",
             this));
         auto* content = new QWidget(this);
         auto* contentLayout = new QVBoxLayout(content);
@@ -92,7 +91,7 @@ public:
             arguments.push_back(QString::fromStdString(argument));
         }
         argsEdit_ = new QLineEdit(arguments.join(' '), this);
-        transcriptEnabledBox_ = new QCheckBox("Enable transcript logging", this);
+        transcriptEnabledBox_ = new QCheckBox("Save everything the engine says", this);
         transcriptEnabledBox_->setChecked(definition.transcriptEnabled);
         transcriptPathEdit_ = new QLineEdit(QString::fromStdString(definition.transcriptPath), this);
 
@@ -108,14 +107,14 @@ public:
         form->addRow("Name", nameEdit_);
         form->addRow("Protocol", protocolBox_);
         form->addRow("Executable", exeRow);
-        form->addRow("Working Dir", workingDirEdit_);
+        form->addRow("Working folder", workingDirEdit_);
         form->addRow("Arguments", argsEdit_);
         form->addRow("", transcriptEnabledBox_);
-        form->addRow("Transcript Path", transcriptPathEdit_);
-        form->addRow("Detected Name", detectedNameLabel_);
-        form->addRow("Detected Author", detectedAuthorLabel_);
+        form->addRow("Transcript file", transcriptPathEdit_);
+        form->addRow("Name it reports", detectedNameLabel_);
+        form->addRow("Author", detectedAuthorLabel_);
         form->addRow("", probeButton_);
-        form->addRow("Probe Status", probeStatusLabel_);
+        form->addRow("Test result", probeStatusLabel_);
         form->addRow("Options", optionWrapper);
         contentLayout->addLayout(form);
         layout->addWidget(createDialogScrollArea(content, this), 1);
@@ -301,9 +300,8 @@ EngineManagerDialog::EngineManagerDialog(
 
     auto* layout = new QVBoxLayout(this);
     layout->setSpacing(12);
-    layout->addWidget(createDialogHeader(
-        "Engine Manager",
-        "Add, inspect, and edit engines. Options are rendered from the protocol-advertised types discovered at test launch.",
+    layout->addWidget(createDialogIntro(
+        "The chess engines that Tempo can use.",
         this));
     listWidget_ = new QListWidget(this);
     listWidget_->setAccessibleName(QStringLiteral("Registered engines"));
@@ -348,6 +346,13 @@ EngineManagerDialog::EngineManagerDialog(
         refreshList();
         listWidget_->setCurrentRow(row);
     });
+    const auto updateButtons = [this, editButton, removeButton]() {
+        editButton->setEnabled(listWidget_->currentRow() >= 0);
+        removeButton->setEnabled(listWidget_->currentRow() >= 0);
+    };
+    connect(listWidget_, &QListWidget::currentRowChanged, this, updateButtons);
+    connect(listWidget_, &QListWidget::itemDoubleClicked, editButton, &QPushButton::click);
+    updateButtons();
     connect(removeButton, &QPushButton::clicked, this, [this]() {
         const int row = listWidget_->currentRow();
         if (row < 0 || row >= static_cast<int>(engines_.size())) {
@@ -361,7 +366,7 @@ EngineManagerDialog::EngineManagerDialog(
 
     refreshList();
     polishDialogControls(this);
-    fitDialogToScreen(this, QSize(560, 520));
+    fitDialogToScreen(this, QSize(480, 420));
 }
 
 const std::vector<tempo::engine::EngineDefinition>& EngineManagerDialog::engines() const {

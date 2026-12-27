@@ -1,10 +1,15 @@
 #pragma once
 
 #include <algorithm>
+#include <vector>
 
 #include <QAbstractItemView>
+#include <QAbstractSpinBox>
 #include <QComboBox>
+#include <QEvent>
+#include <QFormLayout>
 #include <QFrame>
+#include <QGroupBox>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -18,30 +23,45 @@
 
 namespace tempo::gui {
 
-inline QWidget* createDialogHeader(
-    const QString& title,
-    const QString& subtitle,
-    QWidget* parent) {
-    auto* wrapper = new QFrame(parent);
-    wrapper->setProperty("tempoRole", "panel");
+/// One line under the window title that says what the dialog is for.
+inline QLabel* createDialogIntro(const QString& text, QWidget* parent) {
+    auto* label = new QLabel(text, parent);
+    label->setWordWrap(true);
+    label->setProperty("tempoRole", "secondary");
+    return label;
+}
 
-    auto* layout = new QVBoxLayout(wrapper);
-    layout->setContentsMargins(18, 16, 18, 16);
-    layout->setSpacing(4);
+/// Labels stand at the middle of the field they belong to.
+inline void alignFormLabels(QWidget* root) {
+    for (auto* group : root->findChildren<QGroupBox*>()) {
+        if (group->layout() != nullptr) {
+            group->layout()->setContentsMargins(0, 4, 0, 4);
+        }
+    }
 
-    auto* titleLabel = new QLabel(title, wrapper);
-    QFont titleFont = titleLabel->font();
-    titleFont.setPointSizeF(titleFont.pointSizeF() + 3.0);
-    titleFont.setBold(true);
-    titleLabel->setFont(titleFont);
-
-    auto* subtitleLabel = new QLabel(subtitle, wrapper);
-    subtitleLabel->setWordWrap(true);
-    subtitleLabel->setProperty("tempoRole", "secondary");
-
-    layout->addWidget(titleLabel);
-    layout->addWidget(subtitleLabel);
-    return wrapper;
+    // The fields of all groups start at the same place.
+    int labelWidth = 0;
+    std::vector<QWidget*> labels;
+    for (auto* form : root->findChildren<QFormLayout*>()) {
+        form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        form->setHorizontalSpacing(16);
+        form->setVerticalSpacing(8);
+        for (int row = 0; row < form->rowCount(); ++row) {
+            const QLayoutItem* label = form->itemAt(row, QFormLayout::LabelRole);
+            const QLayoutItem* field = form->itemAt(row, QFormLayout::FieldRole);
+            if (label == nullptr || label->widget() == nullptr || field == nullptr) {
+                continue;
+            }
+            constexpr int kTallestField = 48;
+            label->widget()->setMinimumHeight(std::min(field->sizeHint().height(), kTallestField));
+            labelWidth = std::max(labelWidth, label->sizeHint().width());
+            labels.push_back(label->widget());
+        }
+    }
+    for (QWidget* label : labels) {
+        label->setMinimumWidth(labelWidth);
+    }
 }
 
 inline QHBoxLayout* createDialogButtonRow(
@@ -70,8 +90,30 @@ inline QScrollArea* createDialogScrollArea(QWidget* content, QWidget* parent) {
     return scrollArea;
 }
 
+/// Keeps a scroll through a long dialog from changing the lists and numbers under the pointer.
+class WheelGuard : public QObject {
+public:
+    using QObject::QObject;
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (event->type() != QEvent::Wheel) {
+            return QObject::eventFilter(watched, event);
+        }
+        // Ignored here, the event goes on to the scroll area.
+        event->ignore();
+        return true;
+    }
+};
+
 inline void polishDialogControls(QWidget* root) {
+    auto* wheelGuard = new WheelGuard(root);
+    for (auto* spinBox : root->findChildren<QAbstractSpinBox*>()) {
+        spinBox->installEventFilter(wheelGuard);
+        spinBox->setMaximumWidth(140);
+    }
     for (auto* comboBox : root->findChildren<QComboBox*>()) {
+        comboBox->installEventFilter(wheelGuard);
         comboBox->setMaxVisibleItems(10);
         comboBox->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         comboBox->setMinimumContentsLength(std::max(comboBox->minimumContentsLength(), 18));
@@ -82,9 +124,14 @@ inline void polishDialogControls(QWidget* root) {
     }
 
     for (auto* lineEdit : root->findChildren<QLineEdit*>()) {
+        // Number fields have a line edit of their own, which needs neither.
+        if (qobject_cast<QAbstractSpinBox*>(lineEdit->parentWidget()) != nullptr) {
+            continue;
+        }
         lineEdit->setMinimumWidth(std::max(lineEdit->minimumWidth(), 220));
         lineEdit->setClearButtonEnabled(true);
     }
+    alignFormLabels(root);
 }
 
 inline void fitDialogToScreen(QDialog* dialog, const QSize& preferredSize) {

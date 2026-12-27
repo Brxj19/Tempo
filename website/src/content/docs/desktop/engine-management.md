@@ -19,7 +19,7 @@ which stockfish
 
 ## Basic example
 
-Open **Tools → Engine Manager**, add an engine executable, test the handshake, then save the detected engine definition.
+Open **Engines → Engine Manager**, add an engine executable, test the handshake, then save the detected engine definition.
 
 ![Tempo Engine Manager dialog showing a Stockfish executable, UCI detection, and engine options.](../../../assets/screenshots/gui-engine-manager-dialog.svg)
 

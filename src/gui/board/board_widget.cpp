@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include <QAction>
 #include <QApplication>
 #include <QFont>
+#include <QImage>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
@@ -19,6 +21,9 @@
 
 namespace tempo::gui {
 namespace {
+
+constexpr double kPieceInset = 0.04;
+constexpr double kDraggedOpacity = 0.85;
 
 QString glyphForPiece(tempo::core::Piece piece) {
     if (piece.isNone()) {
@@ -61,6 +66,17 @@ tempo::core::Square squareFromOriented(int orientedFileIndex, int orientedRankIn
     return tempo::core::makeSquare(file, rank);
 }
 
+/// Average colour of one square of a board picture, for labels that must stand out on its neighbour.
+QColor averageColor(const QImage& picture, int file, int rank) {
+    const int side = std::min(picture.width(), picture.height()) / 8;
+    if (side <= 0) {
+        return {};
+    }
+    const QImage pixel = picture.copy(file * side, rank * side, side, side)
+        .scaled(1, 1, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    return pixel.pixelColor(0, 0);
+}
+
 }  // namespace
 
 BoardWidget::BoardWidget(QWidget* parent)
@@ -73,6 +89,13 @@ BoardWidget::BoardWidget(QWidget* parent)
     setAccessibleDescription(QStringLiteral("Interactive board. Use Shift plus arrow keys to move focus, Enter or Space to select and play, and Escape to clear the current selection."));
     resolveCurrentAssets();
     keyboardFocusSquare_ = tempo::core::Square::E2;
+
+    motionTimer_.setStartValue(0);
+    connect(&motionTimer_, &QVariantAnimation::valueChanged, this, qOverload<>(&QWidget::update));
+    connect(&motionTimer_, &QVariantAnimation::finished, this, [this]() {
+        motions_.clear();
+        update();
+    });
 }
 
 void BoardWidget::setBoard(const tempo::core::Board& board) {
@@ -81,10 +104,15 @@ void BoardWidget::setBoard(const tempo::core::Board& board) {
         board_.halfmoveClock() != board.halfmoveClock() ||
         board_.fullmoveNumber() != board.fullmoveNumber() ||
         board_.variant() != board.variant();
-    if (boardChanged) {
-        stopPieceAnimation();
+    PieceArray before{};
+    for (std::size_t index = 0; index < before.size(); ++index) {
+        before[index] = board_.pieceAt(static_cast<tempo::core::Square>(index));
     }
     board_ = board;
+    if (boardChanged) {
+        glideTo(before);
+        dropSquare_.reset();
+    }
     if (!keyboardFocusSquare_.has_value() || !tempo::core::isValidSquare(*keyboardFocusSquare_)) {
         if (const auto kingSquare = board_.kingSquare(board_.sideToMove()); kingSquare.has_value()) {
             keyboardFocusSquare_ = *kingSquare;
@@ -153,6 +181,7 @@ void BoardWidget::setAssetRoot(const QString& assetRoot) {
 
     assetRoot_ = normalizedRoot;
     rendererCache_.clear();
+    piecePixmaps_.clear();
     resolveCurrentAssets();
     texturePixmapCache_ = {};
     texturePixmapSize_ = {};
@@ -170,6 +199,7 @@ void BoardWidget::setPieceSet(const QString& pieceSetId) {
 
     pieceSetId_ = resolvedId;
     rendererCache_.clear();
+    piecePixmaps_.clear();
     update();
 }
 
@@ -205,29 +235,15 @@ void BoardWidget::setHighContrastBoard(bool enabled) {
 
 void BoardWidget::setAnimateMoves(bool enabled) {
     animateMoves_ = enabled;
+    if (!enabled) {
+        stopMotions();
+    }
 }
 
 void BoardWidget::setBoardScalePercent(int scalePercent) {
-    boardScalePercent_ = std::clamp(scalePercent, 72, 112);
+    boardScalePercent_ = std::clamp(scalePercent, 60, 100);
     updateGeometry();
     update();
-}
-
-void BoardWidget::animateMove(const tempo::core::Move& move) {
-    if (!animateMoves_) {
-        return;
-    }
-
-    const tempo::core::Piece movedPiece = board_.pieceAt(move.to);
-    if (movedPiece.isNone()) {
-        return;
-    }
-
-    startPieceAnimation(
-        movedPiece,
-        move.to,
-        squareRect(move.from).center(),
-        squareRect(move.to).center());
 }
 
 void BoardWidget::clearDrawingOverlay() {
@@ -260,33 +276,19 @@ void BoardWidget::paintEvent(QPaintEvent*) {
     const QColor quietHintColor = tokens.boardHintQuiet;
     const QColor captureHintColor = tokens.boardHintCapture;
     const QColor hoverColor = tokens.boardHover;
-    const QColor coordinateColor = palette().text().color();
     const QColor effectiveLightSquare = highContrastBoard_ ? QColor(Qt::white) : lightSquare;
     const QColor effectiveDarkSquare = highContrastBoard_ ? QColor(Qt::black) : darkSquare;
 
     painter.fillRect(this->rect(), palette().window());
 
-    if (currentBoardTheme_.has_value() && currentBoardTheme_->kind == BoardThemeKind::Texture) {
-        const QPixmap texture = texturePixmap(rect.size());
-        if (!texture.isNull()) {
-            painter.drawPixmap(rect, texture, texture.rect());
-        } else {
-            for (int rank = 0; rank < 8; ++rank) {
-                for (int file = 0; file < 8; ++file) {
-                    const tempo::core::Square square = tempo::core::makeSquare(file, rank);
-                    const QRect squareBox = squareRect(square);
-                    const QColor baseColor = ((file + rank) % 2 == 0) ? effectiveDarkSquare : effectiveLightSquare;
-                    painter.fillRect(squareBox, baseColor);
-                }
-            }
-        }
+    const QPixmap texture = highContrastBoard_ ? QPixmap{} : texturePixmap(rect.size());
+    if (!texture.isNull()) {
+        painter.drawPixmap(rect.topLeft(), texture);
     } else {
         for (int rank = 0; rank < 8; ++rank) {
             for (int file = 0; file < 8; ++file) {
-                const tempo::core::Square square = tempo::core::makeSquare(file, rank);
-                const QRect squareBox = squareRect(square);
                 const QColor baseColor = ((file + rank) % 2 == 0) ? effectiveDarkSquare : effectiveLightSquare;
-                painter.fillRect(squareBox, baseColor);
+                painter.fillRect(squareRect(tempo::core::makeSquare(file, rank)), baseColor);
             }
         }
     }
@@ -320,10 +322,10 @@ void BoardWidget::paintEvent(QPaintEvent*) {
                     painter.setPen(QPen(captureHintColor, std::max(3, size / 18)));
                     painter.drawEllipse(squareBox.adjusted(inset, inset, -inset, -inset));
                 } else {
-                    const int radius = std::max(6, size / 8);
+                    const double radius = std::max(4.0, size * 0.15);
                     painter.setBrush(quietHintColor);
                     painter.setPen(Qt::NoPen);
-                    painter.drawEllipse(squareBox.center(), radius, radius);
+                    painter.drawEllipse(squareCenter(move.to), radius, radius);
                 }
             }
         }
@@ -333,27 +335,17 @@ void BoardWidget::paintEvent(QPaintEvent*) {
         hoveredSquare_.has_value()) {
         drawSquareHighlight(*hoveredSquare_, hoverColor);
     }
-    if (hasFocus() && keyboardFocusSquare_.has_value()) {
+    if (hasFocus() && keyboardFocusVisible_ && keyboardFocusSquare_.has_value()) {
         painter.setBrush(Qt::NoBrush);
         painter.setPen(QPen(tokens.accent, std::max(2, size / 18)));
         painter.drawRect(squareRect(*keyboardFocusSquare_).adjusted(2, 2, -2, -2));
     }
 
     if (showCoordinates_) {
-        painter.setPen(QPen(coordinateColor, 1));
-        QFont coordinateFont = painter.font();
-        coordinateFont.setPointSizeF(std::max(8.0, size * 0.14));
-        painter.setFont(coordinateFont);
-        for (int file = 0; file < 8; ++file) {
-            const char fileChar = static_cast<char>('a' + (boardFlipped_ ? 7 - file : file));
-            QRect fileRect(rect.left() + file * size, rect.bottom() + 2, size, 18);
-            painter.drawText(fileRect, Qt::AlignCenter, QString(fileChar));
-        }
-        for (int rank = 0; rank < 8; ++rank) {
-            const char rankChar = static_cast<char>('1' + (boardFlipped_ ? rank : 7 - rank));
-            QRect rankRect(rect.left() - 18, rect.top() + rank * size, 16, size);
-            painter.drawText(rankRect, Qt::AlignCenter, QString(rankChar));
-        }
+        drawCoordinates(
+            painter,
+            texture.isNull() ? effectiveLightSquare : textureLightColor_,
+            texture.isNull() ? effectiveDarkSquare : textureDarkColor_);
     }
 
     for (int rank = 0; rank < 8; ++rank) {
@@ -364,7 +356,9 @@ void BoardWidget::paintEvent(QPaintEvent*) {
                 continue;
             }
 
-            if (animatedHiddenSquare_.has_value() && *animatedHiddenSquare_ == square) {
+            if (std::any_of(motions_.begin(), motions_.end(), [square](const PieceMotion& motion) {
+                    return motion.square == square;
+                })) {
                 continue;
             }
             if (interactionState_ == InteractionState::Dragging &&
@@ -378,27 +372,30 @@ void BoardWidget::paintEvent(QPaintEvent*) {
     }
 
     if (interactionState_ == InteractionState::Dragging && draggedPiece_.has_value()) {
-        QRect dragRect(dragPosition_.x() - size / 2, dragPosition_.y() - size / 2, size, size);
-        drawPiece(painter, dragRect, *draggedPiece_, true);
+        const QRectF dragRect(dragPosition_.x() - size / 2.0, dragPosition_.y() - size / 2.0, size, size);
+        drawPiece(painter, dragRect, *draggedPiece_, kDraggedOpacity);
     }
-    if (animatedPiece_.has_value()) {
-        QRect animationRect(
-            static_cast<int>(animatedPieceCenter_.x()) - size / 2,
-            static_cast<int>(animatedPieceCenter_.y()) - size / 2,
-            size,
-            size);
-        drawPiece(painter, animationRect, *animatedPiece_);
+    // A captured piece lies under the one that takes it
+    const int elapsedMs = motionTimer_.currentTime();
+    for (const bool vanishing : {true, false}) {
+        for (const PieceMotion& motion : motions_) {
+            if ((motion.kind == PieceMotion::Kind::Vanish) == vanishing) {
+                drawPiece(painter, pieceRectAt(motion.placeAt(elapsedMs)), motion.piece, motion.opacityAt(elapsedMs));
+            }
+        }
     }
 
     drawDrawingOverlay(painter);
 }
 
 void BoardWidget::mousePressEvent(QMouseEvent* event) {
+    dropSquare_.reset();
     const tempo::core::Square square = squareAt(event->pos());
     if (!tempo::core::isValidSquare(square)) {
         return;
     }
 
+    keyboardFocusVisible_ = false;
     setFocus(Qt::MouseFocusReason);
     setKeyboardFocusSquare(square);
 
@@ -504,6 +501,10 @@ void BoardWidget::keyPressEvent(QKeyEvent* event) {
     if (!keyboardFocusSquare_.has_value()) {
         keyboardFocusSquare_ = tempo::core::Square::E2;
     }
+    if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter || event->key() == Qt::Key_Space ||
+        (event->modifiers() & Qt::ShiftModifier) != 0) {
+        keyboardFocusVisible_ = true;
+    }
 
     switch (event->key()) {
     case Qt::Key_Escape:
@@ -567,6 +568,8 @@ void BoardWidget::focusInEvent(QFocusEvent* event) {
     if (!keyboardFocusSquare_.has_value()) {
         keyboardFocusSquare_ = tempo::core::Square::E2;
     }
+    keyboardFocusVisible_ =
+        event->reason() == Qt::TabFocusReason || event->reason() == Qt::BacktabFocusReason;
     QWidget::focusInEvent(event);
     update();
 }
@@ -577,18 +580,15 @@ void BoardWidget::focusOutEvent(QFocusEvent* event) {
 }
 
 QSize BoardWidget::minimumSizeHint() const {
-    const int base = std::max(360, static_cast<int>(560 * (boardScalePercent_ / 100.0)));
-    return QSize(base, base);
+    return QSize(240, 240);
 }
 
 QRect BoardWidget::boardRect() const {
-    const int margin = 12;
-    const int availableSide = std::max(160, std::min(width() - margin * 2, height() - margin * 2));
-    const int scaledSide = static_cast<int>(availableSide * (boardScalePercent_ / 100.0));
-    const int side = std::clamp(scaledSide, 160, std::min(width(), height()));
-    const int left = (width() - side) / 2;
-    const int top = (height() - side) / 2;
-    return QRect(left, top, side, side);
+    // The side is a multiple of eight, so every square is the same whole number of pixels and the
+    // board picture, the highlights, the pieces and the mouse all agree on where a square is.
+    const int available = std::min(width(), height()) * boardScalePercent_ / 100;
+    const int side = std::max(8, available / 8 * 8);
+    return QRect((width() - side) / 2, (height() - side) / 2, side, side);
 }
 
 int BoardWidget::squareSize() const {
@@ -601,6 +601,10 @@ QRect BoardWidget::squareRect(tempo::core::Square square) const {
     const int file = orientedFile(square, boardFlipped_);
     const int rank = orientedRank(square, boardFlipped_);
     return QRect(rect.left() + file * size, rect.top() + rank * size, size, size);
+}
+
+QPointF BoardWidget::squareCenter(tempo::core::Square square) const {
+    return QRectF(squareRect(square)).center();
 }
 
 tempo::core::Square BoardWidget::squareAt(const QPoint& point) const {
@@ -799,46 +803,106 @@ tempo::core::Square BoardWidget::nextKeyboardSquare(int orientedFileDelta, int o
     return squareFromOriented(nextFile, nextRank, boardFlipped_);
 }
 
-void BoardWidget::startSnapbackAnimation(
-    tempo::core::Piece piece,
-    tempo::core::Square originSquare,
-    const QPoint& fromPoint) {
-    startPieceAnimation(piece, originSquare, fromPoint, squareRect(originSquare).center());
+QPointF BoardWidget::pointOnBoard(const QPoint& point) const {
+    const QRect rect = boardRect();
+    const double x = static_cast<double>(point.x() - rect.left()) / squareSize();
+    const double y = static_cast<double>(point.y() - rect.top()) / squareSize();
+    return boardFlipped_ ? QPointF(8.0 - x, y) : QPointF(x, 8.0 - y);
 }
 
-void BoardWidget::startPieceAnimation(
-    tempo::core::Piece piece,
-    tempo::core::Square hiddenSquare,
-    QPointF fromCenter,
-    QPointF toCenter) {
-    stopPieceAnimation();
-
-    animatedPiece_ = piece;
-    animatedHiddenSquare_ = hiddenSquare;
-    animatedPieceCenter_ = fromCenter;
-    pieceAnimation_ = std::make_unique<QVariantAnimation>(this);
-    pieceAnimation_->setDuration(animateMoves_ ? 140 : 90);
-    pieceAnimation_->setStartValue(0.0);
-    pieceAnimation_->setEndValue(1.0);
-    connect(pieceAnimation_.get(), &QVariantAnimation::valueChanged, this, [this, fromCenter, toCenter](const QVariant& value) {
-        const qreal progress = value.toReal();
-        animatedPieceCenter_ = fromCenter + (toCenter - fromCenter) * progress;
-        update();
-    });
-    connect(pieceAnimation_.get(), &QVariantAnimation::finished, this, [this]() {
-        stopPieceAnimation();
-        update();
-    });
-    pieceAnimation_->start();
+QRectF BoardWidget::pieceRectAt(QPointF place) const {
+    const QRect rect = boardRect();
+    const int size = squareSize();
+    const double x = boardFlipped_ ? 8.0 - place.x() : place.x();
+    const double y = boardFlipped_ ? place.y() : 8.0 - place.y();
+    return {rect.left() + (x - 0.5) * size, rect.top() + (y - 0.5) * size, static_cast<double>(size), static_cast<double>(size)};
 }
 
-void BoardWidget::stopPieceAnimation() {
-    if (pieceAnimation_ != nullptr) {
-        pieceAnimation_->stop();
-        pieceAnimation_.reset();
+void BoardWidget::startMotions(std::vector<PieceMotion> motions) {
+    stopMotions();
+    if (motions.empty()) {
+        return;
     }
-    animatedPiece_.reset();
-    animatedHiddenSquare_.reset();
+    int durationMs = 0;
+    for (const PieceMotion& motion : motions) {
+        durationMs = std::max(durationMs, motion.durationMs);
+    }
+    motions_ = std::move(motions);
+    motionTimer_.setDuration(durationMs);
+    motionTimer_.setEndValue(durationMs);
+    motionTimer_.start();
+}
+
+void BoardWidget::stopMotions() {
+    motionTimer_.stop();
+    motions_.clear();
+    update();
+}
+
+void BoardWidget::glideTo(const PieceArray& before) {
+    if (!animateMoves_ || !isVisible() || mode_ == InteractionMode::Edit) {
+        stopMotions();
+        return;
+    }
+
+    PieceArray after{};
+    for (std::size_t index = 0; index < after.size(); ++index) {
+        after[index] = board_.pieceAt(static_cast<tempo::core::Square>(index));
+    }
+    std::vector<PieceMotion> motions = planMotions(before, after);
+    if (motions.empty()) {
+        stopMotions();
+        return;
+    }
+
+    // The answer to a move can come while that move is still on its way: nothing may jump then
+    const int elapsedMs = motionTimer_.currentTime();
+    for (const PieceMotion& running : motions_) {
+        if (running.square == tempo::core::Square::None) {
+            continue;
+        }
+        const QPointF place = running.placeAt(elapsedMs);
+        const auto follow = std::find_if(motions.begin(), motions.end(), [&](const PieceMotion& motion) {
+            return motion.from == squareMiddle(running.square);
+        });
+        if (follow == motions.end()) {
+            PieceMotion rest = running;
+            rest.from = place;
+            rest.kind = PieceMotion::Kind::Settle;
+            rest.durationMs = std::max(kSettleMs, running.durationMs - elapsedMs);
+            motions.push_back(rest);
+        } else {
+            follow->from = place;
+            if (follow->kind == PieceMotion::Kind::Vanish) {
+                follow->to = place;
+            }
+        }
+    }
+    if (dropSquare_.has_value()) {
+        for (PieceMotion& motion : motions) {
+            if (motion.square == *dropSquare_) {
+                motion.from = dropPlace_;
+                motion.kind = PieceMotion::Kind::Settle;
+                motion.durationMs = kSettleMs;
+            } else if (motion.kind == PieceMotion::Kind::Vanish) {
+                motion.durationMs = kSettleMs;
+            }
+        }
+    }
+    startMotions(std::move(motions));
+}
+
+void BoardWidget::runBack(tempo::core::Square originSquare) {
+    if (!animateMoves_) {
+        return;
+    }
+    startMotions({PieceMotion{
+        board_.pieceAt(originSquare),
+        pointOnBoard(dragPosition_),
+        squareMiddle(originSquare),
+        originSquare,
+        PieceMotion::Kind::Settle,
+        glideDurationMs(pointOnBoard(dragPosition_), squareMiddle(originSquare))}});
 }
 
 void BoardWidget::handlePlayPress(tempo::core::Square square) {
@@ -865,7 +929,8 @@ void BoardWidget::handlePlayRelease(tempo::core::Square square, const QPoint& sc
         if (validReleaseSquare && dragSquare_.has_value()) {
             const auto move = chooseMove(movesFromTo(*dragSquare_, square), screenPoint);
             if (move.has_value()) {
-                dragPosition_ = squareRect(square).center();
+                dropSquare_ = move->to;
+                dropPlace_ = pointOnBoard(dragPosition_);
                 hoveredSquare_.reset();
                 emit moveRequested(*move, true);
                 update();
@@ -876,13 +941,13 @@ void BoardWidget::handlePlayRelease(tempo::core::Square square, const QPoint& sc
                 interactionState_ = InteractionState::Selected;
             } else {
                 if (draggedPiece_.has_value()) {
-                    startSnapbackAnimation(*draggedPiece_, *dragSquare_, dragPosition_);
+                    runBack(*dragSquare_);
                 }
                 interactionState_ = InteractionState::Selected;
             }
         } else {
             if (dragSquare_.has_value() && draggedPiece_.has_value()) {
-                startSnapbackAnimation(*draggedPiece_, *dragSquare_, dragPosition_);
+                runBack(*dragSquare_);
             }
             interactionState_ = InteractionState::Selected;
         }
@@ -955,10 +1020,12 @@ QSvgRenderer* BoardWidget::rendererForPiece(tempo::core::Piece piece) {
 }
 
 QIcon BoardWidget::iconForPiece(tempo::core::Piece piece) {
-    QPixmap pixmap(48, 48);
+    const qreal ratio = devicePixelRatioF();
+    QPixmap pixmap((QSizeF(48, 48) * ratio).toSize());
+    pixmap.setDevicePixelRatio(ratio);
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
-    drawPiece(painter, pixmap.rect(), piece);
+    drawPiece(painter, QRectF(0, 0, 48, 48), piece);
     painter.end();
     return QIcon(pixmap);
 }
@@ -970,31 +1037,67 @@ QPixmap BoardWidget::texturePixmap(const QSize& size) {
         return {};
     }
 
-    if (texturePixmapSize_ == size && !texturePixmapCache_.isNull()) {
+    // Scaled to the pixels of the screen, not to Qt's points, or the picture is soft on a Retina screen.
+    const qreal ratio = devicePixelRatioF();
+    const QSize pixels = (QSizeF(size) * ratio).toSize();
+    if (texturePixmapSize_ == pixels && !texturePixmapCache_.isNull()) {
         return texturePixmapCache_;
     }
 
     const QString path = currentBoardTheme_->texturePath;
+    QImage picture;
     if (path.endsWith(QStringLiteral(".svg"), Qt::CaseInsensitive)) {
         QSvgRenderer renderer(path);
         if (!renderer.isValid()) {
             return {};
         }
-
-        texturePixmapCache_ = QPixmap(size);
-        texturePixmapCache_.fill(Qt::transparent);
-        QPainter painter(&texturePixmapCache_);
-        renderer.render(&painter, QRect(QPoint(0, 0), size));
+        picture = QImage(pixels, QImage::Format_ARGB32_Premultiplied);
+        picture.fill(Qt::transparent);
+        QPainter painter(&picture);
+        renderer.render(&painter, QRectF(QPointF(0, 0), QSizeF(pixels)));
     } else {
-        QPixmap pixmap(path);
-        if (pixmap.isNull()) {
+        picture = QImage(path);
+        if (picture.isNull()) {
             return {};
         }
-        texturePixmapCache_ = pixmap.scaled(size, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+        picture = picture.scaled(pixels, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     }
 
-    texturePixmapSize_ = size;
+    textureLightColor_ = averageColor(picture, 0, 0);
+    textureDarkColor_ = averageColor(picture, 1, 0);
+    texturePixmapCache_ = QPixmap::fromImage(picture);
+    texturePixmapCache_.setDevicePixelRatio(ratio);
+    texturePixmapSize_ = pixels;
     return texturePixmapCache_;
+}
+
+void BoardWidget::drawCoordinates(QPainter& painter, const QColor& lightSquare, const QColor& darkSquare) {
+    const int size = squareSize();
+    const int inset = std::max(2, size / 24);
+    QFont font = painter.font();
+    font.setPixelSize(std::clamp(size / 5, 9, 18));
+    font.setBold(true);
+    painter.setFont(font);
+
+    for (int index = 0; index < 8; ++index) {
+        const tempo::core::Square fileSquare = squareFromOriented(index, 7, boardFlipped_);
+        const tempo::core::Square rankSquare = squareFromOriented(0, index, boardFlipped_);
+        // Each label sits inside its square, in the colour of the other squares.
+        const auto labelColor = [&](tempo::core::Square square) {
+            const bool dark = (tempo::core::fileOf(square) + tempo::core::rankOf(square)) % 2 == 0;
+            return dark ? lightSquare : darkSquare;
+        };
+        painter.setPen(labelColor(fileSquare));
+        painter.drawText(
+            squareRect(fileSquare).adjusted(inset, inset, -inset, -inset / 2),
+            Qt::AlignRight | Qt::AlignBottom,
+            QString(QChar('a' + tempo::core::fileOf(fileSquare))));
+        painter.setPen(labelColor(rankSquare));
+        painter.drawText(
+            squareRect(rankSquare).adjusted(inset, inset / 2, -inset, -inset),
+            Qt::AlignLeft | Qt::AlignTop,
+            QString(QChar('1' + tempo::core::rankOf(rankSquare))));
+    }
 }
 
 void BoardWidget::resolveCurrentAssets() {
@@ -1036,8 +1139,8 @@ void BoardWidget::drawDrawingOverlay(QPainter& painter) {
             return;
         }
 
-        const QPointF start = squareRect(from).center();
-        const QPointF end = squareRect(to).center();
+        const QPointF start = squareCenter(from);
+        const QPointF end = squareCenter(to);
         const QPointF delta = end - start;
         const double length = std::hypot(delta.x(), delta.y());
         if (length < 1.0) {
@@ -1083,30 +1186,49 @@ void BoardWidget::drawDrawingOverlay(QPainter& painter) {
     painter.restore();
 }
 
-void BoardWidget::drawPiece(QPainter& painter, const QRect& squareRect, tempo::core::Piece piece, bool translucent) {
+QPixmap BoardWidget::piecePixmap(tempo::core::Piece piece, double side) {
+    QSvgRenderer* renderer = rendererForPiece(piece);
+    if (renderer == nullptr) {
+        return {};
+    }
+    // Drawing the pictures from their SVG again for every frame is too slow for a steady motion
+    const qreal ratio = devicePixelRatioF();
+    const int pixels = std::max(1, qRound(side * ratio));
+    if (pixels != piecePixels_) {
+        piecePixmaps_.clear();
+        piecePixels_ = pixels;
+    }
+    QPixmap& pixmap = piecePixmaps_[pieceAssetPath(*currentPieceSet_, piece)];
+    if (pixmap.isNull()) {
+        pixmap = QPixmap(pixels, pixels);
+        pixmap.fill(Qt::transparent);
+        QPainter painter(&pixmap);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const double inset = pixels * kPieceInset;
+        renderer->render(&painter, QRectF(0, 0, pixels, pixels).adjusted(inset, inset, -inset, -inset));
+        painter.end();
+        pixmap.setDevicePixelRatio(ratio);
+    }
+    return pixmap;
+}
+
+void BoardWidget::drawPiece(QPainter& painter, const QRectF& squareRect, tempo::core::Piece piece, double opacity) {
     if (piece.isNone()) {
         return;
     }
 
     const qreal previousOpacity = painter.opacity();
-    if (translucent) {
-        painter.setOpacity(0.85);
-    }
-
-    if (QSvgRenderer* renderer = rendererForPiece(piece); renderer != nullptr) {
-        const int inset = std::max(2, squareRect.width() / 14);
-        renderer->render(&painter, squareRect.adjusted(inset, inset, -inset, -inset));
+    painter.setOpacity(previousOpacity * opacity);
+    if (const QPixmap pixmap = piecePixmap(piece, squareRect.width()); !pixmap.isNull()) {
+        painter.drawPixmap(squareRect.topLeft(), pixmap);
     } else {
         QFont pieceFont = painter.font();
-        pieceFont.setPointSizeF(squareRect.width() * 0.62);
+        pieceFont.setPixelSize(std::max(8, static_cast<int>(squareRect.width() * 0.78)));
         painter.setFont(pieceFont);
-        painter.setPen(piece.color == tempo::core::Color::White ? QColor("#111111") : QColor("#fafafa"));
+        painter.setPen(piece.color == tempo::core::Color::White ? QColor("#fafafa") : QColor("#111111"));
         painter.drawText(squareRect, Qt::AlignCenter, glyphForPiece(piece));
     }
-
-    if (translucent) {
-        painter.setOpacity(previousOpacity);
-    }
+    painter.setOpacity(previousOpacity);
 }
 
 }  // namespace tempo::gui

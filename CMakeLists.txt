@@ -97,15 +97,16 @@ target_include_directories(tempo_tournament PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/s
 target_compile_options(tempo_tournament PRIVATE ${TEMPO_WARNING_FLAGS})
 target_link_libraries(tempo_tournament PUBLIC tempo_pgn tempo_match tempo_engine tempo_core Qt6::Core)
 
-add_executable(tempo_gui
-  src/gui/assets.qrc
-  src/gui/main.cpp
+add_library(tempo_gui_lib STATIC
   src/gui/analysis_worker.cpp
   src/gui/analysis_worker.hpp
+  src/gui/clock_text.hpp
   src/gui/engine_support.cpp
   src/gui/engine_support.hpp
   src/gui/game_worker.cpp
   src/gui/game_worker.hpp
+  src/gui/icons.cpp
+  src/gui/icons.hpp
   src/gui/mainwindow.cpp
   src/gui/mainwindow.hpp
   src/gui/settings.cpp
@@ -113,8 +114,16 @@ add_executable(tempo_gui
   src/gui/tournament_worker.cpp
   src/gui/tournament_worker.hpp
   src/gui/types.hpp
+  src/gui/board/board_stage.cpp
+  src/gui/board/board_stage.hpp
   src/gui/board/board_widget.cpp
   src/gui/board/board_widget.hpp
+  src/gui/board/eval_bar.cpp
+  src/gui/board/eval_bar.hpp
+  src/gui/board/piece_motion.cpp
+  src/gui/board/piece_motion.hpp
+  src/gui/board/player_strip.cpp
+  src/gui/board/player_strip.hpp
   src/gui/board/asset_search.cpp
   src/gui/board/asset_search.hpp
   src/gui/board/board_theme_registry.cpp
@@ -127,8 +136,6 @@ add_executable(tempo_gui
   src/gui/panels/move_list_panel.hpp
   src/gui/panels/tournament_panel.cpp
   src/gui/panels/tournament_panel.hpp
-  src/gui/panels/clock_panel.cpp
-  src/gui/panels/clock_panel.hpp
   src/gui/dialogs/engine_manager_dialog.cpp
   src/gui/dialogs/engine_manager_dialog.hpp
   src/gui/dialogs/new_game_dialog.cpp
@@ -141,10 +148,19 @@ add_executable(tempo_gui
   src/gui/dialogs/position_editor_dialog.hpp
 )
 
-target_compile_features(tempo_gui PRIVATE cxx_std_17)
-target_include_directories(tempo_gui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_features(tempo_gui_lib PUBLIC cxx_std_17)
+target_include_directories(tempo_gui_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_options(tempo_gui_lib PRIVATE ${TEMPO_WARNING_FLAGS})
+target_link_libraries(tempo_gui_lib PUBLIC tempo_tournament tempo_pgn tempo_match tempo_engine tempo_core Qt6::Core Qt6::Widgets Qt6::Svg)
+
+add_executable(tempo_gui
+  src/gui/assets.qrc
+  src/gui/ui.qrc
+  src/gui/main.cpp
+)
+
 target_compile_options(tempo_gui PRIVATE ${TEMPO_WARNING_FLAGS})
-target_link_libraries(tempo_gui PRIVATE tempo_tournament tempo_pgn tempo_match tempo_engine tempo_core Qt6::Core Qt6::Widgets Qt6::Svg)
+target_link_libraries(tempo_gui PRIVATE tempo_gui_lib)
 
 add_executable(tempo_cli
   src/cli/main.cpp
@@ -226,17 +242,10 @@ target_link_libraries(tempo_mock_engine PRIVATE tempo_core)
 
 add_executable(tempo_gui_asset_smoke
   tests/gui_asset_smoke.cpp
-  src/gui/board/asset_search.cpp
-  src/gui/board/board_theme_registry.cpp
-  src/gui/board/board_widget.cpp
-  src/gui/board/piece_set_registry.cpp
-  src/gui/settings.cpp
 )
 
-target_compile_features(tempo_gui_asset_smoke PRIVATE cxx_std_17)
 target_compile_options(tempo_gui_asset_smoke PRIVATE ${TEMPO_WARNING_FLAGS})
-target_include_directories(tempo_gui_asset_smoke PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(tempo_gui_asset_smoke PRIVATE tempo_core Qt6::Core Qt6::Widgets Qt6::Svg)
+target_link_libraries(tempo_gui_asset_smoke PRIVATE tempo_gui_lib)
 
 if(TEMPO_BUILD_TESTS)
   find_package(GTest QUIET)
@@ -298,17 +307,20 @@ if(TEMPO_BUILD_TESTS)
 
   add_executable(tempo_gui_board_input_smoke
     tests/gui_board_input_smoke.cpp
-    src/gui/board/asset_search.cpp
-    src/gui/board/board_theme_registry.cpp
-    src/gui/board/board_widget.cpp
-    src/gui/board/piece_set_registry.cpp
-    src/gui/settings.cpp
   )
 
-  target_compile_features(tempo_gui_board_input_smoke PRIVATE cxx_std_17)
   target_compile_options(tempo_gui_board_input_smoke PRIVATE ${TEMPO_WARNING_FLAGS})
-  target_include_directories(tempo_gui_board_input_smoke PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-  target_link_libraries(tempo_gui_board_input_smoke PRIVATE tempo_core Qt6::Core Qt6::Widgets Qt6::Svg)
+  target_link_libraries(tempo_gui_board_input_smoke PRIVATE tempo_gui_lib)
+
+  find_package(Qt6 REQUIRED COMPONENTS Test)
+  add_executable(tempo_gui_tests
+    src/gui/assets.qrc
+    src/gui/ui.qrc
+    tests/gui_tests.cpp
+  )
+  target_compile_options(tempo_gui_tests PRIVATE ${TEMPO_WARNING_FLAGS})
+  target_link_libraries(tempo_gui_tests PRIVATE tempo_gui_lib GTest::gtest Qt6::Test)
+  gtest_discover_tests(tempo_gui_tests DISCOVERY_MODE PRE_TEST)
 
   add_test(NAME GuiBoardInputSmoke COMMAND tempo_gui_board_input_smoke)
   set_tests_properties(GuiBoardInputSmoke PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

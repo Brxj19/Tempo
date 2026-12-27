@@ -1,0 +1,58 @@
+#pragma once
+
+#include <map>
+#include <optional>
+#include <vector>
+
+#include <QPixmap>
+#include <QString>
+#include <QWidget>
+
+#include "core/board.hpp"
+#include "gui/board/piece_set_registry.hpp"
+
+namespace tempo::gui {
+
+/// Pieces of the other colour that a side has won, most valuable first, after equal trades are taken away.
+struct MaterialBalance {
+    std::vector<tempo::core::Piece> won;
+    int points = 0;
+};
+
+[[nodiscard]] MaterialBalance materialBalance(const tempo::core::Board& board, tempo::core::Color side);
+
+/// One line at the edge of the board: who plays, what they have won, and their clock.
+class PlayerStrip : public QWidget {
+    Q_OBJECT
+
+public:
+    explicit PlayerStrip(QWidget* parent = nullptr);
+
+    void setPlayer(const QString& name, tempo::core::Color color);
+    void setMaterial(const MaterialBalance& balance);
+    /// An empty text hides the clock.
+    void setClock(const QString& text, bool running, bool lowTime);
+    void setPieceSet(const QString& pieceSetId, const QString& assetRoot);
+
+    [[nodiscard]] QString playerName() const;
+    [[nodiscard]] QString clockText() const;
+    [[nodiscard]] QSize sizeHint() const override;
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+
+private:
+    [[nodiscard]] QPixmap piecePixmap(tempo::core::Piece piece, int side);
+    void updateDescription();
+
+    QString name_;
+    tempo::core::Color color_ = tempo::core::Color::White;
+    MaterialBalance material_;
+    QString clock_;
+    bool clockRunning_ = false;
+    bool lowTime_ = false;
+    std::optional<PieceSet> pieceSet_;
+    std::map<QString, QPixmap> pixmaps_;
+};
+
+}  // namespace tempo::gui

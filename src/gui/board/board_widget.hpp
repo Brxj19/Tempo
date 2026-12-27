@@ -19,6 +19,7 @@
 
 #include "core/board.hpp"
 #include "gui/board/board_theme_registry.hpp"
+#include "gui/board/piece_motion.hpp"
 #include "gui/board/piece_set_registry.hpp"
 #include "gui/style_manager.hpp"
 
@@ -43,6 +44,7 @@ public:
 
     explicit BoardWidget(QWidget* parent = nullptr);
 
+    /// Shows a position. The pieces glide to it when it is one move away, or a move and its answer.
     void setBoard(const tempo::core::Board& board);
     void setLegalMoves(const std::vector<tempo::core::Move>& legalMoves);
     void setLastMove(const std::optional<tempo::core::Move>& move);
@@ -60,8 +62,10 @@ public:
     void setHighContrastBoard(bool enabled);
     void setAnimateMoves(bool enabled);
     void setBoardScalePercent(int scalePercent);
-    void animateMove(const tempo::core::Move& move);
     void clearDrawingOverlay();
+    /// Where the 8x8 board sits in this widget. Its side is always a multiple of eight.
+    [[nodiscard]] QRect boardRect() const;
+    [[nodiscard]] QRect squareRect(tempo::core::Square square) const;
 
 signals:
     void moveRequested(const tempo::core::Move& move, bool viaDrag);
@@ -78,9 +82,8 @@ protected:
     QSize minimumSizeHint() const override;
 
 private:
-    [[nodiscard]] QRect boardRect() const;
     [[nodiscard]] int squareSize() const;
-    [[nodiscard]] QRect squareRect(tempo::core::Square square) const;
+    [[nodiscard]] QPointF squareCenter(tempo::core::Square square) const;
     [[nodiscard]] tempo::core::Square squareAt(const QPoint& point) const;
     [[nodiscard]] bool canSelectSquare(tempo::core::Square square) const;
     [[nodiscard]] std::vector<tempo::core::Move> movesFrom(tempo::core::Square from) const;
@@ -112,18 +115,23 @@ private:
     void selectSquare(tempo::core::Square square);
     void setKeyboardFocusSquare(tempo::core::Square square);
     [[nodiscard]] tempo::core::Square nextKeyboardSquare(int orientedFileDelta, int orientedRankDelta) const;
-    void startSnapbackAnimation(tempo::core::Piece piece, tempo::core::Square originSquare, const QPoint& fromPoint);
-    void startPieceAnimation(tempo::core::Piece piece, tempo::core::Square hiddenSquare, QPointF fromCenter, QPointF toCenter);
-    void stopPieceAnimation();
+    [[nodiscard]] QPointF pointOnBoard(const QPoint& point) const;
+    [[nodiscard]] QRectF pieceRectAt(QPointF place) const;
+    void startMotions(std::vector<PieceMotion> motions);
+    void stopMotions();
+    void glideTo(const PieceArray& before);
+    void runBack(tempo::core::Square originSquare);
     void handlePlayPress(tempo::core::Square square);
     void handlePlayRelease(tempo::core::Square square, const QPoint& screenPoint);
     [[nodiscard]] tempo::core::Piece pieceAtForDisplay(tempo::core::Square square) const;
     QSvgRenderer* rendererForPiece(tempo::core::Piece piece);
     [[nodiscard]] QIcon iconForPiece(tempo::core::Piece piece);
+    [[nodiscard]] QPixmap piecePixmap(tempo::core::Piece piece, double side);
     [[nodiscard]] QPixmap texturePixmap(const QSize& size);
     void resolveCurrentAssets();
     void drawDrawingOverlay(QPainter& painter);
-    void drawPiece(QPainter& painter, const QRect& squareRect, tempo::core::Piece piece, bool translucent = false);
+    void drawCoordinates(QPainter& painter, const QColor& lightSquare, const QColor& darkSquare);
+    void drawPiece(QPainter& painter, const QRectF& squareRect, tempo::core::Piece piece, double opacity = 1.0);
 
     tempo::core::Board board_;
     std::vector<tempo::core::Move> legalMoves_;
@@ -143,6 +151,7 @@ private:
     bool drawingDragActive_ = false;
     InteractionState interactionState_ = InteractionState::Idle;
     bool boardFlipped_ = false;
+    bool keyboardFocusVisible_ = false;
     bool interactive_ = true;
     InteractionMode mode_ = InteractionMode::Play;
     bool showCoordinates_ = true;
@@ -150,23 +159,27 @@ private:
     bool showSquareHighlights_ = true;
     bool highContrastBoard_ = false;
     bool animateMoves_ = true;
-    int boardScalePercent_ = 92;
+    int boardScalePercent_ = 100;
     QString boardThemeId_ = "classic";
     QString pieceSetId_;
     QString assetRoot_;
     std::array<tempo::core::Piece, 64> editPieces_{};
     tempo::core::Color editSideToMove_ = tempo::core::Color::White;
-    std::unique_ptr<QVariantAnimation> pieceAnimation_;
-    std::optional<tempo::core::Piece> animatedPiece_;
-    std::optional<tempo::core::Square> animatedHiddenSquare_;
-    QPointF animatedPieceCenter_;
+    QVariantAnimation motionTimer_;
+    std::vector<PieceMotion> motions_;
+    std::optional<tempo::core::Square> dropSquare_;
+    QPointF dropPlace_;
     std::optional<BoardThemeDefinition> currentBoardTheme_;
     std::optional<PieceSet> currentPieceSet_;
     std::map<QString, std::unique_ptr<QSvgRenderer>> rendererCache_;
+    std::map<QString, QPixmap> piecePixmaps_;
+    int piecePixels_ = 0;
     std::vector<BoardArrow> arrows_;
     std::vector<SquareMarker> squareMarkers_;
     QSize texturePixmapSize_;
     QPixmap texturePixmapCache_;
+    QColor textureLightColor_;
+    QColor textureDarkColor_;
 };
 
 }  // namespace tempo::gui

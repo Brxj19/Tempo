@@ -12,7 +12,7 @@
 #include "gui/types.hpp"
 
 class QLabel;
-class QFrame;
+class QDockWidget;
 class QSettings;
 class QThread;
 class QAction;
@@ -22,8 +22,8 @@ class QTextEdit;
 namespace tempo::gui {
 
 class AnalysisWorker;
+class BoardStage;
 class BoardWidget;
-class ClockPanel;
 class EngineOutputPanel;
 class GameWorker;
 class MoveListPanel;
@@ -39,15 +39,22 @@ public:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    void showEvent(QShowEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     void createActions();
     void createMenus();
     void createToolBar();
+    void updateIcons();
     void createDocks();
     void createWorkers();
     void restoreWindowState();
     void saveWindowState();
+    /// Gives the side panels the width that the board can't use.
+    void fitSidePanels();
+    void resetSidePanels();
     void applyPreferences();
     void showShortcutsOverlay();
     void loadEngineRegistry();
@@ -67,7 +74,7 @@ private:
     void showCompletedTournamentGame(int index);
     void appendEngineTranscript(const QString& line);
     void refreshView();
-    void updateBoardPlayerCards(const tempo::core::Board& board);
+    void updatePlayerStrips(const tempo::core::Board& board);
     void rebuildHistory();
     void navigateToPly(int ply);
     void updateStatus(const QString& lastError = {});
@@ -92,11 +99,16 @@ private:
     bool currentBoardFlipped_ = false;
     bool tournamentMode_ = false;
     bool managedGameActive_ = false;
-    bool suppressNextBoardAnimation_ = false;
     int lastObservedMoveCount_ = 0;
     bool whiteLowTimeAlerted_ = false;
     bool blackLowTimeAlerted_ = false;
     bool gameEndPromptShown_ = false;
+    bool resetSidePanelsOnShow_ = false;
+    /// The user dragged the edge between the board and the panels, so their width stays as it is.
+    bool sideWidthChosen_ = false;
+    int fittedSideWidth_ = 0;
+    QSize fittedWindowSize_;
+    QByteArray defaultLayout_;
 
     QThread* gameThread_ = nullptr;
     GameWorker* gameWorker_ = nullptr;
@@ -105,22 +117,16 @@ private:
     QThread* analysisThread_ = nullptr;
     AnalysisWorker* analysisWorker_ = nullptr;
 
-    QWidget* boardShell_ = nullptr;
-    QFrame* topPlayerCard_ = nullptr;
-    QLabel* topPlayerNameLabel_ = nullptr;
-    QLabel* topPlayerMaterialLabel_ = nullptr;
-    QFrame* bottomPlayerCard_ = nullptr;
-    QLabel* bottomPlayerNameLabel_ = nullptr;
-    QLabel* bottomPlayerMaterialLabel_ = nullptr;
+    BoardStage* boardStage_ = nullptr;
     BoardWidget* boardWidget_ = nullptr;
     MoveListPanel* moveListPanel_ = nullptr;
-    ClockPanel* clockPanel_ = nullptr;
     EngineOutputPanel* engineOutputPanel_ = nullptr;
     TournamentPanel* tournamentPanel_ = nullptr;
+    QDockWidget* moveDock_ = nullptr;
+    QDockWidget* tournamentDock_ = nullptr;
     QTextEdit* transcriptPanel_ = nullptr;
     QLabel* modeLabel_ = nullptr;
     QLabel* stateLabel_ = nullptr;
-    QLabel* errorLabel_ = nullptr;
 
     QAction* newGameAction_ = nullptr;
     QAction* newTournamentAction_ = nullptr;

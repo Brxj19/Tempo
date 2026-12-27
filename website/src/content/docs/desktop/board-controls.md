@@ -26,7 +26,7 @@ Illegal moves are rejected by the core board state. The GUI only renders legal t
 
 ## Options and behaviour
 
-The board shows coordinates, last-move highlights, legal target dots, check highlights, and smooth board updates after played moves. If a drag is cancelled or dropped on an illegal square, the piece returns to its origin.
+The board shows coordinates, last-move highlights, legal target dots, check highlights, and gliding pieces: they start and stop gently, a captured piece fades out, and castling moves both pieces together. The same happens when you step through the moves of a game. Turn it off with **Animate Moves** in Preferences. If a drag is cancelled or dropped on an illegal square, the piece returns to its origin.
 
 Right-click drawing is local and does not affect game state:
 

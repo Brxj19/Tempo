@@ -2,16 +2,19 @@
 
 #include <QWidget>
 
-#include "core/types.hpp"
 #include "gui/types.hpp"
 
 class QTableWidget;
 class QLabel;
 class QPushButton;
-class QProgressBar;
 
 namespace tempo::gui {
 
+/// 950, "12k" or "4.5M", for numbers that change too fast to read in full.
+[[nodiscard]] QString compactNumber(quint64 value);
+
+/// What the engines think: one line per variation with its score, depth and moves. The counts that
+/// belong to the whole search stand above the lines.
 class EngineOutputPanel : public QWidget {
     Q_OBJECT
 
@@ -21,27 +24,20 @@ public:
     void clearLines();
     void setStatusMessage(const QString& message);
     void updateLine(const tempo::gui::EngineOutputLine& line);
-    void setBusy(bool busy, const QString& message);
     void setActionButton(const QString& text);
-    void setEvalBarVisible(bool visible);
-    void setEvaluation(const QString& score, tempo::core::Color sideToMove);
-    void clearEvaluation();
 
 signals:
     void actionRequested();
 
 private:
     void updatePlaceholderVisibility();
+    void updateEngineColumn();
     [[nodiscard]] int rowForLine(const QString& source, int multiPv);
-    [[nodiscard]] static double normalizedEvaluation(const QString& score, tempo::core::Color sideToMove);
 
     QLabel* placeholderLabel_ = nullptr;
+    QLabel* searchLabel_ = nullptr;
     QPushButton* actionButton_ = nullptr;
-    QProgressBar* busyIndicator_ = nullptr;
-    QProgressBar* evalBar_ = nullptr;
-    QLabel* evalLabel_ = nullptr;
     QTableWidget* table_ = nullptr;
-    bool busy_ = false;
 };
 
 }  // namespace tempo::gui

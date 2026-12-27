@@ -21,11 +21,15 @@ Build and launch Tempo:
 
 Use **New Game** to choose players, variant, time control, and starting position. Human-vs-human, human-vs-engine, and engine-vs-engine workflows use the same validated match flow under the UI.
 
-![Tempo desktop main window with central board, docked move list, engine output, and clocks.](../../../assets/screenshots/gui-main-window.svg)
+![Tempo desktop main window with the board, names and clocks, evaluation bar, move list, and engine lines.](../../../assets/screenshots/gui-main-window.png)
 
 ## Options and behaviour
 
-The main window centres the board and uses dockable panels for move list, clocks, engine output, tournament state, and engine communication. The **View** menu controls panel visibility so users can keep the workspace focused.
+The board takes all the room it can use. Above and below it are the players with their name, the pieces they have won, the lead in points, and their clock. While an engine searches, a bar at the left edge of the board shows who is better. Scores are always from White's side: `+1.00` means that White is a pawn ahead.
+
+Moves, engine lines, the engine transcript, and the tournament are dockable panels. The **View** menu shows and hides them. The tournament panel opens with the first tournament.
+
+The panels get the width that the board can't use, also when the window changes its size. Drag the edge between board and panels to choose your own width.
 
 The status bar reports mode, game state, and the most recent user-visible error. Layout and preferences persist through `QSettings`.
 
@@ -41,15 +45,15 @@ New games, preferences, and tournaments use focused dialogs that fit within norm
 
 ## Common workflows
 
-- Start a hotseat game from **Game → New Game**.
-- Register engines from **Tools → Engine Manager**.
+- Start a hotseat game from **File → New Game** or the toolbar.
+- Register engines from **Engines → Engine Manager**.
 - Open analysis mode and watch principal variations in the engine output panel.
 - Export a completed game to PGN.
 - Use **Preferences** to choose piece set, board theme, time control defaults, and external asset folders.
 
 ## Troubleshooting
 
-If a panel disappears, restore it from the **View** menu. If the layout becomes awkward, reset saved settings or remove the app's local settings entry.
+If a panel disappears, restore it from the **View** menu. If the layout becomes awkward, use **View → Reset Layout**.
 
 ## Related pages
 

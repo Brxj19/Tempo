@@ -30,9 +30,8 @@ NewTournamentDialog::NewTournamentDialog(
 
     auto* layout = new QVBoxLayout(this);
     layout->setSpacing(12);
-    layout->addWidget(createDialogHeader(
-        "New Tournament",
-        "Pick the engines, pairing format, and tournament controls for a new run.",
+    layout->addWidget(createDialogIntro(
+        "Choose at least two engines and how they meet.",
         this));
 
     auto* content = new QWidget(this);
@@ -50,10 +49,11 @@ NewTournamentDialog::NewTournamentDialog(
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
         item->setCheckState(Qt::Unchecked);
     }
-    auto* participantsGroup = new QGroupBox("Participants", this);
+    auto* participantsGroup = new QGroupBox("Engines", this);
     auto* participantsLayout = new QVBoxLayout(participantsGroup);
-    participantsLayout->addWidget(new QLabel("Select at least two engines for the tournament.", participantsGroup));
     participantsLayout->addWidget(enginesList_);
+    constexpr int kEngineRows = 5;
+    enginesList_->setFixedHeight(kEngineRows * 30 + 10);
 
     typeBox_ = new QComboBox(this);
     typeBox_->addItems({"Round Robin", "Gauntlet", "Knockout", "Swiss"});
@@ -129,39 +129,39 @@ NewTournamentDialog::NewTournamentDialog(
     maxMovesSpin_->setRange(0, 1000);
     maxMovesSpin_->setValue(0);
 
-    auto* formatGroup = new QGroupBox("Format && Time Control", this);
+    auto* formatGroup = new QGroupBox("Format and time", this);
     auto* formatForm = new QFormLayout(formatGroup);
     formatForm->addRow("Type", typeBox_);
-    formatForm->addRow("Games / Encounter", gamesSpin_);
-    formatForm->addRow("Rounds (0=default)", roundsSpin_);
-    formatForm->addRow("Concurrency", concurrencySpin_);
-    formatForm->addRow("Base (min)", baseMinutesSpin_);
-    formatForm->addRow("Increment (sec)", incrementSecondsSpin_);
+    formatForm->addRow("Games per pair", gamesSpin_);
+    formatForm->addRow("Rounds (0 = usual number)", roundsSpin_);
+    formatForm->addRow("Games at the same time", concurrencySpin_);
+    formatForm->addRow("Minutes for each engine", baseMinutesSpin_);
+    formatForm->addRow("Seconds added per move", incrementSecondsSpin_);
 
-    auto* openingsGroup = new QGroupBox("Opening Suite", this);
+    auto* openingsGroup = new QGroupBox("Openings", this);
     auto* openingsForm = new QFormLayout(openingsGroup);
-    openingsForm->addRow("Openings", openingsRow);
-    openingsForm->addRow("Opening Format", openingsFormatBox_);
-    openingsForm->addRow("Opening Order", openingsOrderBox_);
-    openingsForm->addRow("Reverse Pairs", reversePairsCheck_);
+    openingsForm->addRow("File", openingsRow);
+    openingsForm->addRow("File type", openingsFormatBox_);
+    openingsForm->addRow("Order", openingsOrderBox_);
+    openingsForm->addRow("Same opening with both colours", reversePairsCheck_);
 
-    auto* adjudicationGroup = new QGroupBox("Adjudication", this);
+    auto* adjudicationGroup = new QGroupBox("End clear games early", this);
     auto* adjudicationForm = new QFormLayout(adjudicationGroup);
-    adjudicationForm->addRow("Draw Threshold (cp)", drawThresholdSpin_);
-    adjudicationForm->addRow("Draw Streak", drawStreakSpin_);
-    adjudicationForm->addRow("Draw Min Moves", drawMinMovesSpin_);
-    adjudicationForm->addRow("Win Threshold (cp)", winThresholdSpin_);
-    adjudicationForm->addRow("Win Streak", winStreakSpin_);
-    adjudicationForm->addRow("Max Moves (0=off)", maxMovesSpin_);
+    adjudicationForm->addRow("Draw: score at most (centipawns)", drawThresholdSpin_);
+    adjudicationForm->addRow("Draw: moves in a row", drawStreakSpin_);
+    adjudicationForm->addRow("Draw: not before move", drawMinMovesSpin_);
+    adjudicationForm->addRow("Win: score at least (centipawns)", winThresholdSpin_);
+    adjudicationForm->addRow("Win: moves in a row", winStreakSpin_);
+    adjudicationForm->addRow("Longest game in moves (0 = no limit)", maxMovesSpin_);
 
-    auto* sprtGroup = new QGroupBox("SPRT", this);
+    auto* sprtGroup = new QGroupBox("Is the first engine stronger? (SPRT, two engines only)", this);
     auto* sprtForm = new QFormLayout(sprtGroup);
-    sprtForm->addRow("SPRT", sprtEnabledCheck_);
-    sprtForm->addRow("Use Pentanomial", pentanomialCheck_);
-    sprtForm->addRow("elo0", elo0Spin_);
-    sprtForm->addRow("elo1", elo1Spin_);
-    sprtForm->addRow("alpha", alphaSpin_);
-    sprtForm->addRow("beta", betaSpin_);
+    sprtForm->addRow("Stop when the test decides", sprtEnabledCheck_);
+    sprtForm->addRow("Count pairs of games", pentanomialCheck_);
+    sprtForm->addRow("Elo gain that counts as none", elo0Spin_);
+    sprtForm->addRow("Elo gain to prove", elo1Spin_);
+    sprtForm->addRow("Risk of a false yes", alphaSpin_);
+    sprtForm->addRow("Risk of a false no", betaSpin_);
 
     contentLayout->addWidget(participantsGroup);
     contentLayout->addWidget(formatGroup);
@@ -183,7 +183,7 @@ NewTournamentDialog::NewTournamentDialog(
     connect(cancelButton, &QPushButton::clicked, this, &NewTournamentDialog::reject);
     layout->addLayout(createDialogButtonRow(cancelButton, primaryButton));
     polishDialogControls(this);
-    fitDialogToScreen(this, QSize(760, 820));
+    fitDialogToScreen(this, QSize(600, 740));
 
     QWidget::setTabOrder(enginesList_, typeBox_);
     QWidget::setTabOrder(typeBox_, gamesSpin_);

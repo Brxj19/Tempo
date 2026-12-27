@@ -27,9 +27,8 @@ NewGameDialog::NewGameDialog(
 
     auto* layout = new QVBoxLayout(this);
     layout->setSpacing(12);
-    layout->addWidget(createDialogHeader(
-        "New Game",
-        "Configure the players, starting position, and time control for a hotseat or engine game.",
+    layout->addWidget(createDialogIntro(
+        "Choose who plays, from which position, and with how much time.",
         this));
 
     auto* content = new QWidget(this);
@@ -41,8 +40,11 @@ NewGameDialog::NewGameDialog(
     whitePlayerBox_->addItems({"Human", "Engine"});
     blackPlayerBox_ = new QComboBox(this);
     blackPlayerBox_->addItems({"Human", "Engine"});
-    whiteNameEdit_ = new QLineEdit("White", this);
-    blackNameEdit_ = new QLineEdit("Black", this);
+    if (!engines_.empty()) {
+        blackPlayerBox_->setCurrentIndex(1);
+    }
+    whiteNameEdit_ = new QLineEdit(this);
+    blackNameEdit_ = new QLineEdit(this);
     whiteEngineBox_ = new QComboBox(this);
     blackEngineBox_ = new QComboBox(this);
     for (const auto& engine : engines_) {
@@ -55,7 +57,7 @@ NewGameDialog::NewGameDialog(
     variantBox_->addItems({"Standard", "Chess960"});
 
     startModeBox_ = new QComboBox(this);
-    startModeBox_->addItems({"Start Position", "FEN", "Chess960 SP"});
+    startModeBox_->addItems({"Usual start", "From a FEN", "Chess960 number"});
 
     fenEdit_ = new QLineEdit(this);
     chess960Spin_ = new QSpinBox(this);
@@ -92,35 +94,35 @@ NewGameDialog::NewGameDialog(
     auto* playersGroup = new QGroupBox("Players", this);
     auto* playersForm = new QFormLayout(playersGroup);
     playersForm->addRow("White", whitePlayerBox_);
-    playersForm->addRow("White Name", whiteNameEdit_);
-    playersForm->addRow("White Engine", whiteEngineBox_);
+    playersForm->addRow("Name", whiteNameEdit_);
+    playersForm->addRow("Engine", whiteEngineBox_);
     playersForm->addRow("Black", blackPlayerBox_);
-    playersForm->addRow("Black Name", blackNameEdit_);
-    playersForm->addRow("Black Engine", blackEngineBox_);
+    playersForm->addRow("Name", blackNameEdit_);
+    playersForm->addRow("Engine", blackEngineBox_);
     contentLayout->addWidget(playersGroup);
 
-    auto* startGroup = new QGroupBox("Start Position", this);
+    auto* startGroup = new QGroupBox("Position", this);
     auto* startForm = new QFormLayout(startGroup);
     startForm->addRow("Variant", variantBox_);
     startForm->addRow("Start", startModeBox_);
     startForm->addRow("FEN", fenEdit_);
-    startForm->addRow("Chess960 SP", chess960Spin_);
+    startForm->addRow("Number", chess960Spin_);
     contentLayout->addWidget(startGroup);
 
     auto* clockGroup = new QGroupBox("Clock", this);
     auto* clockForm = new QFormLayout(clockGroup);
-    clockForm->addRow("Base (min)", baseMinutesSpin_);
-    clockForm->addRow("Increment (sec)", incrementSecondsSpin_);
+    clockForm->addRow("Minutes for each player", baseMinutesSpin_);
+    clockForm->addRow("Seconds added per move", incrementSecondsSpin_);
     contentLayout->addWidget(clockGroup);
 
-    auto* adjudicationGroup = new QGroupBox("Adjudication", this);
+    auto* adjudicationGroup = new QGroupBox("End clear games early", this);
     auto* adjudicationForm = new QFormLayout(adjudicationGroup);
-    adjudicationForm->addRow("Draw Threshold (cp)", drawThresholdSpin_);
-    adjudicationForm->addRow("Draw Streak", drawStreakSpin_);
-    adjudicationForm->addRow("Draw Min Move", drawMinMovesSpin_);
-    adjudicationForm->addRow("Win Threshold (cp)", winThresholdSpin_);
-    adjudicationForm->addRow("Win Streak", winStreakSpin_);
-    adjudicationForm->addRow("Max Moves (0=off)", maxMovesSpin_);
+    adjudicationForm->addRow("Draw: score at most (centipawns)", drawThresholdSpin_);
+    adjudicationForm->addRow("Draw: moves in a row", drawStreakSpin_);
+    adjudicationForm->addRow("Draw: not before move", drawMinMovesSpin_);
+    adjudicationForm->addRow("Win: score at least (centipawns)", winThresholdSpin_);
+    adjudicationForm->addRow("Win: moves in a row", winStreakSpin_);
+    adjudicationForm->addRow("Longest game in moves (0 = no limit)", maxMovesSpin_);
     contentLayout->addWidget(adjudicationGroup);
 
     validationLabel_ = new QLabel(this);
@@ -131,11 +133,17 @@ NewGameDialog::NewGameDialog(
     contentLayout->addStretch(1);
     layout->addWidget(createDialogScrollArea(content, this), 1);
 
-    auto updateVisibility = [this]() {
-        fenEdit_->setEnabled(startModeBox_->currentIndex() == 1);
-        chess960Spin_->setEnabled(startModeBox_->currentIndex() == 2 || variantBox_->currentIndex() == 1);
-        whiteEngineBox_->setEnabled(whitePlayerBox_->currentIndex() == 1);
-        blackEngineBox_->setEnabled(blackPlayerBox_->currentIndex() == 1);
+    // Only the fields that matter for the choices so far are shown.
+    auto updateVisibility = [this, playersForm, startForm, adjudicationGroup]() {
+        const bool whiteEngine = whitePlayerBox_->currentIndex() == 1;
+        const bool blackEngine = blackPlayerBox_->currentIndex() == 1;
+        playersForm->setRowVisible(whiteEngineBox_, whiteEngine);
+        playersForm->setRowVisible(blackEngineBox_, blackEngine);
+        whiteNameEdit_->setPlaceholderText(whiteEngine ? whiteEngineBox_->currentText() : QStringLiteral("White"));
+        blackNameEdit_->setPlaceholderText(blackEngine ? blackEngineBox_->currentText() : QStringLiteral("Black"));
+        startForm->setRowVisible(fenEdit_, startModeBox_->currentIndex() == 1);
+        startForm->setRowVisible(chess960Spin_, startModeBox_->currentIndex() == 2);
+        adjudicationGroup->setVisible(whiteEngine && blackEngine);
     };
     connect(startModeBox_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, updateVisibility);
     connect(variantBox_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, updateVisibility]() {
@@ -146,6 +154,8 @@ NewGameDialog::NewGameDialog(
     });
     connect(whitePlayerBox_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, updateVisibility);
     connect(blackPlayerBox_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, updateVisibility);
+    connect(whiteEngineBox_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, updateVisibility);
+    connect(blackEngineBox_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, updateVisibility);
     updateVisibility();
 
     auto* cancelButton = new QPushButton("Cancel", this);
@@ -154,7 +164,7 @@ NewGameDialog::NewGameDialog(
     connect(cancelButton, &QPushButton::clicked, this, &NewGameDialog::reject);
     layout->addLayout(createDialogButtonRow(cancelButton, primaryButton));
     polishDialogControls(this);
-    fitDialogToScreen(this, QSize(640, 720));
+    fitDialogToScreen(this, QSize(520, 620));
 
     QWidget::setTabOrder(whitePlayerBox_, whiteNameEdit_);
     QWidget::setTabOrder(whiteNameEdit_, whiteEngineBox_);
@@ -234,6 +244,11 @@ tempo::core::Expected<NewGameDialog::Config, QString> NewGameDialog::buildConfig
     config.timeControl.periods = {{0, baseMinutesSpin_->value() * 60 * 1000, false}};
     config.timeControl.incrementMs = incrementSecondsSpin_->value() * 1000;
 
+    // An engine's opinion must not end the game of a person.
+    if (config.white.kind != tempo::match::PlayerKind::Engine ||
+        config.black.kind != tempo::match::PlayerKind::Engine) {
+        return config;
+    }
     config.adjudication.drawScoreThresholdCp = drawThresholdSpin_->value();
     config.adjudication.drawScoreMoves = drawStreakSpin_->value();
     config.adjudication.drawMinimumFullMoves = drawMinMovesSpin_->value();

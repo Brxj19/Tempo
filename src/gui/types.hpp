@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <vector>
 
 #include <QMetaType>
@@ -46,10 +47,12 @@ struct EngineOutputLine {
     QString source;
     int multiPv = 1;
     QString depth;
+    /// Always from White's side, whoever is to move.
     QString score;
-    QString nodes;
-    QString nps;
-    QString hashfull;
+    std::optional<tempo::engine::SearchScore> whiteScore;
+    std::optional<quint64> nodes;
+    std::optional<quint64> nps;
+    std::optional<int> hashfull;
     QString pvSan;
     bool analysis = false;
 };

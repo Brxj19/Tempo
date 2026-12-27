@@ -3,6 +3,7 @@
 #include "core/notation.hpp"
 #include "engine/cecp.hpp"
 #include "engine/uci.hpp"
+#include "gui/board/eval_bar.hpp"
 
 namespace tempo::gui {
 
@@ -14,18 +15,14 @@ std::unique_ptr<tempo::engine::Engine> createEngineInstance(
     return std::make_unique<tempo::engine::UciEngine>(definition);
 }
 
-QString formatScore(const tempo::engine::SearchInfo& info) {
-    if (!info.score.has_value()) {
-        return "--";
+QString formatScore(const tempo::engine::SearchScore& score) {
+    if (score.kind == tempo::engine::SearchScoreKind::Mate) {
+        return QStringLiteral("#%1").arg(score.value);
     }
 
-    if (info.score->kind == tempo::engine::SearchScoreKind::Mate) {
-        return QString("#%1").arg(info.score->value);
-    }
-
-    return QString("%1%2")
-        .arg(info.score->value >= 0 ? "+" : "")
-        .arg(QString::number(static_cast<double>(info.score->value) / 100.0, 'f', 2));
+    return QStringLiteral("%1%2")
+        .arg(score.value > 0 ? "+" : "")
+        .arg(static_cast<double>(score.value) / 100.0, 0, 'f', 2);
 }
 
 QString pvToSan(
@@ -50,10 +47,13 @@ EngineOutputLine makeEngineOutputLine(
     line.analysis = analysis;
     line.multiPv = info.multiPv.value_or(1);
     line.depth = info.depth.has_value() ? QString::number(*info.depth) : "--";
-    line.score = formatScore(info);
-    line.nodes = info.nodes.has_value() ? QString::number(*info.nodes) : "--";
-    line.nps = info.nps.has_value() ? QString::number(*info.nps) : "--";
-    line.hashfull = info.hashfull.has_value() ? QString::number(*info.hashfull) : "--";
+    if (info.score.has_value()) {
+        line.whiteScore = whiteScore(*info.score, position.sideToMove());
+    }
+    line.score = line.whiteScore.has_value() ? formatScore(*line.whiteScore) : QStringLiteral("--");
+    line.nodes = info.nodes;
+    line.nps = info.nps;
+    line.hashfull = info.hashfull;
     line.pvSan = pvToSan(position, info.pv);
     return line;
 }
