@@ -27,7 +27,8 @@ tempo::engine::EngineDefinition makeDefinition(const std::string& name, const st
     definition.executablePath = mockEnginePath();
     definition.protocol = tempo::engine::EngineProtocol::Uci;
     definition.arguments = {"uci", mode};
-    definition.timeoutPolicy.handshakeMs = 500;
+    // macOS checks a new program on its first start, which can take most of a second
+    definition.timeoutPolicy.handshakeMs = 5000;
     definition.timeoutPolicy.readyMs = 500;
     definition.timeoutPolicy.searchMs = 500;
     definition.timeoutPolicy.quitMs = 500;

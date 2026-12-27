@@ -24,7 +24,8 @@ EngineDefinition makeDefinition(const std::string& mode = "normal") {
     definition.executablePath = mockEnginePath();
     definition.protocol = EngineProtocol::Cecp;
     definition.arguments = {"cecp", mode};
-    definition.timeoutPolicy.handshakeMs = 500;
+    // macOS checks a new program on its first start, which can take most of a second
+    definition.timeoutPolicy.handshakeMs = 5000;
     definition.timeoutPolicy.searchMs = 500;
     definition.timeoutPolicy.quitMs = 500;
     definition.timeoutPolicy.ioPollMs = 20;
@@ -102,7 +103,12 @@ TEST(CecpEngineIntegrationTest, MisbehaviorModesSurfaceTypedErrors) {
     };
 
     for (const auto& [mode, expectedCode] : cases) {
-        CecpEngine engine(makeDefinition(mode));
+        EngineDefinition definition = makeDefinition(mode);
+        if (mode == "no_done") {
+            // Long enough to start, because an engine that says nothing at all counts as an old one
+            definition.timeoutPolicy.handshakeMs = 2000;
+        }
+        CecpEngine engine(definition);
         std::optional<EngineError> error;
         engine.errorOccurred.connect([&](const EngineError& engineError) { error = engineError; });
 

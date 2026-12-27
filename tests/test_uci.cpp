@@ -24,7 +24,8 @@ EngineDefinition makeDefinition(const std::string& mode = "normal") {
     definition.executablePath = mockEnginePath();
     definition.protocol = EngineProtocol::Uci;
     definition.arguments = {"uci", mode};
-    definition.timeoutPolicy.handshakeMs = 150;
+    // macOS checks a new program on its first start, which can take most of a second
+    definition.timeoutPolicy.handshakeMs = 5000;
     definition.timeoutPolicy.readyMs = 150;
     definition.timeoutPolicy.searchMs = 150;
     definition.timeoutPolicy.quitMs = 150;
@@ -112,7 +113,11 @@ TEST(UciEngineIntegrationTest, MisbehaviorModesSurfaceTypedErrors) {
     };
 
     for (const auto& [mode, expectedCode] : cases) {
-        UciEngine engine(makeDefinition(mode));
+        EngineDefinition definition = makeDefinition(mode);
+        if (mode == "no_uciok") {
+            definition.timeoutPolicy.handshakeMs = 150;
+        }
+        UciEngine engine(definition);
         std::optional<EngineError> error;
         engine.errorOccurred.connect([&](const EngineError& engineError) { error = engineError; });
 

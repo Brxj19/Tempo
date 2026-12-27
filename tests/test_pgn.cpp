@@ -15,7 +15,8 @@ tempo::engine::EngineDefinition makeDefinition(const std::string& name) {
     definition.executablePath = std::string(TEMPO_TEST_BINARY_DIR) + "/tempo_mock_engine";
     definition.protocol = tempo::engine::EngineProtocol::Uci;
     definition.arguments = {"uci", "deterministic"};
-    definition.timeoutPolicy.handshakeMs = 200;
+    // macOS checks a new program on its first start, which can take most of a second
+    definition.timeoutPolicy.handshakeMs = 5000;
     definition.timeoutPolicy.readyMs = 200;
     definition.timeoutPolicy.searchMs = 200;
     definition.timeoutPolicy.quitMs = 200;

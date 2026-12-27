@@ -26,7 +26,8 @@ tempo::engine::EngineDefinition makeDefinition(const std::string& name, const st
     definition.executablePath = mockEnginePath();
     definition.protocol = tempo::engine::EngineProtocol::Uci;
     definition.arguments = {"uci", mode};
-    definition.timeoutPolicy.handshakeMs = 500;
+    // macOS checks a new program on its first start, which can take most of a second
+    definition.timeoutPolicy.handshakeMs = 5000;
     definition.timeoutPolicy.readyMs = 500;
     definition.timeoutPolicy.searchMs = 500;
     definition.timeoutPolicy.quitMs = 500;
@@ -129,7 +130,12 @@ TEST(TournamentRunnerTest, StopEndsRunningGamesAtOnce) {
     std::atomic<int> liveUpdates{0};
     tournament.gameUpdated.connect([&](const LiveGame&) { ++liveUpdates; });
     std::thread runner([&] { tournament.start(config); });
-    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    // Not before the engines run and think
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (liveUpdates.load() < 2 && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
     const auto asked = std::chrono::steady_clock::now();
     tournament.stop();
     runner.join();
