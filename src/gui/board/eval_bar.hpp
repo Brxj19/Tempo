@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include <QWidget>
 
 #include "engine/engine.hpp"
@@ -22,6 +24,8 @@ public:
     explicit EvalBar(QWidget* parent = nullptr);
 
     void setScore(const tempo::engine::SearchScore& scoreForWhite);
+    /// The game is over. `winner` is nobody after a draw.
+    void setResult(const std::optional<tempo::core::Color>& winner);
     void clearScore();
     void setFlipped(bool flipped);
     [[nodiscard]] double share() const;

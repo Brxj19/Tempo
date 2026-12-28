@@ -1170,14 +1170,8 @@ void MainWindow::pushAnalysisPosition(bool threat) {
     boardWidget_->showEngineMove(std::nullopt);
     engineOutputPanel_->setThreatAvailable(passed.has_value());
     engineOutputPanel_->setAnalysedPosition(request.board, threatShown_);
-    if (!finishedText(request.board).isEmpty()) {
-        // Engines have nothing to say about a finished game.
-        const bool whiteToMove = request.board.sideToMove() == tempo::core::Color::White;
-        if (request.board.isInCheck(request.board.sideToMove())) {
-            boardStage_->evalBar()->setScore({tempo::engine::SearchScoreKind::Mate, whiteToMove ? -1 : 1});
-        } else {
-            boardStage_->evalBar()->clearScore();
-        }
+    // Engines have nothing to say about a finished game.
+    if (showEnding(request.board)) {
         return;
     }
     QMetaObject::invokeMethod(
@@ -1420,18 +1414,16 @@ void MainWindow::updateStatus(const QString& message) {
         statusBar()->showMessage(message, 5000);
     }
 
-    if (tab_->state.snapshot.result.outcome == tempo::match::GameOutcome::Ongoing) {
-        if (analysisActive_) {
-            stateLabel_->setText("Analysis running");
-        } else if (tab_->state.engineTurn) {
-            stateLabel_->setText("Engine thinking");
-        } else if (!tab_->managed) {
-            stateLabel_->setText(QString("%1 to move")
-                .arg(displayedBoard().sideToMove() == tempo::core::Color::White ? "White" : "Black"));
-        } else {
-            stateLabel_->setText(QString("%1 to move")
-                .arg(displayedBoard().sideToMove() == tempo::core::Color::White ? "White" : "Black"));
-        }
+    const tempo::core::Board board = displayedBoard();
+    const QString toMove = QStringLiteral("%1 to move")
+        .arg(board.sideToMove() == tempo::core::Color::White ? QStringLiteral("White") : QStringLiteral("Black"));
+    if (!tab_->tree.inGame(tab_->node)) {
+        // The result of the game says nothing about what was tried instead.
+        const QString ending = finishedText(board);
+        stateLabel_->setText(ending.isEmpty() ? QStringLiteral("Variation, ") + toMove : ending);
+    } else if (tab_->state.snapshot.result.outcome == tempo::match::GameOutcome::Ongoing) {
+        stateLabel_->setText(analysisActive_ ? QStringLiteral("Analysis running")
+            : tab_->state.engineTurn ? QStringLiteral("Engine thinking") : toMove);
     } else if (!tab_->state.snapshot.result.reason.empty()) {
         stateLabel_->setText(QString::fromStdString(tab_->state.snapshot.result.reason));
     } else {

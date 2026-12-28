@@ -68,8 +68,10 @@ struct ReviewRequest {
     /// Moves that were played before the start position.
     std::vector<tempo::core::Move> startHistory;
     std::vector<VariationToReview> variations;
-    /// For each position.
-    int moveTimeMs = 250;
+    /// For each position. Counting positions gives the same answer each time, also when the computer is busy.
+    int nodes = 250'000;
+    /// Slow engines don't have to look at all of them.
+    int moveTimeMs = 1'000;
 };
 
 struct EngineOutputLine {

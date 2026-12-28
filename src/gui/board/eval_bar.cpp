@@ -40,6 +40,13 @@ void EvalBar::setScore(const tempo::engine::SearchScore& scoreForWhite) {
     update();
 }
 
+void EvalBar::setResult(const std::optional<tempo::core::Color>& winner) {
+    share_ = !winner.has_value() ? 0.5 : *winner == tempo::core::Color::White ? 1.0 : 0.0;
+    text_ = !winner.has_value() ? QStringLiteral("\u00bd")
+        : *winner == tempo::core::Color::White ? QStringLiteral("1-0") : QStringLiteral("0-1");
+    update();
+}
+
 void EvalBar::clearScore() {
     share_ = 0.5;
     text_.clear();

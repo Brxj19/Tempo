@@ -70,6 +70,7 @@ void ReviewWorker::review(const tempo::gui::ReviewRequest& request) {
     engine->newGame();
 
     tempo::engine::SearchLimits limits;
+    limits.nodes = static_cast<std::uint64_t>(request.nodes);
     limits.moveTimeMs = request.moveTimeMs;
     limits.stopRequested = stopped;
     const std::vector<tempo::core::Board>& boards = request.review.boards();
