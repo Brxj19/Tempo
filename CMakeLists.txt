@@ -350,7 +350,7 @@ if(TEMPO_BUILD_TESTS)
     tests/gui_tests.cpp
   )
   target_compile_options(tempo_gui_tests PRIVATE ${TEMPO_WARNING_FLAGS})
-  target_compile_definitions(tempo_gui_tests PRIVATE TEMPO_TEST_BINARY_DIR="${CMAKE_BINARY_DIR}")
+  target_compile_definitions(tempo_gui_tests PRIVATE TEMPO_TEST_BINARY_DIR="${CMAKE_BINARY_DIR}" TEMPO_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   add_dependencies(tempo_gui_tests tempo_mock_engine)
   target_link_libraries(tempo_gui_tests PRIVATE tempo_gui_lib GTest::gtest Qt6::Test)
   gtest_discover_tests(tempo_gui_tests DISCOVERY_MODE PRE_TEST)

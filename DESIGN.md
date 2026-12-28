@@ -504,7 +504,7 @@ Persist user-facing configuration as JSON or `QSettings`:
 | `BoardWidget` | Render board, pieces, coordinates, highlights, the user's drawings and the engine's arrow, drag/click input. The window keeps the drawings of each position; `pgn/drawing` stores them as `%csl` and `%cal`. |
 | `PieceMotion` | How each piece gets from one position to the next: easing, duration, captures, castling, promotion. |
 | `MoveListPanel` | SAN move list and navigation. After a review: scores, notes under bad moves, graph, accuracy. |
-| `BoardStage` | Lay out the board with a player strip above and below it and the evaluation bar beside it. |
+| `BoardStage` | Lay out the board, the evaluation bar beside it and the players: beside the board in a wide window, above and below it in a narrow one. |
 | `PlayerStrip` | Player name, captured material, live clock and low time warning. |
 | `EvalBar` | Evaluation from White's side as an upright bar. |
 | `EngineOutputPanel` | Analysis: switch, big score, verdict in words, best move, threat; depth, nodes, NPS and MultiPV lines behind Details. Engine games: the lines of both engines. |

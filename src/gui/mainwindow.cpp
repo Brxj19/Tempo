@@ -61,9 +61,10 @@ namespace tempo::gui {
 namespace {
 
 /// Goes up when the docks change, so an arrangement saved by an older version is not forced on a new one.
-constexpr int kLayoutVersion = 2;
+constexpr int kLayoutVersion = 3;
 constexpr QSize kDefaultWindowSize(1200, 780);
-constexpr int kMinimumSideWidth = 300;
+constexpr int kMinimumSideWidth = 280;
+constexpr int kLargestSideWidth = 340;
 constexpr int kClockIntervalMs = 100;
 
 tempo::match::GameResult mapBoardResult(tempo::core::GameResult result) {
@@ -639,10 +640,13 @@ void MainWindow::fitSidePanels() {
     if (!isVisible() || sideWidthChosen_) {
         return;
     }
-    // The board gets the width it can use, and the panels get the rest.
-    const int free = width() - boardStage_->widthForStageHeight(boardStage_->height());
+    // The board gets the width it can use. In a wide window the panels stay narrow, and the rest is around the board.
+    const auto freeWidth = [this](bool playersBeside) {
+        return width() - boardStage_->widthForStageHeight(boardStage_->height(), playersBeside);
+    };
+    const int free = freeWidth(freeWidth(true) >= kMinimumSideWidth);
     fittedWindowSize_ = {};
-    resizeDocks({moveDock_}, {std::max(kMinimumSideWidth, free)}, Qt::Horizontal);
+    resizeDocks({moveDock_}, {std::clamp(free, kMinimumSideWidth, kLargestSideWidth)}, Qt::Horizontal);
     QTimer::singleShot(0, this, [this]() {
         fittedSideWidth_ = moveDock_->width();
         fittedWindowSize_ = size();
@@ -1094,13 +1098,7 @@ void MainWindow::handleGameState(const tempo::gui::GameStateUpdate& update) {
     if (lastObservedMoveCount_ > previousMoveCount && !latestGameState_.snapshot.moves.empty()) {
         const tempo::match::MoveRecord& lastRecord =
             latestGameState_.snapshot.moves.back();
-        if (latestGameState_.snapshot.board.isInCheck(latestGameState_.snapshot.board.sideToMove())) {
-            soundPlayer_.play(SoundCue::Check);
-        } else if (tempo::core::isCaptureMove(lastRecord.move)) {
-            soundPlayer_.play(SoundCue::Capture);
-        } else {
-            soundPlayer_.play(SoundCue::Move);
-        }
+        soundPlayer_.play(moveCue(lastRecord.move, latestGameState_.snapshot.board));
     }
 
     if (previousState.snapshot.result.outcome == tempo::match::GameOutcome::Ongoing &&
@@ -1296,14 +1294,7 @@ void MainWindow::navigateToPly(int ply) {
         currentPly_ <= static_cast<int>(latestGameState_.snapshot.moves.size())) {
         const tempo::match::MoveRecord& record =
             latestGameState_.snapshot.moves[static_cast<std::size_t>(currentPly_ - 1)];
-        const tempo::core::Board boardAfterMove = displayedBoard();
-        if (boardAfterMove.isInCheck(boardAfterMove.sideToMove())) {
-            soundPlayer_.play(SoundCue::Check);
-        } else if (tempo::core::isCaptureMove(record.move)) {
-            soundPlayer_.play(SoundCue::Capture);
-        } else {
-            soundPlayer_.play(SoundCue::Move);
-        }
+        soundPlayer_.play(moveCue(record.move, displayedBoard()));
     }
     pushAnalysisPosition();
 }

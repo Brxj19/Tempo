@@ -10,6 +10,7 @@
 #include <QString>
 #include <QStringList>
 
+#include "core/board.hpp"
 #include "gui/board/asset_search.hpp"
 
 namespace tempo::gui {
@@ -24,6 +25,14 @@ enum class SoundCue {
     GameDraw,
     Error
 };
+
+/// The sound of a move that led to this position. A check is more important to hear than a capture.
+[[nodiscard]] inline SoundCue moveCue(const tempo::core::Move& move, const tempo::core::Board& after) {
+    if (after.isInCheck(after.sideToMove())) {
+        return SoundCue::Check;
+    }
+    return tempo::core::isCaptureMove(move) ? SoundCue::Capture : SoundCue::Move;
+}
 
 class SoundPlayer {
 public:
@@ -102,6 +111,11 @@ public:
         }
     }
 
+    /// The file for a sound, or nothing when no sound set has it.
+    [[nodiscard]] QString clipFor(SoundCue cue) const {
+        return resolveClip(cue);
+    }
+
 private:
     // macOS can't play Ogg files, and the Linux players can't always play MP3
 #if defined(Q_OS_MACOS)
@@ -144,6 +158,10 @@ private:
             QStringList setNames;
             if (!soundSet_.isEmpty()) {
                 setNames.push_back(soundSet_);
+            }
+            // A set doesn't need every sound. What it leaves out comes from the standard set.
+            if (!setNames.contains(QStringLiteral("standard"))) {
+                setNames.push_back(QStringLiteral("standard"));
             }
             const QFileInfoList directories = soundRoot.entryInfoList(
                 QDir::Dirs | QDir::NoDotAndDotDot,
