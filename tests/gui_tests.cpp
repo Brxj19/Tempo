@@ -3,10 +3,14 @@
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
+#include <QDir>
 #include <QDockWidget>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QImage>
 #include <QFile>
 #include <QLabel>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -1482,6 +1486,54 @@ TEST(GuiDatabase, TheListIsSearchedAndFilledFromFiles) {
     EXPECT_EQ(model->rowCount(), 1);
     dialog.setPosition(std::nullopt);
     EXPECT_EQ(model->rowCount(), 2);
+}
+
+// REQ-DB-01d, REQ-DB-01e: many files at once go in, and the games come out again.
+TEST(GuiDatabase, AFolderIsImportedAndGamesAreExported) {
+    QTemporaryDir folder;
+    ASSERT_TRUE(QDir(folder.path()).mkpath("pgn/older"));
+    const auto write = [&](const QString& name, const QByteArray& white) {
+        QFile file(folder.filePath(name));
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        file.write("[Date \"2026.12.28\"]\n[White \"" + white + "\"]\n[Black \"Ben\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n");
+    };
+    write("pgn/one.pgn", "Anna");
+    write("pgn/two.PGN", "Carl");
+    write("pgn/older/three.pgn", "Dora");
+    write("pgn/notes.txt", "Nobody");
+    tempo::db::GameDatabase database(folder.filePath("games.db"));
+    ASSERT_TRUE(database.open());
+    tempo::gui::DatabaseDialog dialog(database);
+    dialog.show();
+    QMimeData dragged;
+    dragged.setUrls({QUrl::fromLocalFile(folder.filePath("pgn")), QUrl::fromLocalFile(folder.filePath("pgn/notes.txt"))});
+    QDragEnterEvent enter(QPointF(5, 5), Qt::CopyAction, &dragged, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&dialog, &enter);
+    EXPECT_TRUE(enter.isAccepted());
+    QDropEvent drop(QPointF(5, 5), Qt::CopyAction, &dragged, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&dialog, &drop);
+    ASSERT_TRUE(dialog.isImporting());
+    ASSERT_TRUE(QTest::qWaitFor([&] { return !dialog.isImporting(); }, 5000));
+    EXPECT_EQ(database.count(), 3);
+
+    const auto exported = [&](bool onlySelected) {
+        const QString path = folder.filePath("out.pgn");
+        dialog.exportGames(path, onlySelected);
+        QFile file(path);
+        EXPECT_TRUE(file.open(QIODevice::ReadOnly));
+        return tempo::pgn::readFile(file.readAll().toStdString()).games.size();
+    };
+    EXPECT_EQ(exported(false), 3U);
+    auto* table = dialog.findChild<QTableView*>();
+    table->selectionModel()->select(table->model()->index(0, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+    EXPECT_EQ(exported(true), 1U);
+    // Only what the search shows
+    dialog.findChild<QLineEdit*>()->setText("dora");
+    ASSERT_TRUE(QTest::qWaitFor([&] { return table->model()->rowCount() == 1; }, 2000));
+    EXPECT_EQ(exported(false), 1U);
+    // A place where nothing can be written is an error, not a crash.
+    answerNextDialog(dialog, "OK");
+    dialog.exportGames(folder.filePath("missing/out.pgn"), false);
 }
 
 // REQ-DB-01d: however many files make trouble, the window keeps its size.

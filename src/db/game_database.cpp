@@ -177,6 +177,12 @@ bool run(QSqlQuery& query, const QString& text, const QVariantList& values = {})
     return query.exec();
 }
 
+/// An empty line keeps a game apart from the next one.
+bool writeGame(const QString& pgn, QIODevice& output) {
+    const QByteArray text = pgn.trimmed().toUtf8() + "\n\n";
+    return output.write(text) == text.size();
+}
+
 /// The columns that adding and updating have in common, without the number of the game.
 QVariantList valuesOf(const tempo::pgn::ImportedGame& game, const QByteArray& review, const QByteArray& fingerprint) {
     const QString date = tagOf(game, "Date");
@@ -455,6 +461,51 @@ std::optional<StoredGame> GameDatabase::load(qint64 id) {
         return std::nullopt;
     }
     return StoredGame{infoFrom(query), std::move(file.games.front()), query.value(12).toByteArray()};
+}
+
+std::optional<int> GameDatabase::writePgn(const GameFilter& filter, QIODevice& output) {
+    const Condition condition = conditionOf(filter);
+    QSqlQuery query(QSqlDatabase::database(connection_, false));
+    // One game at a time, because all of them together may not fit into the memory.
+    query.setForwardOnly(true);
+    if (!run(query, QStringLiteral("SELECT pgn FROM games") + condition.text + QStringLiteral(" ORDER BY day DESC, id DESC"),
+            condition.values)) {
+        fail(query.lastError().text());
+        return std::nullopt;
+    }
+    int written = 0;
+    while (query.next()) {
+        if (!writeGame(query.value(0).toString(), output)) {
+            fail(output.errorString());
+            return std::nullopt;
+        }
+        ++written;
+    }
+    if (query.lastError().isValid()) {
+        fail(query.lastError().text());
+        return std::nullopt;
+    }
+    return written;
+}
+
+std::optional<int> GameDatabase::writePgn(const std::vector<qint64>& ids, QIODevice& output) {
+    QSqlQuery query(QSqlDatabase::database(connection_, false));
+    int written = 0;
+    for (const qint64 id : ids) {
+        if (!run(query, QStringLiteral("SELECT pgn FROM games WHERE id = ?"), {id})) {
+            fail(query.lastError().text());
+            return std::nullopt;
+        }
+        if (!query.next()) {
+            continue;
+        }
+        if (!writeGame(query.value(0).toString(), output)) {
+            fail(output.errorString());
+            return std::nullopt;
+        }
+        ++written;
+    }
+    return written;
 }
 
 std::vector<MoveStatistics> GameDatabase::movesAt(const tempo::core::Board& board) {

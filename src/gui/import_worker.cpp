@@ -1,5 +1,6 @@
 #include "gui/import_worker.hpp"
 
+#include <QDirIterator>
 #include <QFileInfo>
 
 namespace tempo::gui {
@@ -29,7 +30,22 @@ void ImportWorker::stop() {
     stopped_ = true;
 }
 
-void ImportWorker::import(const QStringList& files) {
+void ImportWorker::import(const QStringList& filesAndFolders) {
+    QStringList files;
+    for (const QString& path : filesAndFolders) {
+        if (!QFileInfo(path).isDir()) {
+            files.push_back(path);
+            continue;
+        }
+        QDirIterator found(path, {QStringLiteral("*.pgn")}, QDir::Files, QDirIterator::Subdirectories);
+        while (found.hasNext() && !stopped_) {
+            files.push_back(found.next());
+        }
+    }
+    if (files.isEmpty() && !stopped_) {
+        emit finished(QStringLiteral("There are no PGN files in this folder."), {});
+        return;
+    }
     tempo::db::GameDatabase database(databasePath_);
     if (!database.open()) {
         emit finished(QStringLiteral("The database can't be opened."), {database.error()});

@@ -12,6 +12,7 @@
 class QComboBox;
 class QLabel;
 class QLineEdit;
+class QMenu;
 class QProgressBar;
 class QPushButton;
 class QTableView;
@@ -50,7 +51,7 @@ private:
     int total_ = 0;
 };
 
-/// All games of the user: search, open, delete and import from PGN files. The window stays open beside the games.
+/// All games of the user: search, open, delete, import from PGN files and export to one. The window stays open beside the games.
 class DatabaseDialog : public QDialog {
     Q_OBJECT
 
@@ -62,9 +63,16 @@ public:
     void setPosition(const std::optional<tempo::core::Board>& position);
     /// Something was saved or deleted elsewhere.
     void refresh();
-    /// Asks for files when there are none.
-    void import(QStringList files = {});
+    /// Asks for files when there are none. Folders stand for all PGN files in them.
+    void import(QStringList filesAndFolders = {});
+    void importFolder();
+    /// Writes the selected games, or all games that match the search, to one PGN file.
+    void exportGames(const QString& path, bool onlySelected);
     [[nodiscard]] bool isImporting() const;
+
+protected:
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
 
 signals:
     void gameChosen(qint64 id);
@@ -76,6 +84,7 @@ private:
     void updateState();
     void openSelected();
     void deleteSelected();
+    void askForExport(bool onlySelected);
     void showProgress(int added, double done);
     void showReport(const QString& report, const QStringList& problems);
     void showProblems();
@@ -96,6 +105,10 @@ private:
     QStringList problems_;
     QProgressBar* progress_ = nullptr;
     QPushButton* importButton_ = nullptr;
+    QMenu* importMenu_ = nullptr;
+    QPushButton* exportButton_ = nullptr;
+    QAction* exportSelectedAction_ = nullptr;
+    QAction* exportAllAction_ = nullptr;
     QPushButton* deleteButton_ = nullptr;
     QPushButton* openButton_ = nullptr;
     QTimer filterTimer_;
