@@ -64,6 +64,7 @@ struct EngineOutputLine {
     std::optional<quint64> nps;
     std::optional<int> hashfull;
     QString pvSan;
+    std::vector<tempo::core::Move> pv;
     bool analysis = false;
 };
 

@@ -63,6 +63,10 @@ public:
     void setAnimateMoves(bool enabled);
     void setBoardScalePercent(int scalePercent);
     void clearDrawingOverlay();
+    /// The move that the analysis suggests, or the one that the other side threatens. It stays apart from
+    /// the arrows that the user draws, and goes with the position.
+    void showEngineMove(const std::optional<tempo::core::Move>& move, bool threat = false);
+    [[nodiscard]] std::optional<tempo::core::Move> engineMove() const;
     /// Where the 8x8 board sits in this widget. Its side is always a multiple of eight.
     [[nodiscard]] QRect boardRect() const;
     [[nodiscard]] QRect squareRect(tempo::core::Square square) const;
@@ -176,6 +180,8 @@ private:
     int piecePixels_ = 0;
     std::vector<BoardArrow> arrows_;
     std::vector<SquareMarker> squareMarkers_;
+    std::optional<tempo::core::Move> engineMove_;
+    bool engineMoveIsThreat_ = false;
     QSize texturePixmapSize_;
     QPixmap texturePixmapCache_;
     QColor textureLightColor_;

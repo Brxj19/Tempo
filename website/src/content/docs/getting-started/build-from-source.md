@@ -19,7 +19,7 @@ From the repository root:
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DTEMPO_BUILD_TESTS=ON
-cmake --build build --parallel
+cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure
 ```
 
@@ -50,11 +50,13 @@ Run a quick rules check:
 Run all tests after changing code:
 
 ```bash
-cmake --build build --parallel
+cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure
 ```
 
 ## Troubleshooting
+
+Always give `--parallel` a number. Without one, Makefile builds start every compiler at once, which can fill the memory and freeze the computer. Use 4, or 2 to 3 on a computer with 8 GB. To build only the desktop app, add `--target tempo_gui`.
 
 If configure cannot find GoogleTest, install a system package first. The CMake fallback can fetch GoogleTest, but local endpoint protection may block GitHub downloads.
 

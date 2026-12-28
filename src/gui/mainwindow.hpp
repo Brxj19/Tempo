@@ -81,7 +81,8 @@ private:
     void startAnalysis();
     void stopAnalysis();
     void changeAnalysis(int engine, int lines);
-    void pushAnalysisPosition();
+    /// Analyses the shown position, or what the other side threatens in it.
+    void pushAnalysisPosition(bool threat = false);
     void handleGameState(const tempo::gui::GameStateUpdate& update);
     void handleTournamentSnapshot(quint64 tournamentId, const tempo::tournament::TournamentSnapshot& snapshot);
     void handleLiveTournamentGame(quint64 tournamentId, const tempo::tournament::LiveGame& game);
@@ -125,6 +126,7 @@ private:
     std::optional<tempo::pgn::ImportedGame> importedGame_;
     quint64 analysisSearchId_ = 0;
     bool analysisActive_ = false;
+    bool threatShown_ = false;
     bool currentBoardFlipped_ = false;
     bool tournamentMode_ = false;
     bool managedGameActive_ = false;

@@ -153,28 +153,28 @@ For both:
 ### Core/movegen
 
 ```bash
-cmake --build build --target tempo_tests --parallel
+cmake --build build --target tempo_tests --parallel 4
 ./build/tempo_tests --gtest_filter='*Perft*:*MoveGen*:*Notation*'
 ```
 
 ### Engine protocol
 
 ```bash
-cmake --build build --target tempo_tests --parallel
+cmake --build build --target tempo_tests --parallel 4
 ./build/tempo_tests --gtest_filter='*Uci*:*Cecp*:*Engine*'
 ```
 
 ### Match/tournament/stats
 
 ```bash
-cmake --build build --target tempo_tests --parallel
+cmake --build build --target tempo_tests --parallel 4
 ./build/tempo_tests --gtest_filter='*Clock*:*Game*:*Adjudication*:*Tournament*:*Stats*'
 ```
 
 ### Full suite
 
 ```bash
-cmake --build build --parallel
+cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure
 ```
 

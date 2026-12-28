@@ -80,6 +80,7 @@ EngineOutputLine makeEngineOutputLine(
     line.nps = info.nps;
     line.hashfull = info.hashfull;
     line.pvSan = pvToSan(position, info.pv);
+    line.pv = info.pv;
     return line;
 }
 

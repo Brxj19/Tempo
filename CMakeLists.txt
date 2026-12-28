@@ -123,8 +123,12 @@ add_library(tempo_gui_lib STATIC
   src/gui/mainwindow_pgn.cpp
   src/gui/mainwindow_tournament.cpp
   src/gui/mainwindow.hpp
+  src/gui/analysis_text.cpp
+  src/gui/analysis_text.hpp
   src/gui/settings.cpp
   src/gui/settings.hpp
+  src/gui/toggle_switch.cpp
+  src/gui/toggle_switch.hpp
   src/gui/tournament_worker.cpp
   src/gui/tournament_worker.hpp
   src/gui/types.hpp

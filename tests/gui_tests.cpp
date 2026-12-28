@@ -6,10 +6,12 @@
 #include <QDockWidget>
 #include <QImage>
 #include <QFile>
+#include <QLabel>
 #include <QLineEdit>
 #include <QSettings>
 #include <QTableWidget>
 #include <QThread>
+#include <QToolButton>
 #include <QTemporaryDir>
 #include <QtTest/QTest>
 
@@ -18,6 +20,7 @@
 #include "core/notation.hpp"
 #include "core/variant.hpp"
 #include "engine/settings_store.hpp"
+#include "gui/analysis_text.hpp"
 #include "gui/analysis_worker.hpp"
 #include "gui/game_worker.hpp"
 #include "gui/board/board_stage.hpp"
@@ -33,6 +36,7 @@
 #include "gui/panels/engine_output_panel.hpp"
 #include "gui/panels/tournament_panel.hpp"
 #include "gui/sound_player.hpp"
+#include "gui/toggle_switch.hpp"
 
 namespace {
 
@@ -442,6 +446,126 @@ TEST(GuiAnalysisWorker, ANewPositionEndsTheSearchOfTheOldOne) {
         board.makeMove(board.legalMoves().front());
     }
     analysis.worker->beginNextSearch();
+}
+
+// REQ-GUI-02d: a score in words, for people who don't read engine numbers.
+TEST(GuiAnalysisText, ScoresBecomeSentences) {
+    const auto pawns = [](int value) { return SearchScore{SearchScoreKind::Centipawns, value}; };
+    const auto mate = [](int value) { return SearchScore{SearchScoreKind::Mate, value}; };
+    EXPECT_EQ(tempo::gui::verdictText(pawns(-49)), "The position is equal.");
+    EXPECT_EQ(tempo::gui::verdictText(pawns(50)), "White is slightly better.");
+    EXPECT_EQ(tempo::gui::verdictText(pawns(-100)), "Black is clearly better.");
+    EXPECT_EQ(tempo::gui::verdictText(pawns(300)), "White is winning.");
+    EXPECT_EQ(tempo::gui::verdictText(mate(1)), "White can checkmate in 1 move.");
+    EXPECT_EQ(tempo::gui::verdictText(mate(-4)), "Black can force checkmate in 4 moves.");
+
+    EXPECT_EQ(tempo::gui::shortScore(pawns(234)), "+2.3");
+    EXPECT_EQ(tempo::gui::shortScore(pawns(-4)), "0.0");
+    EXPECT_EQ(tempo::gui::shortScore(pawns(-61)), "-0.6");
+    EXPECT_EQ(tempo::gui::shortScore(mate(-3)), "#-3");
+}
+
+TEST(GuiAnalysisText, LinesHaveMoveNumbers) {
+    auto board = tempo::core::standardRules().initialBoard();
+    const auto start = board;
+    std::vector<tempo::core::Move> moves;
+    for (const char* san : {"e4", "e5", "Nf3"}) {
+        moves.push_back(tempo::core::moveFromSan(san, board).value());
+        board.makeMove(moves.back());
+    }
+    EXPECT_EQ(tempo::gui::numberedLine(start, moves, 8), "1. e4 e5 2. Nf3");
+    EXPECT_EQ(tempo::gui::numberedLine(start, moves, 1), "1. e4");
+    EXPECT_EQ(
+        tempo::gui::numberedLine(start.afterMove(moves[0]), {moves[1], moves[2]}, 8), "1... e5 2. Nf3");
+}
+
+TEST(GuiAnalysisText, FinishedGamesAndPasses) {
+    const auto mated = boardFrom("rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3");
+    EXPECT_EQ(tempo::gui::finishedText(mated), "Checkmate. Black won.");
+    EXPECT_EQ(tempo::gui::finishedText(boardFrom("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1")), "Stalemate. The game is a draw.");
+    EXPECT_FALSE(tempo::gui::boardAfterPass(mated).has_value());
+
+    const auto board = boardFrom("rnbqkbnr/ppp1pppp/8/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3");
+    EXPECT_TRUE(tempo::gui::finishedText(board).isEmpty());
+    const auto passed = tempo::gui::boardAfterPass(board);
+    ASSERT_TRUE(passed.has_value());
+    EXPECT_EQ(passed->sideToMove(), Color::Black);
+    EXPECT_FALSE(passed->enPassantSquare().has_value());
+}
+
+// REQ-MATCH-01d, REQ-GUI-02d: the answer first, the numbers only on request.
+TEST(GuiEnginePanel, AnAnalysisAnswersInWordsAndKeepsItsNumbersBehindDetails) {
+    tempo::gui::EngineOutputPanel panel;
+    panel.resize(400, 320);
+    panel.show();
+    const auto labelNamed = [&](const char* name) -> QLabel* {
+        for (QLabel* label : panel.findChildren<QLabel*>()) {
+            if (label->accessibleName() == name) {
+                return label;
+            }
+        }
+        return nullptr;
+    };
+    QToolButton* details = nullptr;
+    for (QToolButton* button : panel.findChildren<QToolButton*>()) {
+        details = button->text() == "Details" ? button : details;
+    }
+    ASSERT_NE(details, nullptr);
+    auto* table = panel.findChild<QTableWidget*>();
+    auto* toggle = panel.findChild<tempo::gui::ToggleSwitch*>();
+
+    panel.setAnalysisAvailable(true);
+    EXPECT_TRUE(toggle->isVisible());
+    EXPECT_FALSE(toggle->isChecked());
+
+    const auto board = tempo::core::standardRules().initialBoard();
+    tempo::engine::SearchInfo info;
+    info.depth = 12;
+    info.score = SearchScore{SearchScoreKind::Centipawns, 54};
+    info.pv = {tempo::core::moveFromSan("Nf3", board).value()};
+    panel.beginAnalysis({"Thinker"}, 0, 3);
+    panel.setAnalysedPosition(board, false);
+    panel.updateLine(tempo::gui::makeEngineOutputLine("Thinker", true, board, info));
+    EXPECT_TRUE(toggle->isChecked());
+    EXPECT_EQ(labelNamed("Score")->text(), "+0.5");
+    EXPECT_EQ(labelNamed("Who is better")->text(), "White is slightly better.");
+    EXPECT_EQ(labelNamed("Best move")->text(), "Best move for White: Nf3");
+    EXPECT_FALSE(table->isVisible());
+
+    details->click();
+    EXPECT_TRUE(table->isVisible());
+    EXPECT_EQ(table->rowCount(), 1);
+
+    // A threat is about another position, so the score of the real one stays.
+    const auto passed = *tempo::gui::boardAfterPass(board);
+    info.score = SearchScore{SearchScoreKind::Centipawns, 300};
+    info.pv = {tempo::core::moveFromSan("e5", passed).value()};
+    panel.setAnalysedPosition(passed, true);
+    panel.updateLine(tempo::gui::makeEngineOutputLine("Thinker", true, passed, info));
+    EXPECT_EQ(labelNamed("Score")->text(), "+0.5");
+    EXPECT_EQ(labelNamed("Best move")->text(), "Black would play e5");
+
+    panel.endAnalysis();
+    EXPECT_FALSE(toggle->isChecked());
+    EXPECT_FALSE(table->isVisible());
+}
+
+// REQ-MATCH-01d: the engine's arrow survives a click, which clears the user's own, and goes with the position.
+TEST(GuiBoard, TheEngineArrowBelongsToThePosition) {
+    tempo::gui::BoardWidget board;
+    board.resize(480, 480);
+    auto position = tempo::core::standardRules().initialBoard();
+    board.setBoard(position);
+    const QImage plain = board.grab().toImage();
+    const auto move = tempo::core::moveFromSan("e4", position).value();
+    board.showEngineMove(move);
+    EXPECT_NE(board.grab().toImage(), plain);
+    board.clearDrawingOverlay();
+    EXPECT_EQ(board.engineMove(), move);
+
+    position.makeMove(move);
+    board.setBoard(position);
+    EXPECT_FALSE(board.engineMove().has_value());
 }
 
 // REQ-GUI-02a, REQ-GUI-02b

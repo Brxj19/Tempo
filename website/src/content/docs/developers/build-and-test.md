@@ -17,7 +17,7 @@ Install CMake, Qt 6, a C++17 compiler, and GoogleTest.
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DTEMPO_BUILD_TESTS=ON
-cmake --build build --parallel
+cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure
 ```
 

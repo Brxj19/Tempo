@@ -10,7 +10,11 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QTableWidget>
+#include <QToolButton>
 #include <QVBoxLayout>
+
+#include "gui/analysis_text.hpp"
+#include "gui/toggle_switch.hpp"
 
 namespace tempo::gui {
 namespace {
@@ -24,6 +28,8 @@ enum Column {
 };
 
 constexpr int kVariationRole = Qt::UserRole;
+constexpr int kThinkingDelayMs = 250;
+constexpr std::size_t kShownMoves = 8;
 
 }  // namespace
 
@@ -45,6 +51,69 @@ EngineOutputPanel::EngineOutputPanel(QWidget* parent) : QWidget(parent) {
     layout->setContentsMargins(10, 8, 10, 10);
     layout->setSpacing(8);
 
+    header_ = new QWidget(this);
+    auto* headerLayout = new QHBoxLayout(header_);
+    headerLayout->setContentsMargins(0, 0, 0, 0);
+    headerLayout->setSpacing(10);
+    switch_ = new ToggleSwitch(header_);
+    switch_->setText(QStringLiteral("Analysis"));
+    switch_->setAccessibleName(QStringLiteral("Analysis"));
+    switch_->setToolTip(QStringLiteral("Turn the engine's analysis on or off"));
+    scoreLabel_ = new QLabel(header_);
+    scoreLabel_->setAccessibleName(QStringLiteral("Score"));
+    engineLabel_ = new QLabel(header_);
+    engineLabel_->setProperty("tempoRole", "muted");
+    // A long engine name must not push the buttons out of the panel.
+    engineLabel_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    const auto makeButton = [this](const QString& text, const QString& toolTip) {
+        auto* button = new QToolButton(header_);
+        button->setText(text);
+        button->setToolTip(toolTip);
+        button->setCheckable(true);
+        return button;
+    };
+    threatButton_ = makeButton(
+        QStringLiteral("Threat"), QStringLiteral("Show what the other side would do if it could move now"));
+    detailsButton_ = makeButton(
+        QStringLiteral("Details"), QStringLiteral("Show the engine, all lines, the depth and the speed"));
+    headerLayout->addWidget(switch_);
+    headerLayout->addWidget(scoreLabel_);
+    headerLayout->addWidget(engineLabel_, 1);
+    headerLayout->addWidget(threatButton_);
+    headerLayout->addWidget(detailsButton_);
+    layout->addWidget(header_);
+    connect(switch_, &ToggleSwitch::clicked, this, &EngineOutputPanel::analysisToggled);
+    connect(threatButton_, &QToolButton::clicked, this, &EngineOutputPanel::threatToggled);
+    connect(detailsButton_, &QToolButton::clicked, this, [this](bool on) {
+        updateVisibility();
+        emit detailsToggled(on);
+    });
+
+    summary_ = new QWidget(this);
+    auto* summaryLayout = new QVBoxLayout(summary_);
+    summaryLayout->setContentsMargins(0, 2, 0, 2);
+    summaryLayout->setSpacing(4);
+    verdictLabel_ = new QLabel(summary_);
+    verdictLabel_->setAccessibleName(QStringLiteral("Who is better"));
+    bestMoveLabel_ = new QLabel(summary_);
+    bestMoveLabel_->setAccessibleName(QStringLiteral("Best move"));
+    lineLabel_ = new QLabel(summary_);
+    lineLabel_->setAccessibleName(QStringLiteral("Best line"));
+    lineLabel_->setProperty("tempoRole", "secondary");
+    for (QLabel* label : {verdictLabel_, bestMoveLabel_, lineLabel_}) {
+        label->setTextFormat(Qt::PlainText);
+        label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        summaryLayout->addWidget(label);
+    }
+    layout->addWidget(summary_);
+    thinkingTimer_.setSingleShot(true);
+    thinkingTimer_.setInterval(kThinkingDelayMs);
+    connect(&thinkingTimer_, &QTimer::timeout, this, [this]() {
+        verdictLabel_->setText(QStringLiteral("Thinking..."));
+        bestMoveLabel_->clear();
+        lineLabel_->clear();
+    });
+
     choices_ = new QWidget(this);
     auto* choicesLayout = new QHBoxLayout(choices_);
     choicesLayout->setContentsMargins(0, 0, 0, 0);
@@ -61,7 +130,6 @@ EngineOutputPanel::EngineOutputPanel(QWidget* parent) : QWidget(parent) {
     const auto report = [this]() { emit analysisChanged(engineBox_->currentIndex(), linesSpin_->value()); };
     connect(engineBox_, &QComboBox::activated, this, report);
     connect(linesSpin_, &QSpinBox::valueChanged, this, report);
-    choices_->hide();
 
     searchLabel_ = new QLabel(this);
     searchLabel_->setProperty("tempoRole", "secondary");
@@ -99,6 +167,16 @@ EngineOutputPanel::EngineOutputPanel(QWidget* parent) : QWidget(parent) {
     layout->addWidget(actionButton_, 0, Qt::AlignLeft);
     layout->addStretch(0);
 
+    QFont scoreFont = font();
+    scoreFont.setPointSizeF(scoreFont.pointSizeF() * 1.8);
+    scoreFont.setBold(true);
+    scoreLabel_->setFont(scoreFont);
+    QFont verdictFont = font();
+    verdictFont.setPointSizeF(verdictFont.pointSizeF() * 1.15);
+    verdictFont.setBold(true);
+    verdictLabel_->setFont(verdictFont);
+    scoreLabel_->setToolTip(QStringLiteral("In pawns, from White's side: + is good for White, - is good for Black."));
+
     setMinimumHeight(120);
     clearLines();
     setActionButton({});
@@ -107,20 +185,64 @@ EngineOutputPanel::EngineOutputPanel(QWidget* parent) : QWidget(parent) {
 void EngineOutputPanel::clearLines() {
     table_->setRowCount(0);
     searchLabel_->clear();
-    updatePlaceholderVisibility();
+    updateVisibility();
 }
 
-void EngineOutputPanel::showAnalysisChoices(const QStringList& engines, int engine, int lines) {
+void EngineOutputPanel::setAnalysisAvailable(bool available) {
+    analysisAvailable_ = available;
+    updateVisibility();
+}
+
+void EngineOutputPanel::beginAnalysis(const QStringList& engines, int engine, int lines) {
     const QSignalBlocker blocker(linesSpin_);
     engineBox_->clear();
     engineBox_->addItems(engines);
     engineBox_->setCurrentIndex(engine);
     linesSpin_->setValue(lines);
-    choices_->show();
+    analysing_ = true;
+    scoreLabel_->clear();
+    engineLabel_->clear();
+    clearLines();
 }
 
-void EngineOutputPanel::hideAnalysisChoices() {
-    choices_->hide();
+void EngineOutputPanel::endAnalysis() {
+    analysing_ = false;
+    thinkingTimer_.stop();
+    clearLines();
+}
+
+void EngineOutputPanel::setAnalysedPosition(const tempo::core::Board& board, bool threat) {
+    analysedBoard_ = board;
+    threat_ = threat;
+    threatButton_->setChecked(threat);
+    clearLines();
+
+    const QString ending = finishedText(board);
+    if (!ending.isEmpty()) {
+        thinkingTimer_.stop();
+        scoreLabel_->clear();
+        engineLabel_->clear();
+        verdictLabel_->setText(ending);
+        bestMoveLabel_->clear();
+        lineLabel_->clear();
+        updateVisibility();
+    } else {
+        thinkingTimer_.start();
+    }
+}
+
+void EngineOutputPanel::setThreatAvailable(bool available) {
+    threatButton_->setEnabled(available);
+}
+
+void EngineOutputPanel::setSeveralLinesPossible(bool possible) {
+    linesSpin_->setEnabled(possible);
+    linesSpin_->setToolTip(possible ? QString() : QStringLiteral("This engine can only show its best line."));
+}
+
+void EngineOutputPanel::setDetailsVisible(bool visible) {
+    detailsButton_->setChecked(visible);
+    updateVisibility();
 }
 
 void EngineOutputPanel::setStatusMessage(const QString& message) {
@@ -132,7 +254,32 @@ void EngineOutputPanel::setActionButton(const QString& text) {
     actionButton_->setText(text);
 }
 
+void EngineOutputPanel::updateSummary(const tempo::gui::EngineOutputLine& line) {
+    if (line.multiPv != 1 || !line.whiteScore.has_value() || line.pv.empty()) {
+        return;
+    }
+    thinkingTimer_.stop();
+    const QString side = analysedBoard_.sideToMove() == tempo::core::Color::White
+        ? QStringLiteral("White")
+        : QStringLiteral("Black");
+    const QString move = numberedLine(analysedBoard_, line.pv, 1).section(' ', 1);
+    if (threat_) {
+        // The score of the real position stays: this one is about a move that nobody can play now.
+        verdictLabel_->setText(QStringLiteral("If it were %1's turn:").arg(side));
+        bestMoveLabel_->setText(QStringLiteral("%1 would play %2").arg(side, move));
+    } else {
+        scoreLabel_->setText(shortScore(*line.whiteScore));
+        verdictLabel_->setText(verdictText(*line.whiteScore));
+        bestMoveLabel_->setText(QStringLiteral("Best move for %1: %2").arg(side, move));
+    }
+    engineLabel_->setText(QStringLiteral("%1\nDepth %2").arg(line.source, line.depth));
+    lineLabel_->setText(numberedLine(analysedBoard_, line.pv, kShownMoves));
+}
+
 void EngineOutputPanel::updateLine(const tempo::gui::EngineOutputLine& line) {
+    if (analysing_) {
+        updateSummary(line);
+    }
     const int row = rowForLine(line.source, line.multiPv);
     const auto setText = [&](int column, const QString& text, Qt::Alignment alignment) {
         QTableWidgetItem* item = table_->item(row, column);
@@ -167,7 +314,7 @@ void EngineOutputPanel::updateLine(const tempo::gui::EngineOutputLine& line) {
     }
     searchLabel_->setText(parts.join(QStringLiteral("  \u00b7  ")));
     updateEngineColumn();
-    updatePlaceholderVisibility();
+    updateVisibility();
 }
 
 int EngineOutputPanel::rowForLine(const QString& source, int multiPv) {
@@ -194,11 +341,24 @@ void EngineOutputPanel::updateEngineColumn() {
     table_->setColumnHidden(kEngineColumn, !several);
 }
 
-void EngineOutputPanel::updatePlaceholderVisibility() {
-    const bool empty = table_->rowCount() == 0;
-    placeholderLabel_->setVisible(empty);
-    searchLabel_->setVisible(!empty);
-    table_->setVisible(!empty);
+void EngineOutputPanel::updateVisibility() {
+    const bool details = analysing_ && detailsButton_->isChecked();
+    const bool lines = table_->rowCount() > 0 && (!analysing_ || details);
+    switch_->setChecked(analysing_);
+    header_->setVisible(analysing_ || analysisAvailable_);
+    scoreLabel_->setVisible(analysing_ && !scoreLabel_->text().isEmpty());
+    if (!analysing_) {
+        engineLabel_->setText(QStringLiteral("Analysis"));
+    }
+    threatButton_->setVisible(analysing_);
+    detailsButton_->setVisible(analysing_);
+    summary_->setVisible(analysing_);
+    // The table has the same moves and more.
+    lineLabel_->setVisible(!lines);
+    choices_->setVisible(details);
+    placeholderLabel_->setVisible(!analysing_ && !lines);
+    searchLabel_->setVisible(lines);
+    table_->setVisible(lines);
 }
 
 }  // namespace tempo::gui
