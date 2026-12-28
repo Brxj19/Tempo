@@ -31,6 +31,7 @@ struct GuiPreferences {
     int boardScalePercent = 100;
     QString analysisEngine;
     int analysisLines = 3;
+    bool analysisDetails = false;
     bool soundsEnabled = false;
     bool soundsMuted = false;
     int soundVolume = 60;

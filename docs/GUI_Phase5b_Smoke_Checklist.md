@@ -65,7 +65,10 @@ Use this checklist when manually verifying the Qt Widgets GUI after engine integ
 ## Analysis
 
 - Start Analysis mode on the current position with MultiPV > 1.
-- Confirm the Engine Output panel shows multiple PV rows rendered in SAN.
+- Confirm the panel shows the score, a sentence about who is better, the best move and a blue arrow on the board.
+- Press Details and confirm it shows multiple PV rows rendered in SAN.
+- Press Threat and confirm a red arrow for the other side, while the score and the evaluation bar stay.
+- Open a checkmate position and confirm the panel names the winner and no arrow is shown.
 - Navigate first/prev/next/last and confirm the analysis refreshes for the newly displayed position.
 - Stop Analysis and confirm no `tempo_mock_engine` process remains.
 

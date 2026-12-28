@@ -32,6 +32,7 @@
 #include "core/variant.hpp"
 #include "engine/option.hpp"
 #include "engine/settings_store.hpp"
+#include "gui/analysis_text.hpp"
 #include "gui/analysis_worker.hpp"
 #include "gui/board/asset_search.hpp"
 #include "gui/board/board_stage.hpp"
@@ -443,15 +444,16 @@ void MainWindow::createDocks() {
     connect(tournamentPanel_, &TournamentPanel::completedGameSelected, this, &MainWindow::showCompletedTournamentGame);
     connect(tournamentPanel_, &TournamentPanel::runningGameSelected, this, &MainWindow::followTournamentGame);
     connect(engineOutputPanel_, &EngineOutputPanel::analysisChanged, this, &MainWindow::changeAnalysis);
-    connect(engineOutputPanel_, &EngineOutputPanel::actionRequested, this, [this]() {
-        if (analysisActive_) {
-            stopAnalysisAction_->trigger();
-        } else if (engines_.empty()) {
-            engineManagerAction_->trigger();
-        } else {
-            startAnalysisAction_->trigger();
-        }
+    connect(engineOutputPanel_, &EngineOutputPanel::analysisToggled, this, [this](bool on) {
+        (on ? startAnalysisAction_ : stopAnalysisAction_)->trigger();
     });
+    connect(engineOutputPanel_, &EngineOutputPanel::threatToggled, this, &MainWindow::pushAnalysisPosition);
+    connect(engineOutputPanel_, &EngineOutputPanel::detailsToggled, this, [this](bool on) {
+        preferences_.analysisDetails = on;
+        savePreferences(*settings_, preferences_);
+    });
+    connect(engineOutputPanel_, &EngineOutputPanel::actionRequested, engineManagerAction_, &QAction::trigger);
+    engineOutputPanel_->setDetailsVisible(preferences_.analysisDetails);
 }
 
 void MainWindow::createWorkers() {
@@ -491,8 +493,11 @@ void MainWindow::createWorkers() {
     connect(analysisWorker_, &AnalysisWorker::engineOutputUpdated, this, [this](const tempo::gui::EngineOutputLine& line) {
         if (analysisActive_ && line.searchId == analysisSearchId_) {
             engineOutputPanel_->updateLine(line);
-            if (line.multiPv == 1 && line.whiteScore.has_value()) {
-                boardStage_->evalBar()->setScore(*line.whiteScore);
+            if (line.multiPv == 1 && line.whiteScore.has_value() && !line.pv.empty()) {
+                boardWidget_->showEngineMove(line.pv.front(), threatShown_);
+                if (!threatShown_) {
+                    boardStage_->evalBar()->setScore(*line.whiteScore);
+                }
             }
         }
     }, Qt::QueuedConnection);
@@ -928,8 +933,8 @@ void MainWindow::startAnalysis() {
     // The engine and the number of lines of the last time. Both can be changed in the engine panel.
     const int engine = std::max(0, static_cast<int>(engineNames().indexOf(preferences_.analysisEngine)));
     analysisActive_ = true;
-    engineOutputPanel_->showAnalysisChoices(engineNames(), engine, preferences_.analysisLines);
-    engineOutputPanel_->clearLines();
+    engineOutputPanel_->beginAnalysis(engineNames(), engine, preferences_.analysisLines);
+    boardStage_->evalBar()->clearScore();
     if (transcriptPanel_ != nullptr) {
         transcriptPanel_->clear();
     }
@@ -962,14 +967,14 @@ void MainWindow::stopAnalysis() {
         return;
     }
     analysisActive_ = false;
-    engineOutputPanel_->clearLines();
-    engineOutputPanel_->hideAnalysisChoices();
+    engineOutputPanel_->endAnalysis();
+    boardWidget_->showEngineMove(std::nullopt);
     analysisSearchId_ = analysisWorker_->beginNextSearch();
     QMetaObject::invokeMethod(analysisWorker_, "stopAnalysis", Qt::QueuedConnection);
     refreshView();
 }
 
-void MainWindow::pushAnalysisPosition() {
+void MainWindow::pushAnalysisPosition(bool threat) {
     if (!analysisActive_) {
         return;
     }
@@ -979,8 +984,25 @@ void MainWindow::pushAnalysisPosition() {
     request.id = analysisSearchId_;
     request.board = displayedBoard();
     request.history = displayedHistory();
-    engineOutputPanel_->clearLines();
-    boardStage_->evalBar()->clearScore();
+    const auto passed = boardAfterPass(request.board);
+    threatShown_ = threat && passed.has_value();
+    if (threatShown_) {
+        request.board = *passed;
+        request.history.clear();
+    }
+    boardWidget_->showEngineMove(std::nullopt);
+    engineOutputPanel_->setThreatAvailable(passed.has_value());
+    engineOutputPanel_->setAnalysedPosition(request.board, threatShown_);
+    if (!finishedText(request.board).isEmpty()) {
+        // Engines have nothing to say about a finished game.
+        const bool whiteToMove = request.board.sideToMove() == tempo::core::Color::White;
+        if (request.board.isInCheck(request.board.sideToMove())) {
+            boardStage_->evalBar()->setScore({tempo::engine::SearchScoreKind::Mate, whiteToMove ? -1 : 1});
+        } else {
+            boardStage_->evalBar()->clearScore();
+        }
+        return;
+    }
     QMetaObject::invokeMethod(
         analysisWorker_,
         "setPosition",
@@ -1126,8 +1148,8 @@ void MainWindow::refreshView() {
     nextMoveAction_->setEnabled(currentPly_ < moveCount);
     lastMoveAction_->setEnabled(currentPly_ < moveCount);
 
+    engineOutputPanel_->setAnalysisAvailable(!engines_.empty() && !gameIsRunning() && !tournamentMode_);
     if (analysisActive_) {
-        engineOutputPanel_->setStatusMessage("The engine is analysing this position...");
         engineOutputPanel_->setActionButton({});
     } else if (engines_.empty()) {
         engineOutputPanel_->setStatusMessage("Add a chess engine to play against it or to analyse.");
@@ -1139,8 +1161,8 @@ void MainWindow::refreshView() {
         engineOutputPanel_->setStatusMessage("The engine's thoughts appear here while it plays.");
         engineOutputPanel_->setActionButton({});
     } else {
-        engineOutputPanel_->setStatusMessage("Let an engine show the best moves for this position.");
-        engineOutputPanel_->setActionButton("Analyse");
+        engineOutputPanel_->setStatusMessage("Switch the analysis on to see who is better and what to play.");
+        engineOutputPanel_->setActionButton({});
     }
 
     const bool personPlays = currentGameHasSingleHuman() || currentGameIsHotseat();

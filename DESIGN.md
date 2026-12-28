@@ -501,13 +501,13 @@ Persist user-facing configuration as JSON or `QSettings`:
 
 | Widget | Responsibility |
 |---|---|
-| `BoardWidget` | Render board, pieces, coordinates, highlights, drag/click input. |
+| `BoardWidget` | Render board, pieces, coordinates, highlights, the user's drawings and the engine's arrow, drag/click input. |
 | `PieceMotion` | How each piece gets from one position to the next: easing, duration, captures, castling, promotion. |
 | `MoveListPanel` | SAN move list, navigation, variations. |
 | `BoardStage` | Lay out the board with a player strip above and below it and the evaluation bar beside it. |
 | `PlayerStrip` | Player name, captured material, live clock and low time warning. |
 | `EvalBar` | Evaluation from White's side as an upright bar. |
-| `EngineOutputPanel` | Depth, score, nodes, NPS, PV, MultiPV. |
+| `EngineOutputPanel` | Analysis: switch, big score, verdict in words, best move, threat; depth, nodes, NPS and MultiPV lines behind Details. Engine games: the lines of both engines. |
 | `EvalGraphPanel` | Per-move evaluation graph. |
 | `TournamentPanel` | Crosstable, standings, running games, SPRT status. |
 | `EngineManagerDialog` | Add/edit/test/remove engines. |

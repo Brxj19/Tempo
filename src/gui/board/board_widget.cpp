@@ -124,6 +124,7 @@ void BoardWidget::setBoard(const tempo::core::Board& board) {
         resetTransientState();
         arrows_.clear();
         squareMarkers_.clear();
+        engineMove_.reset();
         clearDrawingPreview();
     }
     update();
@@ -251,6 +252,19 @@ void BoardWidget::clearDrawingOverlay() {
     squareMarkers_.clear();
     clearDrawingPreview();
     update();
+}
+
+void BoardWidget::showEngineMove(const std::optional<tempo::core::Move>& move, bool threat) {
+    if (engineMove_ == move && engineMoveIsThreat_ == threat) {
+        return;
+    }
+    engineMove_ = move;
+    engineMoveIsThreat_ = threat;
+    update();
+}
+
+std::optional<tempo::core::Move> BoardWidget::engineMove() const {
+    return engineMove_;
 }
 
 void BoardWidget::paintEvent(QPaintEvent*) {
@@ -1119,6 +1133,7 @@ void BoardWidget::resolveCurrentAssets() {
 }
 
 void BoardWidget::drawDrawingOverlay(QPainter& painter) {
+    const StyleTokens tokens = currentStyleTokens();
     const int size = squareSize();
     const int lineWidth = std::max(8, size / 7);
     const int markerInset = std::max(4, size / 12);
@@ -1149,27 +1164,27 @@ void BoardWidget::drawDrawingOverlay(QPainter& painter) {
 
         const QPointF unit(delta.x() / length, delta.y() / length);
         const QPointF perpendicular(-unit.y(), unit.x());
-        const double headLength = std::max(18.0, size * 0.34);
-        const double headWidth = std::max(18.0, size * 0.30);
+        const double headLength = std::min(length, std::max(18.0, size * 0.42));
+        const QPointF headHalf = perpendicular * std::max(12.0, size * 0.22);
+        const QPointF shaftHalf = perpendicular * (lineWidth / 2.0);
         const QPointF base = end - unit * headLength;
-        const QPointF lineEnd = base + unit * (lineWidth * 0.35);
 
-        QColor stroke = color;
-        stroke.setAlpha(175);
-        painter.setBrush(stroke);
-        painter.setPen(QPen(stroke, lineWidth, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        painter.drawLine(start, lineEnd);
-
-        QPolygonF head;
-        head << end
-             << (base + perpendicular * (headWidth / 2.0))
-             << (base - perpendicular * (headWidth / 2.0));
+        // One outline, so that the see-through colour is even all over the arrow.
+        painter.setBrush(color);
         painter.setPen(Qt::NoPen);
-        painter.drawPolygon(head);
+        painter.drawPolygon(QPolygonF{
+            {start + shaftHalf, base + shaftHalf, base + headHalf, end, base - headHalf, base - shaftHalf,
+             start - shaftHalf}});
     };
 
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing, true);
+    // The user's own arrows lie over the engine's.
+    if (engineMove_.has_value()) {
+        QColor color = engineMoveIsThreat_ ? tokens.danger : tokens.accent;
+        color.setAlpha(150);
+        drawArrow(engineMove_->from, engineMove_->to, color);
+    }
     for (const SquareMarker& marker : squareMarkers_) {
         drawMarker(marker.square, marker.color);
     }
