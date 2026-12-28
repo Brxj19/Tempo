@@ -1,29 +1,26 @@
 #pragma once
 
+#include <QFrame>
 #include <QTimer>
-#include <QWidget>
 
 #include "core/board.hpp"
 #include "gui/types.hpp"
 
 class QComboBox;
 class QSpinBox;
-class QTableWidget;
 class QLabel;
 class QPushButton;
 class QToolButton;
 
 namespace tempo::gui {
 
+class ChessLabel;
+class EngineLines;
 class ToggleSwitch;
 
-/// 950, "12k" or "4.5M", for numbers that change too fast to read in full.
-[[nodiscard]] QString compactNumber(quint64 value);
-
 /// What the engines think. An analysis answers in plain words first: who is better and what to play.
-/// Its details, and the engines of a game, are a table with one line per variation: score, depth and
-/// moves. The counts that belong to the whole search stand above the lines.
-class EngineOutputPanel : public QWidget {
+/// Below are the best lines, each with its score. The engines of a game have only their lines.
+class EngineOutputPanel : public QFrame {
     Q_OBJECT
 
 public:
@@ -57,19 +54,16 @@ signals:
 private:
     void updateVisibility();
     void updateSummary(const tempo::gui::EngineOutputLine& line);
-    void updateEngineColumn();
-    [[nodiscard]] int rowForLine(const QString& source, int multiPv);
 
     ToggleSwitch* switch_ = nullptr;
     QWidget* header_ = nullptr;
     QLabel* scoreLabel_ = nullptr;
     QLabel* engineLabel_ = nullptr;
+    QLabel* depthLabel_ = nullptr;
     QToolButton* threatButton_ = nullptr;
     QToolButton* detailsButton_ = nullptr;
     QWidget* summary_ = nullptr;
-    QLabel* verdictLabel_ = nullptr;
-    QLabel* bestMoveLabel_ = nullptr;
-    QLabel* lineLabel_ = nullptr;
+    ChessLabel* bestMoveLabel_ = nullptr;
     QLabel* hintLabel_ = nullptr;
     /// Most engines answer at once, so the old words stay for a moment instead of a flash.
     QTimer thinkingTimer_;
@@ -80,10 +74,9 @@ private:
     QWidget* choices_ = nullptr;
     QComboBox* engineBox_ = nullptr;
     QSpinBox* linesSpin_ = nullptr;
-    QLabel* placeholderLabel_ = nullptr;
-    QLabel* searchLabel_ = nullptr;
+    ChessLabel* placeholderLabel_ = nullptr;
     QPushButton* actionButton_ = nullptr;
-    QTableWidget* table_ = nullptr;
+    EngineLines* lines_ = nullptr;
 };
 
 }  // namespace tempo::gui

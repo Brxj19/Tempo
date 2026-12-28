@@ -19,7 +19,8 @@ enum class UiIcon : std::uint8_t {
     First,
     Previous,
     Next,
-    Last
+    Last,
+    Database
 };
 
 /// One of Tempo's own line drawings in the given colours, sharp at every screen scale.

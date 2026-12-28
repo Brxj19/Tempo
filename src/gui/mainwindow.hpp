@@ -5,10 +5,14 @@
 #include <optional>
 #include <vector>
 
+#include <QHash>
 #include <QMainWindow>
+#include <QTimer>
 
 #include "core/board.hpp"
+#include "db/game_database.hpp"
 #include "engine/option.hpp"
+#include "gui/dialogs/game_details_dialog.hpp"
 #include "gui/game_tab.hpp"
 #include "gui/settings.hpp"
 #include "gui/sound_player.hpp"
@@ -19,6 +23,7 @@ class QLabel;
 class QDockWidget;
 class QSettings;
 class QThread;
+class QToolBar;
 class QTimer;
 class QAction;
 class QMenu;
@@ -26,9 +31,11 @@ class QTextEdit;
 
 namespace tempo::gui {
 
+class AnalysisPanel;
 class AnalysisWorker;
 class BoardStage;
 class BoardWidget;
+class DatabaseDialog;
 class EngineOutputPanel;
 class GameTabBar;
 class GameWorker;
@@ -36,6 +43,11 @@ class MoveListPanel;
 class ReviewWorker;
 class TournamentPanel;
 class TournamentWorker;
+
+/// The result of a position that ends the game by the rules.
+[[nodiscard]] tempo::match::GameResult mapBoardResult(tempo::core::GameResult result);
+/// The result of a PGN file, such as "1-0".
+[[nodiscard]] tempo::match::GameResult resultFromToken(const std::string& token);
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -54,6 +66,7 @@ private:
     void createActions();
     void createMenus();
     void createToolBar();
+    void fitToolBar();
     void updateIcons();
     void createDocks();
     void createWorkers();
@@ -109,6 +122,11 @@ private:
     void stopReview();
     void clearReview(GameTab& tab);
     void addReviewedPosition(GameTab& tab, int ply, const tempo::gui::ReviewedPosition& position);
+    void addReviewedVariation(GameTab& tab, int node, const tempo::gui::ReviewedPosition& position);
+    /// Goes on when the last position of a review is done.
+    void checkReviewEnd(GameTab& tab);
+    /// Rates the shown move with what the analysis finds.
+    void rememberEvaluation(const EngineOutputLine& line);
     /// A review belongs to its moves. When they change, it goes.
     void dropOutdatedReview();
     void refreshReview();
@@ -134,23 +152,64 @@ private:
     void refreshView();
     void updatePlayerStrips(const tempo::core::Board& board);
     void updateClocks();
-    void rebuildHistory();
-    void navigateToPly(int ply);
+    /// Goes to a position of the game or of a variation.
+    void showNode(int node);
+    /// New moves at the shown position are variations, and the game stays as it is.
+    [[nodiscard]] bool canExplore() const;
+    void explore(const tempo::core::Move& move);
+    void removeVariation(int node);
+    void makeMainLine(int node);
     void updateStatus(const QString& message = {});
     void showError(const QString& message);
     void openPgn();
     void showImportedGame(const tempo::pgn::ImportedGame& game);
     void exportPgn();
-    [[nodiscard]] std::string currentGameAsPgn() const;
+    /// The game with everything that was tried, written and drawn in it.
+    [[nodiscard]] tempo::pgn::ImportedGame gameOf(const GameTab& tab) const;
     void rememberDrawings();
-    /// The drawings at a move of the shown game.
-    [[nodiscard]] std::vector<tempo::pgn::Drawing> drawingsAt(int ply) const;
+    [[nodiscard]] static std::vector<tempo::pgn::Drawing> drawingsAt(const GameTab& tab, int node);
+    [[nodiscard]] bool canWriteNotes() const;
+    void writeNote(int node, const QString& words);
+    /// Gives the shown move this mark, or takes it away when the move has it.
+    void toggleMark(MoveRating mark);
+    void editGameDetails();
+    [[nodiscard]] GameDetails gameDetails() const;
+    void refreshNotes();
+    void createOpeningScores();
+    /// The moves from the shown position, when their tab is open.
+    void refreshOpenings();
+    /// Lets an engine look at the moves of the list, one after the other.
+    void scoreOpenings();
+    void openDatabase();
+    /// Saves a game that was played here, or the changes to a game that is in the database.
+    void storeGame(GameTab& tab);
+    /// Saves the changes to a game of the database a moment later, together with the ones that follow.
+    void noteChange(GameTab& tab);
+    void storeChanges();
+    void saveToDatabase();
+    void showDatabase(const std::optional<tempo::core::Board>& position = {});
+    void openStoredGame(qint64 id);
+    void importPgnFiles();
     void copyEpd();
     [[nodiscard]] tempo::core::Board displayedBoard() const;
     [[nodiscard]] std::vector<tempo::core::Move> displayedHistory() const;
-    [[nodiscard]] bool latestPlySelected() const;
 
     std::unique_ptr<QSettings> settings_;
+    /// Not open when its file can't be used. Then games are only kept in their tabs.
+    std::unique_ptr<tempo::db::GameDatabase> database_;
+    /// What the list of openings shows, so that it is only read again when something changed.
+    QString openingState_;
+    /// The positions after its moves, in the same order.
+    std::vector<std::uint64_t> openingKeys_;
+    /// Scores that one engine gave these positions.
+    QHash<quint64, tempo::engine::SearchScore> openingScores_;
+    QString openingEngine_;
+    QThread* openingThread_ = nullptr;
+    ReviewWorker* openingWorker_ = nullptr;
+    quint64 openingSearchId_ = 0;
+    QTimer openingTimer_;
+    QTimer* saveTimer_ = nullptr;
+    DatabaseDialog* databaseDialog_ = nullptr;
     GuiPreferences preferences_;
     std::vector<tempo::engine::EngineDefinition> engines_;
     std::vector<std::unique_ptr<GameTab>> tabs_;
@@ -167,6 +226,9 @@ private:
     quint64 tournamentId_ = 0;
     quint64 analysisSearchId_ = 0;
     bool analysisActive_ = false;
+    /// The position that the analysis looks at, and what it found there.
+    int analysedNode_ = 0;
+    ReviewedPosition newestEvaluation_;
     bool threatShown_ = false;
     bool resetSidePanelsOnShow_ = false;
     /// The user dragged the edge between the board and the panels, so their width stays as it is.
@@ -178,12 +240,15 @@ private:
     QTimer* clockTimer_ = nullptr;
     QThread* tournamentThread_ = nullptr;
     TournamentWorker* tournamentWorker_ = nullptr;
+    QToolBar* toolBar_ = nullptr;
     QThread* analysisThread_ = nullptr;
     AnalysisWorker* analysisWorker_ = nullptr;
 
     GameTabBar* tabBar_ = nullptr;
     BoardStage* boardStage_ = nullptr;
     BoardWidget* boardWidget_ = nullptr;
+    AnalysisPanel* analysisPanel_ = nullptr;
+    /// The next two are parts of the analysis panel.
     MoveListPanel* moveListPanel_ = nullptr;
     EngineOutputPanel* engineOutputPanel_ = nullptr;
     TournamentPanel* tournamentPanel_ = nullptr;
@@ -198,6 +263,8 @@ private:
     QAction* stopTournamentAction_ = nullptr;
     QAction* openPgnAction_ = nullptr;
     QAction* exportPgnAction_ = nullptr;
+    QAction* databaseAction_ = nullptr;
+    QAction* saveToDatabaseAction_ = nullptr;
     QAction* takeBackAction_ = nullptr;
     QAction* stopGameAction_ = nullptr;
     QAction* copyFenAction_ = nullptr;
@@ -220,6 +287,8 @@ private:
     QAction* closeTabAction_ = nullptr;
     QAction* nextTabAction_ = nullptr;
     QAction* previousTabAction_ = nullptr;
+    /// One for each of the user's marks, with the keys 1 to 6.
+    std::vector<QAction*> markActions_;
     QMenu* viewMenu_ = nullptr;
     SoundPlayer soundPlayer_;
 };

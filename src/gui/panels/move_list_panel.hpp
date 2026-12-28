@@ -1,89 +1,68 @@
 #pragma once
 
-#include <optional>
-#include <vector>
+#include <map>
 
-#include <QList>
 #include <QWidget>
 
 #include "gui/game_review.hpp"
-#include "match/game.hpp"
-#include "pgn/opening_names.hpp"
+#include "gui/panels/review_panel.hpp"
+#include "pgn/game_tree.hpp"
 
-class QAction;
-class QHBoxLayout;
+class QFrame;
 class QLabel;
 class QPushButton;
-class QTableWidget;
 
 namespace tempo::gui {
 
 class EvalGraph;
-class OpeningLabel;
+class MoveText;
 class Practice;
 class PracticeCard;
 
-/// The moves of the game. After a review it also has their scores, a note under each bad move, a graph
-/// and how well both sides played.
+/// The moves of the game with their ratings, a note under each bad move and a graph after a review.
 class MoveListPanel : public QWidget {
     Q_OBJECT
 
 public:
     explicit MoveListPanel(QWidget* parent = nullptr);
 
-    /// The buttons under the list that step through the game.
-    void setNavigationActions(const QList<QAction*>& actions);
-    void setMoves(const std::vector<tempo::match::MoveRecord>& moves);
-    /// The name of the shown position's opening, above the moves.
-    void setOpening(const std::optional<tempo::pgn::OpeningName>& opening);
-    void setCurrentPly(int ply);
+    /// `node` is the shown position. A review marks the moves of the game; an empty one has no marks.
+    /// `ratings` are those of other moves, by the position after them. The user's own marks go before both.
+    /// `offer` shows the button that asks for a review.
+    void setGame(const tempo::pgn::GameTree& game, int node, const GameReview& review, const ReviewProgress& progress,
+        bool offer, const std::map<int, MoveRating>& ratings = {});
+    /// Whether a variation can take the place of the game.
+    void setGameChangeable(bool changeable);
     /// The question about a mistake in place of the moves, or nothing to show the moves again.
     void setPractice(const Practice* practice);
     [[nodiscard]] PracticeCard* practiceCard() const;
-    /// An empty review takes the marks away. `offer` shows the button that asks for one.
-    void setReview(const GameReview& review, bool running, bool offer);
 
 signals:
+    /// A position of the game, by its number of moves.
     void plySelected(int ply);
+    void nodeSelected(int node);
+    void backToGameRequested();
+    /// Take this move away with everything after it.
+    void removalRequested(int node);
+    /// Make the line through this move the game.
+    void promotionRequested(int node);
     void newGameRequested();
     void reviewRequested();
     void reviewStopped();
-    void practiceRequested(tempo::core::Color side);
-
-protected:
-    void changeEvent(QEvent* event) override;
 
 private:
-    /// A line of the table: two moves, or the note about one.
-    struct Row {
-        int ply = 0;
-        bool note = false;
-    };
-    void updateRows();
-    void fillRow(int index);
-    void updateReviewWidgets(bool running, bool offer);
-    void updateEmptyState(bool empty);
-    [[nodiscard]] QString playerSummary(tempo::core::Color color) const;
+    void showMenu(int node, const QPoint& position);
 
-    std::vector<QString> sans_;
-    std::vector<Row> rows_;
-    GameReview review_;
-    QWidget* reviewWidget_ = nullptr;
+    /// The first move of each variation by its moves, for the menu.
+    std::map<int, int> variationStarts_;
+    bool changeable_ = false;
     EvalGraph* graph_ = nullptr;
     PracticeCard* practiceCard_ = nullptr;
-    QPushButton* whitePractice_ = nullptr;
-    QPushButton* blackPractice_ = nullptr;
-    QLabel* whiteSummary_ = nullptr;
-    QLabel* blackSummary_ = nullptr;
-    QPushButton* reviewButton_ = nullptr;
-    QWidget* progressWidget_ = nullptr;
-    QLabel* progressLabel_ = nullptr;
-
+    ReviewStarter* starter_ = nullptr;
     QLabel* emptyLabel_ = nullptr;
     QPushButton* emptyActionButton_ = nullptr;
-    OpeningLabel* openingLabel_ = nullptr;
-    QTableWidget* table_ = nullptr;
-    QHBoxLayout* navigationLayout_ = nullptr;
+    QFrame* card_ = nullptr;
+    MoveText* moveText_ = nullptr;
 };
 
 }  // namespace tempo::gui

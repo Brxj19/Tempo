@@ -21,12 +21,16 @@
 #include "gui/board/board_theme_registry.hpp"
 #include "gui/board/piece_motion.hpp"
 #include "gui/board/piece_set_registry.hpp"
+#include "gui/move_rating.hpp"
 #include "gui/style_manager.hpp"
 #include "pgn/drawing.hpp"
 
 class QPainter;
 
 namespace tempo::gui {
+
+/// How a drawing of this colour looks on the board.
+[[nodiscard]] QColor brushFor(tempo::pgn::DrawingColor color);
 
 class BoardWidget : public QWidget {
     Q_OBJECT
@@ -71,6 +75,9 @@ public:
     /// the arrows that the user draws, and goes with the position.
     void showEngineMove(const std::optional<tempo::core::Move>& move, bool threat = false);
     [[nodiscard]] std::optional<tempo::core::Move> engineMove() const;
+    /// The rating of the last move, as an icon on the square where it ended. It goes with the position.
+    void setMoveRating(MoveRating rating);
+    [[nodiscard]] MoveRating moveRating() const;
     /// Where the 8x8 board sits in this widget. Its side is always a multiple of eight.
     [[nodiscard]] QRect boardRect() const;
     [[nodiscard]] QRect squareRect(tempo::core::Square square) const;
@@ -173,6 +180,7 @@ private:
     std::vector<tempo::pgn::Drawing> drawings_;
     std::optional<tempo::core::Move> engineMove_;
     bool engineMoveIsThreat_ = false;
+    MoveRating moveRating_ = MoveRating::None;
     QSize texturePixmapSize_;
     QPixmap texturePixmapCache_;
     QColor textureLightColor_;

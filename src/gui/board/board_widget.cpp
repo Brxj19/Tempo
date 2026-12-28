@@ -19,12 +19,15 @@
 #include "gui/board/asset_search.hpp"
 #include "gui/board/board_theme_registry.hpp"
 #include "gui/board/piece_set_registry.hpp"
+#include "gui/rating_icon.hpp"
 
 namespace tempo::gui {
 namespace {
 
 constexpr double kPieceInset = 0.04;
 constexpr double kDraggedOpacity = 0.85;
+constexpr int kRatedSquareAlpha = 150;
+constexpr double kRatingIconShare = 0.38;
 
 QString glyphForPiece(tempo::core::Piece piece) {
     if (piece.isNone()) {
@@ -89,6 +92,8 @@ tempo::pgn::DrawingColor drawingColor(Qt::KeyboardModifiers modifiers) {
     return second ? tempo::pgn::DrawingColor::Blue : tempo::pgn::DrawingColor::Green;
 }
 
+}  // namespace
+
 QColor brushFor(tempo::pgn::DrawingColor color) {
     switch (color) {
     case tempo::pgn::DrawingColor::Red: return QColor(255, 77, 77, 190);
@@ -98,8 +103,6 @@ QColor brushFor(tempo::pgn::DrawingColor color) {
     }
     return QColor(53, 199, 89, 190);
 }
-
-}  // namespace
 
 BoardWidget::BoardWidget(QWidget* parent)
     : QWidget(parent),
@@ -146,6 +149,7 @@ void BoardWidget::setBoard(const tempo::core::Board& board) {
         resetTransientState();
         drawings_.clear();
         engineMove_.reset();
+        moveRating_ = MoveRating::None;
         clearDrawingPreview();
     }
     update();
@@ -301,6 +305,17 @@ std::optional<tempo::core::Move> BoardWidget::engineMove() const {
     return engineMove_;
 }
 
+void BoardWidget::setMoveRating(MoveRating rating) {
+    if (moveRating_ != rating) {
+        moveRating_ = rating;
+        update();
+    }
+}
+
+MoveRating BoardWidget::moveRating() const {
+    return moveRating_;
+}
+
 void BoardWidget::paintEvent(QPaintEvent*) {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
@@ -347,7 +362,12 @@ void BoardWidget::paintEvent(QPaintEvent*) {
 
     if (showSquareHighlights_ && lastMove_.has_value()) {
         drawSquareHighlight(lastMove_->from, lastMoveColor);
-        drawSquareHighlight(lastMove_->to, lastMoveColor);
+        QColor target = lastMoveColor;
+        if (moveRating_ != MoveRating::None) {
+            target = ratingColor(moveRating_);
+            target.setAlpha(kRatedSquareAlpha);
+        }
+        drawSquareHighlight(lastMove_->to, target);
     }
     if (showSquareHighlights_ && mode_ == InteractionMode::Play && board_.isInCheck(board_.sideToMove())) {
         if (const auto kingSquare = board_.kingSquare(board_.sideToMove()); kingSquare.has_value()) {
@@ -434,6 +454,15 @@ void BoardWidget::paintEvent(QPaintEvent*) {
     }
 
     drawDrawingOverlay(painter);
+
+    if (lastMove_.has_value() && moveRating_ != MoveRating::None && motions_.empty()) {
+        // Over the corner of the square, but never outside the board.
+        const double side = size * kRatingIconShare;
+        const QRectF square = squareRect(lastMove_->to);
+        const double left = std::min(square.right() - side * 0.62, rect.right() + 1.0 - side);
+        const double top = std::max(square.top() - side * 0.38, static_cast<double>(rect.top()));
+        drawRatingIcon(painter, QRectF(left, top, side, side), moveRating_);
+    }
 }
 
 void BoardWidget::mousePressEvent(QMouseEvent* event) {

@@ -16,6 +16,8 @@ class OpeningLabel : public QWidget {
 public:
     explicit OpeningLabel(QWidget* parent = nullptr);
 
+    /// A narrow panel has the name of the opening above its variation.
+    void setTwoLines(bool twoLines);
     void setOpening(const std::optional<tempo::pgn::OpeningName>& opening);
     [[nodiscard]] QSize sizeHint() const override;
     [[nodiscard]] QSize minimumSizeHint() const override;
@@ -27,6 +29,7 @@ protected:
 private:
     [[nodiscard]] QFont familyFont() const;
 
+    bool twoLines_ = true;
     QString eco_;
     QString family_;
     QString variation_;

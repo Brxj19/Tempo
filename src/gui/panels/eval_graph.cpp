@@ -7,12 +7,13 @@
 #include <QPainterPath>
 
 #include "gui/board/eval_bar.hpp"
+#include "gui/rating_icon.hpp"
 #include "gui/style_manager.hpp"
 
 namespace tempo::gui {
 namespace {
 
-constexpr double kDotRadius = 3.5;
+constexpr double kDotRadius = 4.5;
 
 }  // namespace
 
@@ -52,7 +53,7 @@ void EvalGraph::paintEvent(QPaintEvent*) {
     painter.fillRect(rect(), QColor(QStringLiteral("#403d39")));
 
     QPolygonF curve;
-    std::vector<std::pair<QPointF, MoveVerdict>> dots;
+    std::vector<std::pair<QPointF, MoveRating>> dots;
     for (int ply = 0; ply <= static_cast<int>(review_.moves().size()); ++ply) {
         const auto& position = review_.position(ply);
         if (!position.has_value()) {
@@ -60,8 +61,9 @@ void EvalGraph::paintEvent(QPaintEvent*) {
         }
         const QPointF point(xOf(ply), height() * (1.0 - whiteShare(position->scoreForWhite)));
         curve.push_back(point);
-        if (review_.verdict(ply) != MoveVerdict::Fine) {
-            dots.push_back({point, review_.verdict(ply)});
+        const MoveRating rating = review_.rating(ply);
+        if (isBad(rating) || rating == MoveRating::Brilliant || rating == MoveRating::Great) {
+            dots.push_back({point, rating});
         }
     }
     if (!curve.isEmpty()) {
@@ -76,9 +78,9 @@ void EvalGraph::paintEvent(QPaintEvent*) {
     painter.drawLine(QPointF(0, height() / 2.0), QPointF(width(), height() / 2.0));
     painter.setPen(QPen(tokens.accent, 2));
     painter.drawLine(QPointF(xOf(currentPly_), 0), QPointF(xOf(currentPly_), height()));
-    for (const auto& [point, verdict] : dots) {
+    for (const auto& [point, rating] : dots) {
         painter.setPen(QPen(QColor(QStringLiteral("#403d39")), 1));
-        painter.setBrush(verdictColor(verdict));
+        painter.setBrush(ratingColor(rating));
         const double y = std::clamp(point.y(), kDotRadius + 1, height() - kDotRadius - 1);
         painter.drawEllipse(QPointF(point.x(), y), kDotRadius, kDotRadius);
     }
@@ -103,17 +105,6 @@ void EvalGraph::selectAt(double x) {
     if (ply != currentPly_) {
         emit plySelected(ply);
     }
-}
-
-QColor verdictColor(MoveVerdict verdict) {
-    const StyleTokens tokens = currentStyleTokens();
-    switch (verdict) {
-    case MoveVerdict::Inaccuracy: return tokens.accent;
-    case MoveVerdict::Mistake: return tokens.warning;
-    case MoveVerdict::Blunder: return tokens.danger;
-    case MoveVerdict::Fine: break;
-    }
-    return {};
 }
 
 }  // namespace tempo::gui

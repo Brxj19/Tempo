@@ -43,5 +43,7 @@ struct GuiPreferences {
 void savePreferences(QSettings& settings, const GuiPreferences& preferences);
 [[nodiscard]] tempo::match::TimeControl defaultTimeControl(const GuiPreferences& preferences);
 [[nodiscard]] QString engineRegistryPath(const QSettings& settings);
+/// The file with all games, beside the settings.
+[[nodiscard]] QString databasePath(const QSettings& settings);
 
 }  // namespace tempo::gui

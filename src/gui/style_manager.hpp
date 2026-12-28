@@ -128,6 +128,12 @@ inline QPalette buildPalette(const StyleTokens& tokens) {
     return palette;
 }
 
+/// `part` of the first colour on the second one.
+[[nodiscard]] inline QColor blended(const QColor& upper, const QColor& lower, double part) {
+    const auto mix = [&](int a, int b) { return static_cast<int>(a * part + b * (1.0 - part)); };
+    return {mix(upper.red(), lower.red()), mix(upper.green(), lower.green()), mix(upper.blue(), lower.blue())};
+}
+
 /// The colours the style sheet can name, such as "@border".
 inline QString withTokens(QString styleSheet, const StyleTokens& tokens, EffectiveTheme theme) {
     const std::pair<const char*, QString> values[] = {
@@ -140,6 +146,7 @@ inline QString withTokens(QString styleSheet, const StyleTokens& tokens, Effecti
         {"@border", tokens.border.name()},
         {"@accentHover", tokens.accentHover.name()},
         {"@accent", tokens.accent.name()},
+        {"@chosen", blended(tokens.accent, tokens.surface, 0.25).name()},
         {"@warning", tokens.warning.name()},
         {"@danger", tokens.danger.name()},
         {"@positive", tokens.positive.name()},
@@ -226,15 +233,16 @@ QGroupBox { border: none; border-top: 1px solid @border; margin-top: 20px; paddi
 QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; padding: 0 8px 0 0; }
 QGroupBox > QWidget { font-weight: 400; }
 
-QListWidget, QTableWidget, QTreeWidget, QTextEdit {
+QListWidget, QTableView, QTreeWidget, QTextEdit, QPlainTextEdit {
     background: @surface; alternate-background-color: @surface; border: 1px solid @border; border-radius: @radiuspx;
     gridline-color: transparent; selection-background-color: @accent; selection-color: white;
 }
-QListWidget:focus, QTableWidget:focus, QTextEdit:focus { border-color: @accent; }
+QListWidget:focus, QTableView:focus, QTextEdit:focus, QPlainTextEdit:focus { border-color: @accent; }
+QPlainTextEdit { background: @base; padding: 4px; }
 QListWidget { padding: 4px; }
 QListWidget::item { padding: 5px 6px; border-radius: 3px; }
-QListWidget::item:selected, QTableWidget::item:selected { background: @accent; color: white; }
-QTableWidget::item { padding: 2px 6px; }
+QListWidget::item:selected, QTableView::item:selected { background: @accent; color: white; }
+QTableView::item { padding: 2px 6px; }
 QAbstractItemView { outline: none; }
 QHeaderView { background: @surface; }
 QHeaderView::section {
@@ -256,6 +264,21 @@ QTabBar#game_tab_bar::tab:selected { background: @base; border-top-color: @accen
 QTabBar#game_tab_bar::tab:hover:!selected { color: @textPrimary; }
 QTabBar#game_tab_bar::close-button { image: url(:/ui/close-@theme.svg); border-radius: 3px; }
 QTabBar#game_tab_bar::close-button:hover { background: @border; }
+QTabBar#analysis_tabs { background: @base; }
+QTabBar#analysis_tabs::tab { padding: 8px 14px; border-bottom: 2px solid transparent; }
+QFrame#analysis_tabs_line { background: @border; border: none; }
+QTabBar#analysis_tabs::tab:selected { font-weight: 600; border-bottom-color: @accent; }
+QTabBar#analysis_tabs::tab:hover:!selected { color: @textPrimary; }
+QToolButton#navigation_button { background: @surface; border-color: @border; padding: 7px 9px; }
+QToolButton#navigation_button:hover { background: @raised; }
+QToolButton#mark_button { background: @raised; border-color: @border; padding: 6px 2px 5px 2px; color: @textSecondary; }
+QToolButton#mark_button:hover { border-color: @textMuted; }
+QToolButton#mark_button:checked { background: @chosen; border-color: @accent; color: @textPrimary; }
+QPushButton#pill_button { background: transparent; border: 1px solid @border; border-radius: 15px; min-height: 20px; padding: 4px 14px; color: @textSecondary; }
+QPushButton#pill_button:hover { border-color: @textMuted; }
+QPushButton#pill_button:checked { background: @chosen; border-color: @accent; color: @textPrimary; }
+QPushButton#link_button { background: transparent; border: none; color: @accent; padding: 2px 0; }
+QPushButton#link_button:hover, QPushButton#link_button:focus { text-decoration: underline; }
 QStatusBar { background: @base; border-top: 1px solid @border; color: @textSecondary; }
 QStatusBar::item { border: none; }
 QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; border: none; }
@@ -283,6 +306,8 @@ QLabel[tempoRole="warning"] { color: @warning; font-weight: 600; }
 QLabel[tempoRole="danger"] { color: @danger; font-weight: 600; }
 QLabel[tempoRole="success"] { color: @positive; font-weight: 600; }
 QFrame[tempoRole="panel"], QWidget[tempoRole="panel"] { background: @surface; border: 1px solid @border; border-radius: @radiuspx; }
+QFrame[tempoRole="card"] { background: @surface; border: 1px solid @border; border-radius: 8px; }
+QFrame[tempoRole="line"] { background: @border; border: none; }
 QToolTip { background: @surface; color: @textPrimary; border: 1px solid @border; padding: 4px; }
 )"), tokens, theme);
 }

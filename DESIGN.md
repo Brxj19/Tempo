@@ -76,6 +76,7 @@ Rules:
 - `src/match/`, `src/tournament/`, and `src/pgn/` should be standard C++ where possible.
 - `src/engine/` may use Qt Core for `QProcess`, timers, and signals if the project decides to implement engine I/O through Qt. It must not depend on Qt Widgets.
 - Only `src/gui/` may link `Qt6::Widgets`.
+- `src/db/` uses Qt Core and Qt SQL. Only the desktop app links it.
 - `tempo-cli` and `tempo_tui` must not link GUI or Widgets code.
 
 ---
@@ -116,8 +117,12 @@ Tempo/
 │   │   └── stats.hpp / stats.cpp
 │   ├── pgn/
 │   │   ├── pgn.hpp / pgn.cpp
+│   │   ├── game_tree.hpp / game_tree.cpp
 │   │   ├── opening_names.hpp / opening_names.cpp / opening_names.inc
 │   │   └── reader.hpp / reader.cpp
+│   ├── db/
+│   │   ├── game_database.hpp / game_database.cpp
+│   │   └── pgn_import.hpp / pgn_import.cpp
 │   ├── gui/
 │   │   ├── main.cpp
 │   │   ├── mainwindow.hpp / mainwindow.cpp
@@ -164,6 +169,7 @@ The root CMake project should expose these targets:
 | `tempo_tournament` | static lib | Pairings, concurrency, recovery, standings, stats. |
 | `tempo_pgn_reader` | static lib | Splits PGN text into games and tokens, for `tempo_pgn` and for openings. |
 | `tempo_pgn` | static lib | PGN/FEN/EPD import/export. |
+| `tempo_db` | static lib | The games database (SQLite through Qt SQL) and the import of PGN files into it. |
 | `tempo_gui` | executable | Qt Widgets desktop application. |
 | `tempo_tui_lib` | static lib | Everything of the terminal app but `main`, so that tests can use it (not on Windows). |
 | `tempo_tui` | executable | Full screen terminal app to play, analyse, and review games (not on Windows). |
@@ -481,6 +487,15 @@ Persist user-facing configuration as JSON or `QSettings`:
 - Default time control.
 - Engine logging preference.
 
+### 9.4 Games Database
+
+`tempo::db::GameDatabase` is one SQLite file, `games.db`, beside the settings.
+
+- `games` has a row for each game: what the list shows and searches, the whole game as PGN, and the review as JSON of the GUI. PGN keeps the file readable for other programs, and new kinds of notes need no new columns.
+- `positions` has a row for each of the first 60 half-moves: the `positionKey()`, the next move, and how the game ended. The moves of a position come from this index alone, so no game has to be read.
+- A connection belongs to one thread. `ImportWorker` opens its own, and write-ahead logging lets the window read while it writes. `version()` tells the window that something changed, also through the other connection.
+- `MainWindow::noteChange()` marks a game as changed, and it is written a second later. Closing a tab or the window writes it at once.
+
 ---
 
 ## 10. GUI Design
@@ -505,7 +520,13 @@ Persist user-facing configuration as JSON or `QSettings`:
 |---|---|
 | `BoardWidget` | Render board, pieces, coordinates, highlights, the user's drawings and the engine's arrow, drag/click input. The window keeps the drawings of each position; `pgn/drawing` stores them as `%csl` and `%cal`. |
 | `PieceMotion` | How each piece gets from one position to the next: easing, duration, captures, castling, promotion. |
-| `MoveListPanel` | SAN move list and navigation. After a review: scores, notes under bad moves, graph, accuracy. |
+| `AnalysisPanel` | The right side of the window: the opening, the tabs Analysis, Review, Openings, and Notes, and the navigation. During a game there are no tabs, and the moves stand above the engine. |
+| `move_rating`, `rating_icon` | How good a move is (Brilliant to Blunder, Forced, Book) from the scores before and after it, and the icon for it. `GameTab::ratings()` keeps them, whether the scores come from a review or from the analysis. |
+| `NotesPanel`, `NoteList` | The user's note and mark for the shown move, all notes, and the details of the game. |
+| `OpeningsPanel` | The moves from the shown position, from the database or from the list of names. A `ReviewWorker` of its own scores them, except while a game runs. |
+| `DatabaseDialog` | The Games window: search, open, delete, import. |
+| `MoveListPanel`, `MoveText` | The moves as running text and the navigation. Variations stand in boxes under the move that they replace, variations of those in brackets. After a review: notes under bad moves, graph, accuracy, and the score of a move when the mouse rests on it. |
+| `pgn/GameTree` | A game with everything that was tried in it. The first children are the game, up to `gameLength()`. `GameTab::syncTree()` follows the game of the worker, which knows nothing about variations. Moves that were tried after the last move of the game are written to PGN as a variation that repeats that move, because PGN has no other place for them. |
 | `GameTab`, `GameTabBar` | Everything that belongs to one game: players, moves, drawings, review, transcript, and its own `GameWorker` and `ReviewWorker` threads. `MainWindow` shows one tab; the others go on. What a worker sends is matched to its tab by number, because the tab can be closed by then. A new game takes a new tab unless the shown board is still empty. There is one tournament at a time, in its own tab, and one analysis, which belongs to the shown tab. The bar is hidden with a single tab. |
 | `BoardStage` | Lay out the board with a player strip above and below it and the evaluation bar beside it. |
 | `PlayerStrip` | Player name, captured material, live clock and low time warning. |

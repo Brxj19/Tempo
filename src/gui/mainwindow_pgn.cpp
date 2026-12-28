@@ -33,6 +33,8 @@ QString gameTitle(const tempo::pgn::ImportedGame& game, std::size_t number) {
         .arg(text("White", "White"), text("Black", "Black"), QString::fromStdString(game.resultToken), text("Date", ""));
 }
 
+}  // namespace
+
 tempo::match::GameResult resultFromToken(const std::string& token) {
     using tempo::match::GameOutcome;
     using tempo::match::GameTermination;
@@ -47,8 +49,6 @@ tempo::match::GameResult resultFromToken(const std::string& token) {
     }
     return {};
 }
-
-}  // namespace
 
 void MainWindow::openPgn() {
     const QString path = QFileDialog::getOpenFileName(this, "Open PGN", {}, "PGN Files (*.pgn);;All Files (*)");
@@ -107,11 +107,18 @@ void MainWindow::showImportedGame(const tempo::pgn::ImportedGame& game) {
         snapshot.moves.push_back(record);
     }
     snapshot.result = resultFromToken(game.resultToken);
-    // A game that was given up can be played on.
     tab_->state.legalMoves = snapshot.board.legalMoves();
     tab_->state.interactive = snapshot.board.result() == tempo::core::GameResult::Ongoing;
     tab_->knownMoveCount = static_cast<int>(snapshot.moves.size());
     tab_->importedGame = game;
+    tab_->syncTree();
+    tab_->tree.addVariations(game.mainline);
+    for (const int node : tab_->tree.triedNodes()) {
+        const tempo::pgn::GameTree::Node& tried = tab_->tree.node(node);
+        if (std::vector<tempo::pgn::Drawing> drawn = tempo::pgn::drawingsOf(tried.comments); !drawn.empty()) {
+            tab_->drawings[{tried.ply, tried.board.zobrist()}] = std::move(drawn);
+        }
+    }
     tempo::core::Board board = game.initialBoard;
     const std::vector<std::vector<tempo::pgn::Drawing>> drawings = tempo::pgn::drawingsOf(game);
     for (std::size_t ply = 0; ply < drawings.size(); ++ply) {
@@ -133,7 +140,7 @@ void MainWindow::exportPgn() {
         return;
     }
     // Taken before the question for the file, because the game goes on meanwhile.
-    const std::string text = currentGameAsPgn();
+    const std::string text = tempo::pgn::write(gameOf(*tab_));
 
     QString path = QFileDialog::getSaveFileName(this, "Export PGN", {}, "PGN Files (*.pgn)");
     if (path.isEmpty()) {
@@ -151,47 +158,82 @@ void MainWindow::exportPgn() {
     updateStatus("PGN saved");
 }
 
-std::string MainWindow::currentGameAsPgn() const {
-    const std::vector<tempo::match::MoveRecord>& moves = tab_->state.snapshot.moves;
+tempo::pgn::ImportedGame MainWindow::gameOf(const GameTab& tab) const {
+    const std::vector<tempo::match::MoveRecord>& moves = tab.state.snapshot.moves;
     tempo::pgn::WriteOptions options;
     options.includeAnnotations = true;
     options.includeTimeAnnotations = false;
+    options.includeClocks = true;
+    options.event = kDefaultEvent;
+    options.site = kDefaultSite;
+    options.dateOverride = tab.date;
+    const auto withEditedTags = [&](tempo::pgn::ImportedGame game) {
+        for (const tempo::pgn::TagPair& edited : tab.editedTags) {
+            const auto known = std::find_if(game.tags.begin(), game.tags.end(),
+                [&](const tempo::pgn::TagPair& tag) { return tag.name == edited.name; });
+            if (known == game.tags.end()) {
+                game.tags.push_back(edited);
+            } else {
+                known->value = edited.value;
+            }
+            if (edited.name == "Result") {
+                game.resultToken = edited.value;
+            }
+        }
+        return game;
+    };
     std::vector<std::vector<tempo::pgn::Drawing>> drawings;
     for (int ply = 0; ply <= static_cast<int>(moves.size()); ++ply) {
-        drawings.push_back(drawingsAt(ply));
+        drawings.push_back(drawingsAt(tab, tab.tree.gameNode(ply)));
     }
-    if (tab_->importedGame.has_value()) {
-        const auto& original = tab_->importedGame->mainline.moves;
+    tempo::pgn::GameTree tree = tab.tree;
+    for (const int node : tree.triedNodes()) {
+        std::vector<std::string> comments = tree.node(node).comments;
+        tempo::pgn::setDrawings(comments, drawingsAt(tab, node));
+        tree.setComments(node, std::move(comments));
+    }
+    if (tab.importedGame.has_value()) {
+        const auto& original = tab.importedGame->mainline.moves;
         const bool unchanged = std::equal(
             moves.begin(), moves.end(), original.begin(), original.end(),
             [](const tempo::match::MoveRecord& record, const tempo::pgn::ImportedMoveNode& node) {
                 return record.move == node.move;
             });
         if (unchanged) {
-            tempo::pgn::ImportedGame game = *tab_->importedGame;
+            tempo::pgn::ImportedGame game = *tab.importedGame;
+            // The tree has all comments of the file, with what the user changed since.
+            game.mainline.leadingComments.clear();
+            for (tempo::pgn::ImportedMoveNode& move : game.mainline.moves) {
+                move.comments.clear();
+            }
+            tree.writeNotes(game.mainline);
             tempo::pgn::setDrawings(game, drawings);
-            return tempo::pgn::write(game);
+            tree.writeVariations(game.mainline);
+            return withEditedTags(std::move(game));
         }
         const auto keep = [&](const char* tag, std::string& option) {
-            const std::string value = tagValue(*tab_->importedGame, tag);
+            const std::string value = tagValue(*tab.importedGame, tag);
             option = value.empty() ? "?" : value;
         };
         keep("Event", options.event);
         keep("Site", options.site);
         keep("Round", options.round);
-        options.dateOverride.emplace();
         keep("Date", *options.dateOverride);
     }
-    return tempo::pgn::write(
+    tempo::pgn::ImportedGame game = tempo::pgn::toImportedGame(
         tempo::pgn::GameRecord{
-            tab_->request.white,
-            tab_->request.black,
-            tab_->request.timeControl,
-            tab_->request.startPosition,
-            tab_->state.snapshot.result,
+            tab.request.white,
+            tab.request.black,
+            tab.request.timeControl,
+            tab.request.startPosition,
+            tab.state.snapshot.result,
             moves,
             drawings},
         options);
+    tree.writeNotes(game.mainline);
+    tempo::pgn::setDrawings(game, drawings);
+    tree.writeVariations(game.mainline);
+    return withEditedTags(std::move(game));
 }
 
 void MainWindow::copyEpd() {

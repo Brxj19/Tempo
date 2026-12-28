@@ -28,9 +28,9 @@ Practice::Practice(const GameReview& review, tempo::core::Color side)
 std::vector<int> Practice::mistakes(const GameReview& review, tempo::core::Color side) {
     std::vector<int> found;
     for (int ply = 1; ply <= static_cast<int>(review.moves().size()); ++ply) {
-        const MoveVerdict verdict = review.verdict(ply);
+        const MoveRating rating = review.rating(ply);
         if (review.boards()[static_cast<std::size_t>(ply - 1)].sideToMove() == side &&
-            (verdict == MoveVerdict::Mistake || verdict == MoveVerdict::Blunder) &&
+            (rating == MoveRating::Mistake || rating == MoveRating::Blunder) &&
             !review.position(ply - 1)->bestLine.empty()) {
             found.push_back(ply);
         }
@@ -93,8 +93,7 @@ void Practice::judge(const tempo::engine::SearchScore& scoreForWhite) {
     if (step_ != Step::Checking) {
         return;
     }
-    const MoveVerdict verdict = verdictFor(review_.position(ply())->scoreForWhite, scoreForWhite, side_);
-    if (verdict == MoveVerdict::Fine) {
+    if (!isBad(ratingFor(review_.position(ply())->scoreForWhite, scoreForWhite, side_))) {
         step_ = Step::Solved;
         ++solved_;
         remark_ = QStringLiteral("Good! %1 works well too. The engine likes %2 best.").arg(san(*tried_), san(bestMove()));

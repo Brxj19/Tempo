@@ -16,6 +16,8 @@ namespace tempo::pgn {
 struct WriteOptions {
     bool includeAnnotations = false;
     bool includeTimeAnnotations = true;
+    /// The time that each move took and what was left on the clock, as [%emt] and [%clk].
+    bool includeClocks = false;
     std::string event = "Tempo Match";
     std::string site = "Local";
     std::string round = "1";
@@ -82,9 +84,13 @@ struct PgnFile {
 [[nodiscard]] std::string write(const tempo::match::Game& game, const WriteOptions& options = {});
 [[nodiscard]] std::string write(const GameRecord& game, const WriteOptions& options = {});
 [[nodiscard]] std::string write(const ImportedGame& game);
+/// The game as it is written to a file.
+[[nodiscard]] ImportedGame toImportedGame(const GameRecord& game, const WriteOptions& options = {});
 /// The drawings of the main line: first of the start position, then after each move.
 [[nodiscard]] std::vector<std::vector<Drawing>> drawingsOf(const ImportedGame& game);
 /// Puts these in the place of the drawings that the game has. The words of its comments stay.
+void setDrawings(std::vector<std::string>& comments, const std::vector<Drawing>& drawings);
+[[nodiscard]] std::vector<Drawing> drawingsOf(const std::vector<std::string>& comments);
 void setDrawings(ImportedGame& game, const std::vector<std::vector<Drawing>>& drawings);
 [[nodiscard]] PgnFile readFile(std::string_view text);
 /// Like readFile(), but one game with a problem is an error for all of them.

@@ -11,7 +11,7 @@ namespace {
 
 constexpr int kMargin = 10;
 constexpr int kStripGap = 4;
-constexpr int kEvalWidth = 12;
+constexpr int kEvalWidth = 18;
 constexpr int kEvalGap = 8;
 constexpr int kMinimumBoardSide = 320;
 

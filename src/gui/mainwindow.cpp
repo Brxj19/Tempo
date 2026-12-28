@@ -8,6 +8,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QCloseEvent>
+#include <QDate>
 #include <QDialogButtonBox>
 #include <QDockWidget>
 #include <QFile>
@@ -43,18 +44,22 @@
 #include "gui/board/piece_set_registry.hpp"
 #include "gui/board/player_strip.hpp"
 #include "gui/clock_text.hpp"
+#include "gui/dialogs/database_dialog.hpp"
 #include "gui/dialogs/engine_manager_dialog.hpp"
 #include "gui/dialogs/new_game_dialog.hpp"
 #include "gui/dialogs/position_editor_dialog.hpp"
 #include "gui/dialogs/preferences_dialog.hpp"
 #include "gui/game_worker.hpp"
 #include "gui/icons.hpp"
+#include "gui/panels/analysis_panel.hpp"
 #include "gui/panels/engine_output_panel.hpp"
 #include "gui/panels/game_tab_bar.hpp"
 #include "gui/panels/move_list_panel.hpp"
+#include "gui/panels/notes_panel.hpp"
+#include "gui/panels/openings_panel.hpp"
+#include "gui/review_worker.hpp"
 #include "gui/panels/practice_card.hpp"
 #include "gui/panels/tournament_panel.hpp"
-#include "gui/review_worker.hpp"
 #include "gui/style_manager.hpp"
 #include "gui/tournament_worker.hpp"
 #include "gui/types.hpp"
@@ -63,11 +68,18 @@ namespace tempo::gui {
 namespace {
 
 /// Goes up when the docks change, so an arrangement saved by an older version is not forced on a new one.
-constexpr int kLayoutVersion = 3;
+constexpr int kLayoutVersion = 4;
 constexpr QSize kDefaultWindowSize(1200, 780);
+/// The icon of a button in the toolbar with the room around it and its words.
+constexpr int kToolButtonFrame = 60;
 constexpr int kMinimumSideWidth = 280;
 constexpr int kLargestSideWidth = 340;
+/// The tabs of an analysis need more room, in a window that has it.
+constexpr int kMinimumAnalysisWidth = 340;
+constexpr int kLargestAnalysisWidth = 620;
 constexpr int kClockIntervalMs = 100;
+
+}  // namespace
 
 tempo::match::GameResult mapBoardResult(tempo::core::GameResult result) {
     using CoreResult = tempo::core::GameResult;
@@ -97,14 +109,13 @@ tempo::match::GameResult mapBoardResult(tempo::core::GameResult result) {
     return {};
 }
 
-}  // namespace
-
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent),
       settings_(tempo::engine::openSettings()) {
     registerGuiMetaTypes();
     preferences_ = loadPreferences(*settings_);
     loadEngineRegistry();
+    openDatabase();
 
     boardStage_ = new BoardStage(this);
     boardWidget_ = boardStage_->board();
@@ -153,6 +164,8 @@ MainWindow::~MainWindow() {
     for (const auto& tab : tabs_) {
         stopWorkers(*tab);
     }
+    openingWorker_->beginNext();
+    openingThread_->quit();
     analysisThread_->quit();
     tournamentThread_->quit();
     // Also those of closed tabs, when their engines take their time.
@@ -176,6 +189,15 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         event->ignore();
         return;
     }
+    storeChanges();
+    for (const auto& tab : tabs_) {
+        if (tab->isRunning()) {
+            storeGame(*tab);
+        }
+    }
+    if (databaseDialog_ != nullptr) {
+        databaseDialog_->close();
+    }
     saveWindowState();
     QMainWindow::closeEvent(event);
 }
@@ -186,6 +208,8 @@ void MainWindow::createActions() {
     stopTournamentAction_ = new QAction("Stop Tournament", this);
     openPgnAction_ = new QAction("Open PGN...", this);
     exportPgnAction_ = new QAction("Export PGN...", this);
+    databaseAction_ = new QAction("Games Database...", this);
+    saveToDatabaseAction_ = new QAction("Save to Database", this);
     takeBackAction_ = new QAction("Take Back Move", this);
     stopGameAction_ = new QAction("Stop Game", this);
     copyFenAction_ = new QAction("Copy FEN", this);
@@ -219,6 +243,8 @@ void MainWindow::createActions() {
     positionEditorAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));
     openPgnAction_->setShortcut(QKeySequence::Open);
     takeBackAction_->setShortcut(QKeySequence::Undo);
+    databaseAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_D));
+    saveToDatabaseAction_->setShortcut(QKeySequence::Save);
     exportPgnAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S));
     copyFenAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C));
     copyEpdAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_C));
@@ -237,7 +263,7 @@ void MainWindow::createActions() {
 
     const QList<QAction*> allActions = {
         newGameAction_, newTournamentAction_, stopTournamentAction_, openPgnAction_, exportPgnAction_,
-        takeBackAction_, stopGameAction_,
+        databaseAction_, saveToDatabaseAction_, takeBackAction_, stopGameAction_,
         copyFenAction_, copyEpdAction_, positionEditorAction_, preferencesAction_,
         engineManagerAction_, startAnalysisAction_, stopAnalysisAction_, reviewAction_, resignAction_, flipBoardAction_,
         resetLayoutAction_, shortcutsAction_, firstMoveAction_, previousMoveAction_,
@@ -255,6 +281,7 @@ void MainWindow::createActions() {
     newGameAction_->setIconText(QStringLiteral("New Game"));
     newTournamentAction_->setIconText(QStringLiteral("Tournament"));
     engineManagerAction_->setIconText(QStringLiteral("Engines"));
+    databaseAction_->setIconText(QStringLiteral("Games"));
     startAnalysisAction_->setIconText(QStringLiteral("Analyse"));
     stopAnalysisAction_->setIconText(QStringLiteral("Stop Analysis"));
     flipBoardAction_->setIconText(QStringLiteral("Flip"));
@@ -289,10 +316,15 @@ void MainWindow::createActions() {
         refreshView();
     });
     connect(startAnalysisAction_, &QAction::triggered, this, &MainWindow::startAnalysis);
-    connect(stopAnalysisAction_, &QAction::triggered, this, &MainWindow::stopAnalysis);
+    connect(stopAnalysisAction_, &QAction::triggered, this, [this]() {
+        tab_->analysisDeclined = true;
+        stopAnalysis();
+    });
     connect(reviewAction_, &QAction::triggered, this, &MainWindow::startReview);
     connect(resignAction_, &QAction::triggered, this, &MainWindow::resignCurrentSide);
     connect(exportPgnAction_, &QAction::triggered, this, &MainWindow::exportPgn);
+    connect(databaseAction_, &QAction::triggered, this, [this]() { showDatabase(); });
+    connect(saveToDatabaseAction_, &QAction::triggered, this, &MainWindow::saveToDatabase);
     connect(copyFenAction_, &QAction::triggered, this, [this]() {
         QApplication::clipboard()->setText(QString::fromStdString(displayedBoard().toFen()));
         updateStatus("Current FEN copied to clipboard");
@@ -347,11 +379,11 @@ void MainWindow::createActions() {
         updateStatus("Layout reset");
     });
     connect(shortcutsAction_, &QAction::triggered, this, &MainWindow::showShortcutsOverlay);
-    connect(firstMoveAction_, &QAction::triggered, this, [this]() { navigateToPly(0); });
-    connect(previousMoveAction_, &QAction::triggered, this, [this]() { navigateToPly(tab_->ply - 1); });
-    connect(nextMoveAction_, &QAction::triggered, this, [this]() { navigateToPly(tab_->ply + 1); });
+    connect(firstMoveAction_, &QAction::triggered, this, [this]() { showNode(tempo::pgn::GameTree::kStart); });
+    connect(previousMoveAction_, &QAction::triggered, this, [this]() { showNode(tab_->tree.node(tab_->node).parent); });
+    connect(nextMoveAction_, &QAction::triggered, this, [this]() { showNode(tab_->tree.next(tab_->node).value_or(tab_->node)); });
     connect(lastMoveAction_, &QAction::triggered, this, [this]() {
-        navigateToPly(static_cast<int>(tab_->state.snapshot.moves.size()));
+        showNode(tab_->tree.lineEnd(tab_->node));
     });
 }
 
@@ -361,6 +393,9 @@ void MainWindow::createMenus() {
     fileMenu->addAction(newTournamentAction_);
     fileMenu->addAction(newBoardAction_);
     fileMenu->addAction(closeTabAction_);
+    fileMenu->addSeparator();
+    fileMenu->addAction(databaseAction_);
+    fileMenu->addAction(saveToDatabaseAction_);
     fileMenu->addSeparator();
     fileMenu->addAction(openPgnAction_);
     fileMenu->addAction(exportPgnAction_);
@@ -377,6 +412,15 @@ void MainWindow::createMenus() {
     gameMenu->addAction(stopTournamentAction_);
     gameMenu->addSeparator();
     gameMenu->addAction(reviewAction_);
+    auto* markMenu = gameMenu->addMenu("Mark Move");
+    for (std::size_t index = 0; index < std::size(kUserMarks); ++index) {
+        const MoveRating mark = kUserMarks[index];
+        QAction* action = markMenu->addAction(markName(mark) + QStringLiteral("  ") + ratingMark(mark));
+        // A key of one letter goes to the text field that has the focus first, so notes can have numbers.
+        action->setShortcut(QKeySequence(Qt::Key_1 + static_cast<int>(index)));
+        connect(action, &QAction::triggered, this, [this, mark]() { toggleMark(mark); });
+        markActions_.push_back(action);
+    }
 
     auto* enginesMenu = menuBar()->addMenu("&Engines");
     enginesMenu->addAction(engineManagerAction_);
@@ -405,14 +449,15 @@ void MainWindow::createMenus() {
 }
 
 void MainWindow::createToolBar() {
-    auto* toolbar = addToolBar("Main");
+    toolBar_ = addToolBar("Main");
+    QToolBar* toolbar = toolBar_;
     toolbar->setObjectName("main_toolbar");
     toolbar->setMovable(false);
     toolbar->setIconSize(QSize(20, 20));
-    toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     toolbar->addAction(newGameAction_);
     toolbar->addAction(newTournamentAction_);
     toolbar->addAction(engineManagerAction_);
+    toolbar->addAction(databaseAction_);
     toolbar->addSeparator();
     toolbar->addAction(startAnalysisAction_);
     toolbar->addAction(stopAnalysisAction_);
@@ -423,6 +468,19 @@ void MainWindow::createToolBar() {
     toolbar->addWidget(spacer);
     toolbar->addAction(flipBoardAction_);
     toolbar->addAction(preferencesAction_);
+    fitToolBar();
+}
+
+void MainWindow::fitToolBar() {
+    // In a narrow window the buttons lose their words, and not the last ones their place.
+    int needed = 30;
+    for (const QAction* action : toolBar_->actions()) {
+        // Analyse and Stop Analysis are never shown together.
+        if (action != startAnalysisAction_ && !action->text().isEmpty()) {
+            needed += toolBar_->fontMetrics().horizontalAdvance(action->iconText()) + kToolButtonFrame;
+        }
+    }
+    toolBar_->setToolButtonStyle(needed <= width() ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly);
 }
 
 void MainWindow::updateIcons() {
@@ -431,6 +489,7 @@ void MainWindow::updateIcons() {
         {newGameAction_, UiIcon::NewGame},
         {newTournamentAction_, UiIcon::Tournament},
         {engineManagerAction_, UiIcon::Engine},
+        {databaseAction_, UiIcon::Database},
         {startAnalysisAction_, UiIcon::Analyse},
         {stopAnalysisAction_, UiIcon::Stop},
         {resignAction_, UiIcon::Resign},
@@ -448,25 +507,20 @@ void MainWindow::updateIcons() {
 }
 
 void MainWindow::createDocks() {
-    auto* moveDock = new QDockWidget("Moves", this);
+    auto* moveDock = new QDockWidget("Moves and Analysis", this);
     moveDock->setObjectName("move_list_dock");
     moveDock->installEventFilter(this);
     moveDock_ = moveDock;
-    moveListPanel_ = new MoveListPanel(moveDock);
-    moveListPanel_->setNavigationActions({firstMoveAction_, previousMoveAction_, nextMoveAction_, lastMoveAction_});
-    moveDock->setWidget(moveListPanel_);
+    // It has its own headings, so a title would only take room.
+    moveDock->setTitleBarWidget(new QWidget(moveDock));
+    analysisPanel_ = new AnalysisPanel(moveDock);
+    moveListPanel_ = analysisPanel_->moves();
+    engineOutputPanel_ = analysisPanel_->engine();
+    analysisPanel_->setNavigationActions({firstMoveAction_, previousMoveAction_, nextMoveAction_, lastMoveAction_});
+    moveDock->setWidget(analysisPanel_);
     addDockWidget(Qt::RightDockWidgetArea, moveDock);
     if (viewMenu_ != nullptr) {
         viewMenu_->addAction(moveDock->toggleViewAction());
-    }
-
-    auto* engineDock = new QDockWidget("Engine", this);
-    engineDock->setObjectName("engine_output_dock");
-    engineOutputPanel_ = new EngineOutputPanel(engineDock);
-    engineDock->setWidget(engineOutputPanel_);
-    addDockWidget(Qt::RightDockWidgetArea, engineDock);
-    if (viewMenu_ != nullptr) {
-        viewMenu_->addAction(engineDock->toggleViewAction());
     }
 
     auto* transcriptDock = new QDockWidget("Engine Transcript", this);
@@ -477,7 +531,6 @@ void MainWindow::createDocks() {
     transcriptPanel_->setPlaceholderText("Raw engine stdin/stdout/stderr will appear here while engines run.");
     transcriptDock->setWidget(transcriptPanel_);
     addDockWidget(Qt::RightDockWidgetArea, transcriptDock);
-    tabifyDockWidget(engineDock, transcriptDock);
     transcriptDock->hide();
     if (viewMenu_ != nullptr) {
         viewMenu_->addAction(transcriptDock->toggleViewAction());
@@ -490,17 +543,46 @@ void MainWindow::createDocks() {
     tournamentDock->setWidget(tournamentPanel_);
     // Beside the moves, so the board keeps its size.
     addDockWidget(Qt::RightDockWidgetArea, tournamentDock);
-    tabifyDockWidget(engineDock, tournamentDock);
+    tabifyDockWidget(transcriptDock, tournamentDock);
     tournamentDock->hide();
     tournamentDock_ = tournamentDock;
     if (viewMenu_ != nullptr) {
         viewMenu_->addAction(tournamentDock->toggleViewAction());
     }
 
-    connect(moveListPanel_, &MoveListPanel::plySelected, this, &MainWindow::navigateToPly);
+    connect(moveListPanel_, &MoveListPanel::plySelected, this, [this](int ply) {
+        showNode(tab_->tree.gameNode(ply));
+    });
+    connect(moveListPanel_, &MoveListPanel::nodeSelected, this, &MainWindow::showNode);
+    connect(moveListPanel_, &MoveListPanel::backToGameRequested, this, [this]() {
+        showNode(tab_->tree.gameNodeBefore(tab_->node));
+    });
+    connect(moveListPanel_, &MoveListPanel::removalRequested, this, &MainWindow::removeVariation);
+    connect(moveListPanel_, &MoveListPanel::promotionRequested, this, &MainWindow::makeMainLine);
     connect(moveListPanel_, &MoveListPanel::reviewRequested, this, &MainWindow::startReview);
     connect(moveListPanel_, &MoveListPanel::reviewStopped, this, &MainWindow::stopReview);
-    connect(moveListPanel_, &MoveListPanel::practiceRequested, this, &MainWindow::startPractice);
+    ReviewPanel* reviewPanel = analysisPanel_->review();
+    connect(reviewPanel, &ReviewPanel::plySelected, moveListPanel_, &MoveListPanel::plySelected);
+    connect(reviewPanel, &ReviewPanel::reviewRequested, this, &MainWindow::startReview);
+    connect(reviewPanel, &ReviewPanel::reviewStopped, this, &MainWindow::stopReview);
+    connect(reviewPanel, &ReviewPanel::practiceRequested, this, &MainWindow::startPractice);
+    NotesPanel* notes = analysisPanel_->notes();
+    connect(notes, &NotesPanel::wordsChanged, this, &MainWindow::writeNote);
+    connect(notes, &NotesPanel::markToggled, this, &MainWindow::toggleMark);
+    connect(notes, &NotesPanel::nodeSelected, this, &MainWindow::showNode);
+    connect(notes, &NotesPanel::drawingsCleared, boardWidget_, &BoardWidget::clearDrawingOverlay);
+    connect(notes, &NotesPanel::writingEnded, boardWidget_, qOverload<>(&QWidget::setFocus));
+    connect(notes, &NotesPanel::editDetailsRequested, this, &MainWindow::editGameDetails);
+    connect(notes, &NotesPanel::saveRequested, saveToDatabaseAction_, &QAction::trigger);
+    OpeningsPanel* openings = analysisPanel_->openings();
+    connect(analysisPanel_, &AnalysisPanel::tabChanged, this, &MainWindow::refreshOpenings);
+    connect(openings, &OpeningsPanel::sourceChanged, this, &MainWindow::refreshOpenings);
+    // The same as this move on the board.
+    connect(openings, &OpeningsPanel::moveChosen, boardWidget_,
+        [this](const tempo::core::Move& move) { emit boardWidget_->moveRequested(move, false); });
+    connect(openings, &OpeningsPanel::gameChosen, this, &MainWindow::openStoredGame);
+    connect(openings, &OpeningsPanel::allGamesRequested, this, [this]() { showDatabase(displayedBoard()); });
+    connect(openings, &OpeningsPanel::importRequested, this, &MainWindow::importPgnFiles);
     PracticeCard* practiceCard = moveListPanel_->practiceCard();
     connect(practiceCard, &PracticeCard::hintRequested, this, [this]() {
         tab_->practice->giveHint();
@@ -514,7 +596,7 @@ void MainWindow::createDocks() {
         tab_->practice->next();
         showPractice();
     });
-    connect(practiceCard, &PracticeCard::closeRequested, this, [this]() { navigateToPly(tab_->ply); });
+    connect(practiceCard, &PracticeCard::closeRequested, this, [this]() { showNode(tab_->node); });
     connect(moveListPanel_, &MoveListPanel::newGameRequested, this, &MainWindow::launchNewGameDialog);
     connect(tournamentPanel_, &TournamentPanel::completedGameSelected, this, &MainWindow::showCompletedTournamentGame);
     connect(tournamentPanel_, &TournamentPanel::runningGameSelected, this, &MainWindow::followTournamentGame);
@@ -546,6 +628,7 @@ void MainWindow::createWorkers() {
     connect(tournamentWorker_, &TournamentWorker::statusMessage, this, &MainWindow::updateStatus, Qt::QueuedConnection);
     tournamentThread_->start();
 
+    createOpeningScores();
     analysisThread_ = new QThread(this);
     analysisWorker_ = new AnalysisWorker;
     analysisWorker_->moveToThread(analysisThread_);
@@ -559,11 +642,14 @@ void MainWindow::createWorkers() {
                     boardStage_->evalBar()->setScore(*line.whiteScore);
                 }
             }
+            rememberEvaluation(line);
         }
     }, Qt::QueuedConnection);
     connect(analysisWorker_, &AnalysisWorker::engineTranscriptLine, this, [this](const QString& line) {
         appendEngineTranscript(*tab_, line);
     }, Qt::QueuedConnection);
+    connect(analysisWorker_, &AnalysisWorker::severalLinesPossible, engineOutputPanel_,
+        &EngineOutputPanel::setSeveralLinesPossible, Qt::QueuedConnection);
     connect(analysisWorker_, &AnalysisWorker::errorMessage, this, [this](const QString& message) {
         stopAnalysis();
         showError(message);
@@ -580,7 +666,11 @@ void MainWindow::createWorkers() {
             tryPracticeMove(move);
             return;
         }
-        if (!latestPlySelected()) {
+        if (canExplore()) {
+            explore(move);
+            return;
+        }
+        if (!tab_->atGameEnd()) {
             showError("Go to the latest move to continue the game");
             return;
         }
@@ -633,6 +723,7 @@ void MainWindow::showEvent(QShowEvent* event) {
 
 void MainWindow::resizeEvent(QResizeEvent* event) {
     QMainWindow::resizeEvent(event);
+    fitToolBar();
     if (!sideWidthChosen_) {
         QTimer::singleShot(0, this, &MainWindow::fitSidePanels);
     }
@@ -654,7 +745,8 @@ void MainWindow::fitSidePanels() {
     // The board gets the width it can use. The panels stay narrow, also in a wide window.
     const int free = width() - boardStage_->widthForStageHeight(boardStage_->height());
     fittedWindowSize_ = {};
-    resizeDocks({moveDock_}, {std::clamp(free, kMinimumSideWidth, kLargestSideWidth)}, Qt::Horizontal);
+    resizeDocks({moveDock_}, {analysisPanel_->isPlaying() ? std::clamp(free, kMinimumSideWidth, kLargestSideWidth)
+                                                   : std::clamp(free, kMinimumAnalysisWidth, kLargestAnalysisWidth)}, Qt::Horizontal);
     QTimer::singleShot(0, this, [this]() {
         fittedSideWidth_ = moveDock_->width();
         fittedWindowSize_ = size();
@@ -664,9 +756,6 @@ void MainWindow::fitSidePanels() {
 void MainWindow::resetSidePanels() {
     sideWidthChosen_ = false;
     fitSidePanels();
-    if (auto* engineDock = findChild<QDockWidget*>(QStringLiteral("engine_output_dock"))) {
-        resizeDocks({moveDock_, engineDock}, {3, 2}, Qt::Vertical);
-    }
 }
 
 void MainWindow::applyPreferences() {
@@ -712,7 +801,7 @@ void MainWindow::showShortcutsOverlay() {
         newGameAction_, newTournamentAction_, startAnalysisAction_, stopAnalysisAction_,
         reviewAction_, positionEditorAction_, preferencesAction_, flipBoardAction_, firstMoveAction_,
         previousMoveAction_, nextMoveAction_, lastMoveAction_, newBoardAction_, closeTabAction_,
-        nextTabAction_, previousTabAction_, exportPgnAction_,
+        nextTabAction_, previousTabAction_, databaseAction_, saveToDatabaseAction_, exportPgnAction_,
         copyFenAction_, copyEpdAction_, resetLayoutAction_
     };
     for (QAction* action : actions) {
@@ -721,6 +810,7 @@ void MainWindow::showShortcutsOverlay() {
         }
         form->addRow(action->shortcut().toString(QKeySequence::NativeText), new QLabel(action->text(), dialog));
     }
+    form->addRow("1 to 6", new QLabel("Mark the shown move, from brilliant to blunder", dialog));
     form->addRow("Shift + Arrow", new QLabel("Move the board keyboard focus square", dialog));
     form->addRow("Enter / Space", new QLabel("Select the focused square or play the focused move", dialog));
     form->addRow("Esc", new QLabel("Clear the current board selection", dialog));
@@ -780,6 +870,9 @@ void MainWindow::launchNewGameDialog() {
 }
 
 void MainWindow::emptyTab() {
+    if (tab_->unsaved) {
+        storeGame(*tab_);
+    }
     endPractice(*tab_);
     clearReview(*tab_);
     stopAnalysis();
@@ -791,9 +884,16 @@ void MainWindow::emptyTab() {
     }
     tab_->managed = false;
     tab_->state = {};
-    tab_->ply = 0;
+    tab_->tree = {};
+    tab_->evaluations.clear();
+    tab_->node = tempo::pgn::GameTree::kStart;
+    tab_->analysisDeclined = false;
     tab_->knownMoveCount = 0;
     tab_->importedGame.reset();
+    tab_->date = QDate::currentDate().toString(QStringLiteral("yyyy.MM.dd")).toStdString();
+    tab_->editedTags.clear();
+    tab_->databaseId.reset();
+    tab_->unsaved = false;
     tab_->drawings.clear();
     tab_->engineLines.clear();
     tab_->transcript->clear();
@@ -956,13 +1056,17 @@ void MainWindow::stopGame() {
 }
 
 void MainWindow::takeBack() {
+    if (!tab_->tree.inGame(tab_->node)) {
+        removeVariation(tab_->node);
+        return;
+    }
     if (tab_->managed) {
         if (tab_->state.canTakeBack) {
             QMetaObject::invokeMethod(tab_->gameWorker, "takeBack", Qt::QueuedConnection);
         }
         return;
     }
-    if (tournamentShown() || tab_->state.snapshot.moves.empty()) {
+    if (tournamentShown() || tab_->isRecord() || tab_->state.snapshot.moves.empty()) {
         return;
     }
 
@@ -1006,11 +1110,6 @@ void MainWindow::startAnalysis() {
     analysisActive_ = true;
     engineOutputPanel_->beginAnalysis(engineNames(), engine, preferences_.analysisLines);
     boardStage_->evalBar()->clearScore();
-    const auto& options = engines_[static_cast<std::size_t>(engine)].advertisedOptions;
-    engineOutputPanel_->setSeveralLinesPossible(
-        options.empty() || std::any_of(options.begin(), options.end(), [](const auto& option) {
-            return option.name == "MultiPV";
-        }));
     if (transcriptPanel_ != nullptr) {
         transcriptPanel_->clear();
     }
@@ -1056,6 +1155,8 @@ void MainWindow::pushAnalysisPosition(bool threat) {
     }
 
     analysisSearchId_ = analysisWorker_->beginNextSearch();
+    analysedNode_ = tab_->node;
+    newestEvaluation_ = {};
     tempo::gui::AnalysisPositionRequest request;
     request.id = analysisSearchId_;
     request.board = displayedBoard();
@@ -1090,11 +1191,22 @@ void MainWindow::handleGameState(GameTab& tab, const tempo::gui::GameStateUpdate
     using tempo::match::GameOutcome;
     const int previousMoveCount = tab.knownMoveCount;
     const bool wasOngoing = tab.state.snapshot.result.outcome == GameOutcome::Ongoing;
-    const bool wasAtLatestPly = tab.ply == previousMoveCount;
+    const bool wasAtGameEnd = tab.atGameEnd();
     tab.state = update;
+    // The worker tells about a move before it looks for the end of the game. A mate on the board ends it only once.
+    if (tab.managed && update.snapshot.result.outcome == GameOutcome::Ongoing) {
+        tab.state.snapshot.result = mapBoardResult(update.snapshot.board.result());
+    }
     tab.knownMoveCount = static_cast<int>(tab.state.snapshot.moves.size());
-    if (wasAtLatestPly) {
-        tab.ply = tab.knownMoveCount;
+    tab.syncTree();
+    if (wasAtGameEnd) {
+        tab.node = tab.tree.lastGameNode();
+    }
+
+    if (tab.managed && wasOngoing && tab.state.snapshot.result.outcome != GameOutcome::Ongoing) {
+        storeGame(tab);
+    } else if (!tab.managed) {
+        noteChange(tab);
     }
 
     const bool shown = &tab == tab_;
@@ -1154,29 +1266,26 @@ void MainWindow::appendEngineTranscript(GameTab& tab, const QString& line) {
 }
 
 void MainWindow::refreshView() {
-    rebuildHistory();
+    tab_->syncTree();
     dropOutdatedReview();
-    if (tab_->history.empty()) {
-        return;
-    }
 
     const tempo::core::Board board = displayedBoard();
     const bool hotseatInteractive =
         tab_->managed &&
         tab_->isHotseat() &&
-        latestPlySelected() &&
+        tab_->atGameEnd() &&
         tab_->state.snapshot.result.outcome == tempo::match::GameOutcome::Ongoing;
     const bool boardInteractive =
-        hotseatInteractive ||
-        (latestPlySelected() && tab_->state.interactive);
+        hotseatInteractive || canExplore() ||
+        (tab_->atGameEnd() && tab_->state.interactive);
     boardWidget_->setBoard(board);
-    boardWidget_->setDrawings(drawingsAt(tab_->ply));
+    boardWidget_->setDrawings(drawingsAt(*tab_, tab_->node));
     boardWidget_->setInteractionMode(BoardWidget::InteractionMode::Play);
     boardWidget_->setInteractive(boardInteractive);
     boardWidget_->setBoardFlipped(tab_->boardFlipped);
 
     if (boardInteractive) {
-        if (hotseatInteractive) {
+        if (hotseatInteractive || canExplore()) {
             boardWidget_->setLegalMoves(board.legalMoves());
         } else {
             boardWidget_->setLegalMoves(tab_->state.legalMoves);
@@ -1185,15 +1294,12 @@ void MainWindow::refreshView() {
         boardWidget_->setLegalMoves({});
     }
 
-    if (tab_->ply > 0 && tab_->ply <= static_cast<int>(tab_->state.snapshot.moves.size())) {
-        boardWidget_->setLastMove(tab_->state.snapshot.moves[static_cast<std::size_t>(tab_->ply - 1)].move);
+    if (tab_->node != tempo::pgn::GameTree::kStart) {
+        boardWidget_->setLastMove(tab_->tree.node(tab_->node).move);
     } else {
         boardWidget_->setLastMove(std::nullopt);
     }
     updatePlayerStrips(board);
-
-    moveListPanel_->setMoves(tab_->state.snapshot.moves);
-    moveListPanel_->setOpening(tempo::pgn::openingNameOf(tab_->history, static_cast<std::size_t>(tab_->ply)));
 
     if (analysisActive_) {
         modeLabel_->setText("Analysis");
@@ -1212,17 +1318,21 @@ void MainWindow::refreshView() {
 
     boardStage_->evalBar()->setFlipped(tab_->boardFlipped);
     takeBackAction_->setEnabled(
-        tab_->managed ? tab_->state.canTakeBack
-                           : !tournamentShown() && !tab_->state.snapshot.moves.empty());
+        !tab_->tree.inGame(tab_->node) ||
+        (tab_->managed ? tab_->state.canTakeBack
+                       : !tournamentShown() && !tab_->isRecord() && !tab_->state.snapshot.moves.empty()));
     stopGameAction_->setEnabled(gameIsRunning());
     stopTournamentAction_->setEnabled(tournamentShown() && !latestTournamentSnapshot_.finished);
+    saveToDatabaseAction_->setEnabled(
+        database_->isOpen() && !gameIsRunning() && !tab_->databaseId.has_value() && !tab_->state.snapshot.moves.empty());
     startAnalysisAction_->setVisible(!analysisActive_);
     stopAnalysisAction_->setVisible(analysisActive_);
-    const int moveCount = static_cast<int>(tab_->state.snapshot.moves.size());
-    firstMoveAction_->setEnabled(tab_->ply > 0);
-    previousMoveAction_->setEnabled(tab_->ply > 0);
-    nextMoveAction_->setEnabled(tab_->ply < moveCount);
-    lastMoveAction_->setEnabled(tab_->ply < moveCount);
+    const bool atStart = tab_->node == tempo::pgn::GameTree::kStart;
+    const bool atEnd = !tab_->tree.next(tab_->node).has_value();
+    firstMoveAction_->setEnabled(!atStart);
+    previousMoveAction_->setEnabled(!atStart);
+    nextMoveAction_->setEnabled(!atEnd);
+    lastMoveAction_->setEnabled(!atEnd);
 
     engineOutputPanel_->setAnalysisAvailable(!engines_.empty() && !gameIsRunning() && !tournamentShown());
     if (analysisActive_) {
@@ -1244,6 +1354,10 @@ void MainWindow::refreshView() {
     const bool personPlays = tab_->humanSide().has_value() || tab_->isHotseat();
     resignAction_->setEnabled(gameIsRunning() && personPlays);
 
+    if (const bool playing = gameIsRunning() || tournamentShown(); playing != analysisPanel_->isPlaying()) {
+        analysisPanel_->setPlaying(playing);
+        fitSidePanels();
+    }
     refreshReview();
     refreshPractice();
     refreshTabBar();
@@ -1296,31 +1410,6 @@ void MainWindow::updateClocks() {
     show(tab_->boardFlipped ? bottom : top, Color::Black, tab_->blackLowTimeAlerted);
 }
 
-void MainWindow::rebuildHistory() {
-    tab_->history.clear();
-    tab_->history.push_back(tab_->request.startPosition.board);
-    tempo::core::Board board = tab_->request.startPosition.board;
-    for (const auto& record : tab_->state.snapshot.moves) {
-        board.makeMove(record.move);
-        tab_->history.push_back(board);
-    }
-    tab_->ply = std::clamp(tab_->ply, 0, static_cast<int>(tab_->history.size()) - 1);
-}
-
-void MainWindow::navigateToPly(int ply) {
-    endPractice(*tab_);
-    const int previousPly = tab_->ply;
-    tab_->ply = std::clamp(ply, 0, static_cast<int>(tab_->state.snapshot.moves.size()));
-    refreshView();
-    if (tab_->ply > previousPly && tab_->ply > 0 &&
-        tab_->ply <= static_cast<int>(tab_->state.snapshot.moves.size())) {
-        const tempo::match::MoveRecord& record =
-            tab_->state.snapshot.moves[static_cast<std::size_t>(tab_->ply - 1)];
-        soundPlayer_.play(moveCue(record.move, displayedBoard()));
-    }
-    pushAnalysisPosition();
-}
-
 void MainWindow::showError(const QString& message) {
     soundPlayer_.play(SoundCue::Error);
     updateStatus(message);
@@ -1351,12 +1440,15 @@ void MainWindow::updateStatus(const QString& message) {
 }
 
 void MainWindow::rememberDrawings() {
-    const auto key = std::make_pair(tab_->ply, displayedBoard().zobrist());
+    noteChange(*tab_);
+    const auto key = std::make_pair(tab_->tree.node(tab_->node).ply, displayedBoard().zobrist());
     if (boardWidget_->drawings().empty()) {
         tab_->drawings.erase(key);
+        refreshNotes();
         return;
     }
     tab_->drawings.insert_or_assign(key, boardWidget_->drawings());
+    refreshNotes();
     if (!preferences_.drawingHintSeen) {
         preferences_.drawingHintSeen = true;
         savePreferences(*settings_, preferences_);
@@ -1364,32 +1456,24 @@ void MainWindow::rememberDrawings() {
     }
 }
 
-std::vector<tempo::pgn::Drawing> MainWindow::drawingsAt(int ply) const {
-    const auto found = tab_->drawings.find({ply, tab_->history[static_cast<std::size_t>(ply)].zobrist()});
-    return found == tab_->drawings.end() ? std::vector<tempo::pgn::Drawing>{} : found->second;
+std::vector<tempo::pgn::Drawing> MainWindow::drawingsAt(const GameTab& tab, int node) {
+    const tempo::pgn::GameTree::Node& position = tab.tree.node(node);
+    const auto found = tab.drawings.find({position.ply, position.board.zobrist()});
+    return found == tab.drawings.end() ? std::vector<tempo::pgn::Drawing>{} : found->second;
 }
 
 tempo::core::Board MainWindow::displayedBoard() const {
     if (tab_->practice.has_value()) {
         return tab_->practice->board();
     }
-    if (tab_->history.empty()) {
-        return tab_->request.startPosition.board;
-    }
-    return tab_->history[static_cast<std::size_t>(tab_->ply)];
+    return tab_->tree.node(tab_->node).board;
 }
 
 std::vector<tempo::core::Move> MainWindow::displayedHistory() const {
     std::vector<tempo::core::Move> history = tab_->request.startPosition.history;
-    history.reserve(history.size() + static_cast<std::size_t>(tab_->ply));
-    for (int index = 0; index < tab_->ply; ++index) {
-        history.push_back(tab_->state.snapshot.moves[static_cast<std::size_t>(index)].move);
-    }
+    const std::vector<tempo::core::Move> moves = tab_->tree.movesTo(tab_->node);
+    history.insert(history.end(), moves.begin(), moves.end());
     return history;
-}
-
-bool MainWindow::latestPlySelected() const {
-    return tab_->ply == static_cast<int>(tab_->state.snapshot.moves.size());
 }
 
 }  // namespace tempo::gui

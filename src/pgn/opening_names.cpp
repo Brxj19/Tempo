@@ -23,19 +23,10 @@ constexpr OpeningLine kLines[] = {
 
 constexpr std::size_t kMoveLength = 4;
 
-/// The board notes the square behind every double step. Only the pieces count here, so that a position
-/// is the same whichever pawn moved last.
-std::uint64_t positionKey(const tempo::core::Board& board) {
-    std::uint64_t key = board.zobrist();
-    if (const auto square = board.enPassantSquare()) {
-        key ^= tempo::core::zobrist::enPassantFile(*square);
-    }
-    return key;
-}
-
+/// Positions that are only on the way to a name have an empty one.
 std::unordered_map<std::uint64_t, OpeningName> buildIndex() {
     std::unordered_map<std::uint64_t, OpeningName> index;
-    index.reserve(std::size(kLines));
+    index.reserve(2U * std::size(kLines));
     // Neighbours in the list share most of their moves, so only the different ones are played.
     std::vector<tempo::core::Board> boards{tempo::core::standardRules().initialBoard()};
     std::string_view played;
@@ -50,6 +41,7 @@ std::unordered_map<std::uint64_t, OpeningName> buildIndex() {
                 break;
             }
             next.makeMove(move.value());
+            index.try_emplace(positionKey(next));
             boards.push_back(std::move(next));
         }
         played = line.moves.substr(0, (boards.size() - 1U) * kMoveLength);
@@ -61,12 +53,30 @@ std::unordered_map<std::uint64_t, OpeningName> buildIndex() {
     return index;
 }
 
+const std::unordered_map<std::uint64_t, OpeningName>& openingIndex() {
+    static const std::unordered_map<std::uint64_t, OpeningName> index = buildIndex();
+    return index;
+}
+
 }  // namespace
 
+std::uint64_t positionKey(const tempo::core::Board& board) {
+    // The board notes the square behind every double step. Only the pieces count here.
+    std::uint64_t key = board.zobrist();
+    if (const auto square = board.enPassantSquare()) {
+        key ^= tempo::core::zobrist::enPassantFile(*square);
+    }
+    return key;
+}
+
 std::optional<OpeningName> openingNameAt(const tempo::core::Board& board) {
-    static const std::unordered_map<std::uint64_t, OpeningName> index = buildIndex();
-    const auto found = index.find(positionKey(board));
-    return found == index.end() ? std::nullopt : std::optional<OpeningName>(found->second);
+    const auto found = openingIndex().find(positionKey(board));
+    return found == openingIndex().end() || found->second.name.empty()
+        ? std::nullopt : std::optional<OpeningName>(found->second);
+}
+
+bool isOpeningPosition(const tempo::core::Board& board) {
+    return openingIndex().count(positionKey(board)) > 0U;
 }
 
 std::optional<OpeningName> openingNameOf(const std::vector<tempo::core::Board>& positions, std::size_t ply) {

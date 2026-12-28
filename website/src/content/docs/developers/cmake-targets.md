@@ -32,6 +32,7 @@ Targets:
 
 - `tempo_core` must stay Qt-free.
 - `tempo_engine`, `tempo_match`, and `tempo_tournament` may link Qt Core but not Widgets.
+- `tempo_db` is the games database. It links Qt Core and Qt SQL, and only the desktop app uses it.
 - `tempo_gui` may link Qt Widgets and Svg.
 - `tempo_cli` must not link Widgets.
 - `tempo_tui` and its library `tempo_tui_lib` must not link Widgets. They are not built on Windows.

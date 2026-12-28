@@ -112,6 +112,9 @@ void MainWindow::closeTab(int id) {
                                    .arg(tab->title()), "Close Game")) {
         return;
     }
+    if (tab->isRunning() || tab->unsaved) {
+        storeGame(*tab);
+    }
     if (tabs_.size() == 1U) {
         enterIdleBoardDemo(tempo::core::standardRules().initialBoard());
         return;
@@ -201,6 +204,13 @@ ReviewWorker& MainWindow::reviewWorkerOf(GameTab& tab) {
             GameTab* sender = findTab(id);
             if (sender != nullptr && reviewId == sender->reviewId) {
                 addReviewedPosition(*sender, ply, position);
+            }
+        }, Qt::QueuedConnection);
+    connect(tab.reviewWorker, &ReviewWorker::variationReviewed, this,
+        [this, id](quint64 reviewId, int node, const ReviewedPosition& position) {
+            GameTab* sender = findTab(id);
+            if (sender != nullptr && reviewId == sender->reviewId) {
+                addReviewedVariation(*sender, node, position);
             }
         }, Qt::QueuedConnection);
     connect(tab.reviewWorker, &ReviewWorker::failed, this, [this, id](quint64 reviewId, const QString& message) {

@@ -11,7 +11,7 @@ This page builds Tempo from source and verifies the C++ test suite.
 
 ## Before you begin
 
-Install a C++17 compiler, CMake 3.25 or newer, Qt 6 with Core, Widgets, and Svg components, and GoogleTest. On macOS, Homebrew packages for Qt and GoogleTest are the usual path.
+Install a C++17 compiler, CMake 3.25 or newer, Qt 6 with Core, Sql, Widgets, and Svg components, and GoogleTest. On macOS, Homebrew packages for Qt and GoogleTest are the usual path.
 
 ## Basic example
 

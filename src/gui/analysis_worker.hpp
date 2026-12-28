@@ -23,6 +23,8 @@ signals:
     void engineOutputUpdated(const tempo::gui::EngineOutputLine& line);
     void engineTranscriptLine(const QString& line);
     void errorMessage(const QString& message);
+    /// Some engines can only show their best line. Known once the engine runs.
+    void severalLinesPossible(bool possible);
 
 public slots:
     void startAnalysis(const tempo::gui::AnalysisStartRequest& request);
