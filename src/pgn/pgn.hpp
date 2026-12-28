@@ -8,6 +8,7 @@
 #include "core/board.hpp"
 #include "core/expected.hpp"
 #include "match/game.hpp"
+#include "pgn/reader.hpp"
 
 namespace tempo::pgn {
 
@@ -28,11 +29,6 @@ struct GameRecord {
     tempo::match::StartPosition startPosition;
     tempo::match::GameResult result;
     std::vector<tempo::match::MoveRecord> moves;
-};
-
-struct TagPair {
-    std::string name;
-    std::string value;
 };
 
 struct ImportedVariation;
@@ -73,9 +69,18 @@ struct PgnError {
     std::string message;
 };
 
+/// The games of a PGN file that can be read, and what is wrong with the other ones.
+struct PgnFile {
+    std::vector<ImportedGame> games;
+    std::vector<PgnError> problems;
+    std::size_t gameCount = 0;
+};
+
 [[nodiscard]] std::string write(const tempo::match::Game& game, const WriteOptions& options = {});
 [[nodiscard]] std::string write(const GameRecord& game, const WriteOptions& options = {});
 [[nodiscard]] std::string write(const ImportedGame& game);
+[[nodiscard]] PgnFile readFile(std::string_view text);
+/// Like readFile(), but one game with a problem is an error for all of them.
 [[nodiscard]] tempo::core::Expected<std::vector<ImportedGame>, PgnError> parse(
     std::string_view text);
 [[nodiscard]] std::string writeEpd(const tempo::core::Board& board);

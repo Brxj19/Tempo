@@ -61,15 +61,15 @@ void MainWindow::openPgn() {
         return;
     }
 
-    const auto games = tempo::pgn::parse(file.readAll().toStdString());
-    if (!games.hasValue()) {
-        showError("The PGN file can't be read: " + QString::fromStdString(games.error().message));
+    const tempo::pgn::PgnFile pgn = tempo::pgn::readFile(file.readAll().toStdString());
+    if (pgn.games.empty()) {
+        showError("The PGN file can't be read. " + QString::fromStdString(pgn.problems.front().message));
         return;
     }
     std::size_t chosen = 0;
-    if (games.value().size() > 1U) {
+    if (pgn.games.size() > 1U) {
         QStringList titles;
-        for (const tempo::pgn::ImportedGame& game : games.value()) {
+        for (const tempo::pgn::ImportedGame& game : pgn.games) {
             titles.push_back(gameTitle(game, static_cast<std::size_t>(titles.size()) + 1U));
         }
         bool accepted = false;
@@ -79,7 +79,14 @@ void MainWindow::openPgn() {
         }
         chosen = static_cast<std::size_t>(std::max<qsizetype>(0, titles.indexOf(title)));
     }
-    showImportedGame(games.value()[chosen]);
+    showImportedGame(pgn.games[chosen]);
+    if (!pgn.problems.empty()) {
+        updateStatus(QString("Game opened. %1 of %2 games in this file can't be read. Game %3: %4")
+                         .arg(pgn.problems.size())
+                         .arg(pgn.gameCount)
+                         .arg(pgn.problems.front().gameIndex + 1U)
+                         .arg(QString::fromStdString(pgn.problems.front().message)));
+    }
 }
 
 void MainWindow::showImportedGame(const tempo::pgn::ImportedGame& game) {

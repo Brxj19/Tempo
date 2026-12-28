@@ -6,12 +6,6 @@
 #include "gui/engine_support.hpp"
 
 namespace tempo::gui {
-namespace {
-
-// Older engines have no search without an end.
-constexpr int kCecpMoveTimeMs = 5000;
-
-}  // namespace
 
 AnalysisWorker::AnalysisWorker(QObject* parent)
     : QObject(parent),
@@ -68,11 +62,7 @@ void AnalysisWorker::search() {
     }
 
     tempo::engine::SearchLimits limits;
-    if (definition_.protocol == tempo::engine::EngineProtocol::Uci) {
-        limits.infinite = true;
-    } else {
-        limits.moveTimeMs = kCecpMoveTimeMs;
-    }
+    limits.infinite = true;
     limits.stopRequested = [this] { return searchId_ != newestSearchId_; };
     engine_->go(limits);
     static_cast<void>(stoppedByError());

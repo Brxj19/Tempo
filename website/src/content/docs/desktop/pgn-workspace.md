@@ -23,7 +23,7 @@ Play a legal move. The move list updates with SAN, the board advances, clocks sw
 
 The move list is two-column SAN. Clicking a move navigates to that position. Forward navigation plays the move sound; backward navigation is silent. After a game ends, Tempo offers to analyse it.
 
-**File → Open PGN** shows a game from a file. If the file holds several games, you choose one. You can go on from its last position on the free board. **File → Export PGN** saves the game on the board: your own game, the free board, an opened game, or a tournament game.
+**File → Open PGN** shows a game from a file. If the file holds several games, you choose one. Games with an error are left out, and the line at the bottom says what is wrong with them. You can go on from its last position on the free board. **File → Export PGN** saves the game on the board: your own game, the free board, an opened game, or a tournament game.
 
 **Game → Take Back Move** takes back your last move and the answer of the engine, and gives back the time on the clocks. It works while you are to move. **Game → Stop Game** ends a game without a result.
 

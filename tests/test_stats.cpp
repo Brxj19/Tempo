@@ -17,6 +17,7 @@ CompletedGame makeCompletedGame(
     CompletedGame game;
     game.spec.id = id;
     game.spec.matchId = matchId;
+    game.spec.pairId = matchId;
     game.whiteParticipantIndex = white;
     game.blackParticipantIndex = black;
     game.result.outcome = outcome;
@@ -54,24 +55,51 @@ TEST(StatsTest, MatchStatisticsReportScoreEloLosAndDrawRatio) {
     EXPECT_GT(stats.los, 0.5);
 }
 
-TEST(StatsTest, SprtStatusCrossesConfiguredBounds) {
+std::vector<CompletedGame> makeMatch(int wins, int draws, int losses) {
     std::vector<CompletedGame> games;
-    for (int index = 0; index < 12; ++index) {
-        games.push_back(makeCompletedGame(0, 1, tempo::match::GameOutcome::WhiteWin, index, index / 2));
-    }
+    const auto add = [&](int count, tempo::match::GameOutcome outcome) {
+        for (int index = 0; index < count; ++index) {
+            const int id = static_cast<int>(games.size());
+            games.push_back(makeCompletedGame(0, 1, outcome, id, id / 2));
+        }
+    };
+    add(wins, tempo::match::GameOutcome::WhiteWin);
+    add(draws, tempo::match::GameOutcome::Draw);
+    add(losses, tempo::match::GameOutcome::BlackWin);
+    return games;
+}
 
+TEST(StatsTest, SprtStatusCrossesConfiguredBounds) {
     SprtConfig config;
     config.enabled = true;
-    config.elo0 = 0.0;
-    config.elo1 = 5.0;
-    config.alpha = 0.05;
-    config.beta = 0.05;
 
-    const SprtStatus status = computeSprtStatus(games, 0, 1, config);
-    EXPECT_TRUE(status.enabled);
-    EXPECT_GT(status.upperBound, 0.0);
-    EXPECT_LT(status.lowerBound, 0.0);
-    EXPECT_EQ(status.decision, SprtDecision::AcceptH1);
+    const SprtStatus better = computeSprtStatus(makeMatch(1200, 1800, 1000), 0, 1, config);
+    EXPECT_TRUE(better.enabled);
+    EXPECT_NEAR(better.upperBound, 2.944, 0.001);
+    EXPECT_NEAR(better.lowerBound, -2.944, 0.001);
+    // For many games it must agree with the normal approximation N (m1 - m0) (2 mean - m0 - m1) / (2 variance)
+    EXPECT_NEAR(better.llr, 4.50, 0.05);
+    EXPECT_EQ(better.decision, SprtDecision::AcceptH1);
+    const SprtStatus worse = computeSprtStatus(makeMatch(1000, 1800, 1200), 0, 1, config);
+    EXPECT_EQ(worse.decision, SprtDecision::AcceptH0);
+    const SprtStatus open = computeSprtStatus(makeMatch(510, 900, 500), 0, 1, config);
+    EXPECT_EQ(open.decision, SprtDecision::Continue);
+}
+
+TEST(StatsTest, SprtNeedsManyGamesEvenWhenTheyAllEndTheSame) {
+    SprtConfig config;
+    config.enabled = true;
+    // A win is worth log(P(win | +5 Elo) / P(win | 0 Elo)) = 0.0143, so that 2 wins prove nothing
+    for (const bool pairs : {false, true}) {
+        config.usePentanomial = pairs;
+        const SprtStatus wins = computeSprtStatus(makeMatch(4, 0, 0), 0, 1, config);
+        EXPECT_NEAR(wins.llr, (pairs ? 2 : 4) * 0.0143, 0.002);
+        EXPECT_EQ(wins.decision, SprtDecision::Continue);
+        EXPECT_EQ(computeSprtStatus(makeMatch(0, 4, 0), 0, 1, config).decision, SprtDecision::Continue);
+        EXPECT_EQ(computeSprtStatus(makeMatch(0, 0, 4), 0, 1, config).decision, SprtDecision::Continue);
+    }
+    config.usePentanomial = false;
+    EXPECT_EQ(computeSprtStatus(makeMatch(250, 0, 0), 0, 1, config).decision, SprtDecision::AcceptH1);
 }
 
 TEST(StatsTest, PentanomialSprtCountsReversedPairs) {

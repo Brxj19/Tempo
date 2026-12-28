@@ -104,4 +104,45 @@ TEST(NotationTest, StandardUciCastlingEncodingIsUnchanged) {
     EXPECT_EQ(parsedQueenSide.value(), queenSideCastle);
 }
 
+TEST(NotationTest, SanIsReadInTheFormsThatOtherProgramsWrite) {
+    const auto read = [](const char* fen, std::string_view san) {
+        const auto board = Board::fromFen(fen);
+        const auto move = moveFromSan(san, board.value());
+        return move.hasValue() ? moveToUci(move.value(), board.value()) : std::string("-");
+    };
+    const char* start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    EXPECT_EQ(read(start, "e4!"), "e2e4");
+    EXPECT_EQ(read(start, "Ngf3"), "g1f3");
+    EXPECT_EQ(read(start, "Ng1f3"), "g1f3");
+    EXPECT_EQ(read(start, "e2-e4"), "e2e4");
+    EXPECT_EQ(read(start, "Nbf3"), "-");
+    EXPECT_EQ(read(start, "Bf3"), "-");
+    EXPECT_EQ(read(start, "Hello"), "-");
+    EXPECT_EQ(read(start, ""), "-");
+    EXPECT_EQ(read(start, "O-O"), "-");
+
+    const char* promotion = "1n5k/P7/8/8/8/8/8/K7 w - - 0 1";
+    EXPECT_EQ(read(promotion, "a8Q"), "a7a8q");
+    EXPECT_EQ(read(promotion, "a8=N"), "a7a8n");
+    EXPECT_EQ(read(promotion, "axb8=R+"), "a7b8r");
+    EXPECT_EQ(read(promotion, "a8"), "-");
+
+    EXPECT_EQ(read("6k1/8/8/8/8/8/K7/R6R w - - 0 1", "Rd1"), "-");
+}
+
+TEST(NotationTest, Chess960KingStepNextToCastlingIsPlainSan) {
+    // The king on d1 can step to c1 and can also castle to it
+    const auto board = Board::fromFen("4k3/8/8/8/8/8/8/R2K4 w A - 0 1");
+    ASSERT_TRUE(board.hasValue());
+    int kingMoves = 0;
+    for (const Move& move : board.value().legalMoves()) {
+        const std::string san = moveToSan(move, board.value());
+        kingMoves += san == "Kc1" ? 1 : 0;
+        const auto parsed = moveFromSan(san, board.value());
+        ASSERT_TRUE(parsed.hasValue()) << san;
+        EXPECT_TRUE(parsed.value() == move) << san;
+    }
+    EXPECT_EQ(kingMoves, 1);
+}
+
 }  // namespace tempo::core

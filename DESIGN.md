@@ -115,7 +115,8 @@ Tempo/
 │   │   ├── runner.hpp / runner.cpp
 │   │   └── stats.hpp / stats.cpp
 │   ├── pgn/
-│   │   └── pgn.hpp / pgn.cpp
+│   │   ├── pgn.hpp / pgn.cpp
+│   │   └── reader.hpp / reader.cpp
 │   ├── gui/
 │   │   ├── main.cpp
 │   │   ├── mainwindow.hpp / mainwindow.cpp
@@ -159,6 +160,7 @@ The root CMake project should expose these targets:
 | `tempo_engine` | static lib | Engine process management, UCI, CECP, engine options. |
 | `tempo_match` | static lib | Clocks, game controller, openings, adjudication. |
 | `tempo_tournament` | static lib | Pairings, concurrency, recovery, standings, stats. |
+| `tempo_pgn_reader` | static lib | Splits PGN text into games and tokens, for `tempo_pgn` and for openings. |
 | `tempo_pgn` | static lib | PGN/FEN/EPD import/export. |
 | `tempo_gui` | executable | Qt Widgets desktop application. |
 | `tempo_tui_lib` | static lib | Everything of the terminal app but `main`, so that tests can use it (not on Windows). |
@@ -176,7 +178,7 @@ CMake should fail fast when a forbidden dependency is introduced, especially if 
 - `SearchLimits::stopRequested` lets the owner end a search early. `UciEngine::go()` asks it between lines and in every I/O slice, sends `stop` once, and reports a `SearchTimeout` when the engine doesn't answer within the ready timeout.
 - `Game::setInterruption()` uses it to stop a game or to resign while an engine thinks. `Tournament::stop()` ends running games the same way; games that were cut off are not recorded.
 - `GameRecord` shares immutable boards between copies, because each board carries its history and undo keeps hundreds of games.
-- The engine list is the `engines.json` of the desktop app. A list that can't be read is never overwritten. CECP engines are left out, as they have no way to stop an analysis yet.
+- The engine list is the `engines.json` of the desktop app. A list that can't be read is never overwritten. CECP engines are left out, as this app speaks only UCI.
 - Pieces are images where the terminal can show them (kitty, iTerm2, or sixel protocol) and characters elsewhere. `tools/tui_pieces/make_pieces.py` draws them; they are not part of the lila asset pack.
 
 ---
@@ -312,7 +314,9 @@ All protocol parsers must be resilient:
 
 - Unknown tokens are ignored, not fatal.
 - Malformed critical lines become typed parse errors.
-- Missing `uciok`, `readyok`, `bestmove`, or CECP `done=1` must timeout.
+- Missing `uciok`, `readyok`, `bestmove`, or CECP `done=1` after `done=0` must timeout.
+- A CECP engine that sends no `feature` at all within two seconds is one from before protocol version 2, and is used with the defaults of the protocol.
+- A position is always sent with its moves, so that engines can see repetitions.
 - Engine crash must produce a typed `EngineError`; it must not crash Tempo.
 
 ---
@@ -415,7 +419,9 @@ Rules:
 - Keep up to `C` games active.
 - Each active game uses separate engine processes.
 - Persist completed games and tournament state immediately after each result.
-- On restart, resume from completed state and skip already finished games.
+- On restart, resume from completed state and skip already finished games. The state file (`state_file.cpp`) names its participants, is replaced in one step, and is refused when it is damaged or from another tournament. It holds the moves of every game.
+- The schedule must come out the same on a resume. Swiss pairs therefore depend only on the rounds before.
+- The two games of an opening pair share a `pairId`; the pentanomial count uses it.
 - No orphan engine processes after cancellation or crash.
 
 ### 8.3 Stats
@@ -429,6 +435,8 @@ Stats module computes:
 - LOS.
 - SPRT LLR and bounds.
 - Pentanomial result modelling for paired openings.
+
+The SPRT is the generalized one (most likely distribution under each hypothesis), because the shortcut with the variance decides after a few equal results.
 
 Stats code must be deterministic and tested against reference values.
 
@@ -456,6 +464,9 @@ The PGN parser must handle:
 - Comments.
 - NAGs.
 - Recursive variations.
+- Forms that other programs write: `1.e4`, `e4!`, `0-0`, `a8Q`, `Ngf3`, comments with `;` or line breaks, `%` lines, and a byte order mark.
+
+One game with an error must not hide the others: `readFile()` returns the games and the problems, `parse()` is the strict form for `pgn validate`.
 
 ### 9.3 Settings Storage
 

@@ -1,8 +1,12 @@
 #pragma once
 
+#include <optional>
+
 #include <QDir>
 #include <QFileInfo>
+#include <QList>
 #include <QProcess>
+#include <QStandardPaths>
 #include <QString>
 #include <QStringList>
 
@@ -43,26 +47,42 @@ public:
         soundSet_ = soundSet.trimmed();
     }
 
-    [[nodiscard]] bool canPlay() const {
+    /// A program that plays a sound file, with everything it has to be told.
+    struct Command {
+        QString program;
+        QStringList arguments;
+    };
+
+    /// Tempo has no sound output of its own, it uses what the system has.
+    [[nodiscard]] static std::optional<Command> playCommand(const QString& path, int volumePercent) {
+        const int percent = qBound(0, volumePercent, 100);
+        const QString share = QString::number(percent / 100.0, 'f', 2);
 #if defined(Q_OS_MACOS)
-        return QFileInfo::exists(QStringLiteral("/usr/bin/afplay"));
+        const QList<Command> players = {{"afplay", {"-v", share, path}}};
+#elif defined(Q_OS_UNIX)
+        const QList<Command> players = {
+            {"pw-play", {"--volume", share, path}},
+            {"paplay", {"--volume", QString::number(kFullPulseVolume * percent / 100), path}},
+            {"ffplay", {"-nodisp", "-autoexit", "-loglevel", "quiet", "-volume", QString::number(percent), path}},
+            {"mpv", {"--no-config", "--no-video", "--really-quiet", "--volume=" + QString::number(percent), path}}};
 #else
-        return false;
+        const QList<Command> players;
 #endif
+        for (const Command& player : players) {
+            const QString program = QStandardPaths::findExecutable(player.program);
+            if (!program.isEmpty()) {
+                return Command{program, player.arguments};
+            }
+        }
+        return std::nullopt;
     }
 
-    [[nodiscard]] QString availabilityMessage() const {
-        if (!enabled_ || muted_) {
-            return {};
-        }
-        if (!canPlay()) {
-            return QStringLiteral("Sound output is unavailable on this build; preferences are saved and playback stays muted.");
-        }
-        return {};
+    [[nodiscard]] static bool canPlay() {
+        return playCommand({}, 0).has_value();
     }
 
     void play(SoundCue cue) const {
-        if (!enabled_ || muted_ || !canPlay()) {
+        if (!enabled_ || muted_) {
             return;
         }
 
@@ -71,31 +91,44 @@ public:
             return;
         }
 
-#if defined(Q_OS_MACOS)
-        const QString volume = QString::number(qBound(0, volumePercent_, 100) / 100.0, 'f', 2);
-        QProcess::startDetached(QStringLiteral("/usr/bin/afplay"), {QStringLiteral("-v"), volume, path});
-#endif
+        if (const std::optional<Command> command = playCommand(path, volumePercent_)) {
+            QProcess player;
+            player.setProgram(command->program);
+            player.setArguments(command->arguments);
+            // A player's messages don't belong in the terminal that Tempo was started from
+            player.setStandardOutputFile(QProcess::nullDevice());
+            player.setStandardErrorFile(QProcess::nullDevice());
+            player.startDetached();
+        }
     }
 
 private:
-    [[nodiscard]] QStringList preferredFileNames(SoundCue cue) const {
+    // macOS can't play Ogg files, and the Linux players can't always play MP3
+#if defined(Q_OS_MACOS)
+    static constexpr const char* kClipTypes[] = {".mp3", ".ogg"};
+#else
+    static constexpr const char* kClipTypes[] = {".ogg", ".mp3"};
+#endif
+    static constexpr int kFullPulseVolume = 65536;
+
+    [[nodiscard]] QStringList preferredClipNames(SoundCue cue) const {
         switch (cue) {
         case SoundCue::GameStart:
-            return {QStringLiteral("NewChallenge.mp3"), QStringLiteral("NewChallenge.ogg"), QStringLiteral("Confirmation.mp3"), QStringLiteral("Confirmation.ogg")};
+            return {"NewChallenge", "Confirmation"};
         case SoundCue::Move:
-            return {QStringLiteral("Move.mp3"), QStringLiteral("Move.ogg")};
+            return {"Move"};
         case SoundCue::Capture:
-            return {QStringLiteral("Capture.mp3"), QStringLiteral("Capture.ogg")};
+            return {"Capture"};
         case SoundCue::Check:
-            return {QStringLiteral("Check.mp3"), QStringLiteral("Check.ogg")};
+            return {"Check"};
         case SoundCue::LowTime:
-            return {QStringLiteral("LowTime.mp3"), QStringLiteral("LowTime.ogg")};
+            return {"LowTime"};
         case SoundCue::GameEnd:
-            return {QStringLiteral("Victory.mp3"), QStringLiteral("Victory.ogg"), QStringLiteral("Defeat.mp3"), QStringLiteral("Defeat.ogg")};
+            return {"Victory", "Defeat"};
         case SoundCue::GameDraw:
-            return {QStringLiteral("Draw.mp3"), QStringLiteral("Draw.ogg")};
+            return {"Draw"};
         case SoundCue::Error:
-            return {QStringLiteral("Error.mp3"), QStringLiteral("Error.ogg"), QStringLiteral("GenericNotify.mp3"), QStringLiteral("GenericNotify.ogg")};
+            return {"Error", "GenericNotify"};
         }
 
         return {};
@@ -126,10 +159,12 @@ private:
                 if (!directory.exists()) {
                     continue;
                 }
-                for (const QString& fileName : preferredFileNames(cue)) {
-                    const QString path = directory.filePath(fileName);
-                    if (QFileInfo::exists(path)) {
-                        return path;
+                for (const QString& clip : preferredClipNames(cue)) {
+                    for (const char* type : kClipTypes) {
+                        const QString path = directory.filePath(clip + type);
+                        if (QFileInfo::exists(path)) {
+                            return path;
+                        }
                     }
                 }
             }

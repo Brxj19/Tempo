@@ -81,6 +81,8 @@ struct GameSpec {
     int blackIndex = 0;
     int round = 1;
     int matchId = 0;
+    /// The same for the two games that belong together: one with each color, from the same opening
+    int pairId = 0;
     int openingIndex = -1;
     bool reversedPair = false;
     std::uint64_t seed = 0;

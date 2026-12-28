@@ -25,6 +25,7 @@
 #include "gui/board/board_widget.hpp"
 #include "gui/board/piece_set_registry.hpp"
 #include "gui/dialogs/dialog_chrome.hpp"
+#include "gui/sound_player.hpp"
 
 namespace tempo::gui {
 namespace {
@@ -215,7 +216,10 @@ PreferencesDialog::PreferencesDialog(const GuiPreferences& preferences, QWidget*
     soundLayout->addRow("Sound Set", soundSetBox_);
     soundLayout->addRow("Volume", soundVolumeSpin_);
     auto* soundNote = new QLabel(
-        "Tempo uses the bundled sound sets when playback support is available. If this build cannot play audio, these settings still persist and the app stays silent instead of failing.",
+        SoundPlayer::canPlay()
+            ? "Sounds are played with a program that is already on this computer."
+            : "No program to play sounds was found, so Tempo stays silent. On Linux, install PipeWire, PulseAudio, "
+              "FFmpeg or mpv. Sounds on Windows are not supported yet.",
         soundPage);
     soundNote->setWordWrap(true);
     soundNote->setProperty("tempoRole", "secondary");

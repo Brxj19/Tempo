@@ -32,6 +32,7 @@
 #include "gui/mainwindow.hpp"
 #include "gui/panels/engine_output_panel.hpp"
 #include "gui/panels/tournament_panel.hpp"
+#include "gui/sound_player.hpp"
 
 namespace {
 
@@ -502,6 +503,32 @@ TEST(GuiSettings, OldSettingsAreCopiedOnce) {
     tempo::engine::openSettings()->setValue("preferences/pieceSet", "merida");
     EXPECT_EQ(tempo::engine::openSettings()->value("preferences/pieceSet").toString(), "merida");
     QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, QString::fromUtf8(before));
+#endif
+}
+
+TEST(GuiEngineArguments, SpacesAndQuotesSurviveTheTextField) {
+    const std::vector<std::string> arguments = {"--book", "My Books/a b.bin", "say \"hi\"", "a=b"};
+    EXPECT_EQ(tempo::gui::argumentsFromText(tempo::gui::argumentsToText(arguments)), arguments);
+    EXPECT_EQ(tempo::gui::argumentsToText({"uci", "fast"}), "uci fast");
+    EXPECT_EQ(
+        tempo::gui::argumentsFromText("  --log  \"/tmp/my log\" "), (std::vector<std::string>{"--log", "/tmp/my log"}));
+}
+
+TEST(GuiSound, UsesAPlayerThatIsInstalled) {
+#if defined(Q_OS_LINUX)
+    const QByteArray oldPath = qgetenv("PATH");
+    QTemporaryDir programs;
+    qputenv("PATH", programs.path().toUtf8());
+    EXPECT_FALSE(tempo::gui::SoundPlayer::canPlay());
+    QFile player(programs.filePath("paplay"));
+    ASSERT_TRUE(player.open(QIODevice::WriteOnly));
+    player.close();
+    player.setPermissions(QFile::ReadOwner | QFile::ExeOwner);
+    const auto command = tempo::gui::SoundPlayer::playCommand("/a/Move.ogg", 50);
+    qputenv("PATH", oldPath);
+    ASSERT_TRUE(command.has_value());
+    EXPECT_EQ(command->program, player.fileName());
+    EXPECT_EQ(command->arguments, QStringList({"--volume", "32768", "/a/Move.ogg"}));
 #endif
 }
 

@@ -27,7 +27,8 @@ tempo::engine::EngineDefinition makeDefinition(const std::string& name, const st
     definition.executablePath = mockEnginePath();
     definition.protocol = tempo::engine::EngineProtocol::Uci;
     definition.arguments = {"uci", mode};
-    definition.timeoutPolicy.handshakeMs = 500;
+    // macOS checks a new program on its first start, which can take most of a second
+    definition.timeoutPolicy.handshakeMs = 5000;
     definition.timeoutPolicy.readyMs = 500;
     definition.timeoutPolicy.searchMs = 500;
     definition.timeoutPolicy.quitMs = 500;
@@ -415,6 +416,71 @@ TEST(GameTest, EngineCanPlayConfiguredPolyglotBookMoveBeforeSearch) {
     ASSERT_EQ(game.moveRecords().size(), 1U);
     EXPECT_EQ(game.moveRecords().front().san, "e4");
     EXPECT_EQ(game.sideToMove(), tempo::core::Color::Black);
+}
+
+TEST(OpeningsTest, PgnFilesGiveOneOpeningPerGameWhateverTheResult) {
+    const std::string pgn =
+        "[Event \"A\"]\n[Opening \"Italian\"]\n\n1.e4 e5 2.Nf3 Nc6 3.Bc4 (3. Bb5 a6) Bc5 1/2-1/2\n\n"
+        "[Event \"B\"]\n\n1. d4 d5 *\n\n"
+        "[Event \"C\"]\n\n1. c4 e5 0-1\n";
+    const auto suite = loadOpenings(pgn, OpeningFormat::Pgn, 4);
+    ASSERT_TRUE(suite.hasValue()) << suite.error();
+    ASSERT_EQ(suite.value().size(), 3U);
+    EXPECT_EQ(suite.value().positions()[0].source, "Italian");
+    EXPECT_EQ(suite.value().positions()[0].history.size(), 4U);
+    EXPECT_EQ(suite.value().positions()[1].history.size(), 2U);
+    EXPECT_EQ(suite.value().positions()[2].source, "C");
+}
+
+TEST(OpeningsTest, EpdOperationsAreRead) {
+    const std::string epd =
+        "# a comment\n"
+        "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - bm c5; id \"King; pawn\";\n"
+        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - hmvc 3; fmvn 9;\n"
+        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 2 7\n";
+    const auto suite = loadOpenings(epd, OpeningFormat::Epd, 0);
+    ASSERT_TRUE(suite.hasValue()) << suite.error();
+    ASSERT_EQ(suite.value().size(), 3U);
+    EXPECT_EQ(suite.value().positions()[0].source, "King; pawn");
+    EXPECT_EQ(suite.value().positions()[1].board.halfmoveClock(), 3);
+    EXPECT_EQ(suite.value().positions()[1].board.fullmoveNumber(), 9);
+    EXPECT_EQ(suite.value().positions()[2].board.fullmoveNumber(), 7);
+}
+
+TEST(OpeningsTest, ErrorsNameTheOpening) {
+    const auto epd = loadOpenings("\nnot a position at all\n", OpeningFormat::Epd, 0);
+    ASSERT_FALSE(epd.hasValue());
+    EXPECT_NE(epd.error().find("line 2"), std::string::npos) << epd.error();
+    const auto pgn = loadOpenings("1. e4 e5 *\n1. e4 Ke3 *\n", OpeningFormat::Pgn, 0);
+    ASSERT_FALSE(pgn.hasValue());
+    EXPECT_NE(pgn.error().find("game 2"), std::string::npos) << pgn.error();
+    // Nobody can move after the fool's mate
+    EXPECT_FALSE(loadOpenings("1. f3 e5 2. g4 Qh4# 0-1", OpeningFormat::Pgn, 0).hasValue());
+
+    EXPECT_EQ(openingFormatForPath("/tmp/Book.PGN"), OpeningFormat::Pgn);
+    EXPECT_EQ(openingFormatForPath("a.epd"), OpeningFormat::Epd);
+    EXPECT_EQ(openingFormatForPath(""), OpeningFormat::Epd);
+}
+
+TEST(GameTest, XboardEnginesPlayAWholeGameAndMayResign) {
+    const auto player = [](const std::string& name, const std::string& mode) {
+        PlayerSpec spec = makeEnginePlayer(name, mode);
+        spec.engineDefinition->protocol = tempo::engine::EngineProtocol::Cecp;
+        spec.engineDefinition->arguments = {"cecp", mode};
+        return spec;
+    };
+    TimeControl control;
+    control.periods = {{0, 60000, false}};
+    AdjudicationConfig adjudication;
+    adjudication.maxMoves = 30;
+    Game game(adjudication);
+    game.start(player("White", "plays"), player("Black", "old"), control, StartPosition::standard());
+    EXPECT_EQ(game.result().termination, GameTermination::Repetition) << game.result().reason;
+
+    Game given(adjudication);
+    given.start(player("White", "plays"), player("Black", "resigns"), control, StartPosition::standard());
+    EXPECT_EQ(given.result().outcome, GameOutcome::WhiteWin);
+    EXPECT_EQ(given.result().termination, GameTermination::Resignation);
 }
 
 }  // namespace

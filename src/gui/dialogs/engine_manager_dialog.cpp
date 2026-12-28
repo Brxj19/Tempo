@@ -86,11 +86,8 @@ public:
         exeRow->addWidget(browseButton);
 
         workingDirEdit_ = new QLineEdit(QString::fromStdString(definition.workingDirectory), this);
-        QStringList arguments;
-        for (const std::string& argument : definition.arguments) {
-            arguments.push_back(QString::fromStdString(argument));
-        }
-        argsEdit_ = new QLineEdit(arguments.join(' '), this);
+        argsEdit_ = new QLineEdit(argumentsToText(definition.arguments), this);
+        argsEdit_->setToolTip("Put an argument that has spaces in quotes: --book \"My Books/a.bin\"");
         transcriptEnabledBox_ = new QCheckBox("Save everything the engine says", this);
         transcriptEnabledBox_->setChecked(definition.transcriptEnabled);
         transcriptPathEdit_ = new QLineEdit(QString::fromStdString(definition.transcriptPath), this);
@@ -214,10 +211,7 @@ private:
             ? tempo::engine::EngineProtocol::Cecp
             : tempo::engine::EngineProtocol::Uci;
         definition.workingDirectory = workingDirEdit_->text().trimmed().toStdString();
-        definition.arguments.clear();
-        for (const QString& argument : argsEdit_->text().split(' ', Qt::SkipEmptyParts)) {
-            definition.arguments.push_back(argument.toStdString());
-        }
+        definition.arguments = argumentsFromText(argsEdit_->text());
         definition.transcriptEnabled = transcriptEnabledBox_->isChecked();
         definition.transcriptPath = transcriptPathEdit_->text().trimmed().toStdString();
         return definition;

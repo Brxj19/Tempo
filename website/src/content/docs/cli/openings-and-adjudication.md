@@ -31,10 +31,14 @@ Prepare an opening file if you want paired opening starts.
 Opening fields:
 
 - `file=<path>`
-- `format=epd|pgn`
+- `format=epd|pgn`, by default PGN for files named `.pgn` and EPD otherwise
 - `order=sequential|random`
 - `plies=<n>`
 - `policy=default|single`
+
+Both games of a pair start from the same opening with the colors changed, also when `--games` is odd: the last game of a round then makes a pair with the first one of the next. `policy=single` gives every game its own opening.
+
+EPD lines may have operations such as `id "Najdorf";`, `hmvc`, and `fmvn`, and lines that start with `#` are comments. The whole file is checked before the first game.
 
 Adjudication fields:
 
@@ -51,7 +55,7 @@ Use `order=random` with `--seed` for deterministic randomized opening order.
 
 ## Troubleshooting
 
-If openings are ignored, verify the file path and format. If games end too early, loosen the adjudication thresholds.
+If an opening is not valid, Tempo names its line or game and starts nothing. If games end too early, loosen the adjudication thresholds.
 
 ## Related pages
 

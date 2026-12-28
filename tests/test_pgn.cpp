@@ -15,7 +15,8 @@ tempo::engine::EngineDefinition makeDefinition(const std::string& name) {
     definition.executablePath = std::string(TEMPO_TEST_BINARY_DIR) + "/tempo_mock_engine";
     definition.protocol = tempo::engine::EngineProtocol::Uci;
     definition.arguments = {"uci", "deterministic"};
-    definition.timeoutPolicy.handshakeMs = 200;
+    // macOS checks a new program on its first start, which can take most of a second
+    definition.timeoutPolicy.handshakeMs = 5000;
     definition.timeoutPolicy.readyMs = 200;
     definition.timeoutPolicy.searchMs = 200;
     definition.timeoutPolicy.quitMs = 200;
@@ -148,6 +149,87 @@ TEST(PgnTest, ImportReturnsStructuredErrorForMalformedPgn) {
     ASSERT_FALSE(parsed.hasValue());
     EXPECT_EQ(parsed.error().code, PgnErrorCode::UnbalancedVariation);
     EXPECT_FALSE(parsed.error().message.empty());
+}
+
+std::vector<std::string> sansOf(const ImportedGame& game) {
+    std::vector<std::string> sans;
+    for (const ImportedMoveNode& node : game.mainline.moves) {
+        sans.push_back(node.san);
+    }
+    return sans;
+}
+
+TEST(PgnTest, ImportReadsMovesAsOtherProgramsWriteThem) {
+    const auto parsed = parse("1.e4! e5 2.Ngf3!? Nc6 3 Bb5 a6?! 4.Ba4 Nf6 5.0-0 +- 1-0");
+    ASSERT_TRUE(parsed.hasValue()) << parsed.error().message;
+    ASSERT_EQ(parsed.value().size(), 1U);
+    const ImportedGame& game = parsed.value().front();
+    EXPECT_EQ(sansOf(game), (std::vector<std::string>{"e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6", "O-O"}));
+    EXPECT_EQ(game.mainline.moves[0].nags, std::vector<int>({1}));
+    EXPECT_EQ(game.mainline.moves[2].nags, std::vector<int>({5}));
+    EXPECT_EQ(game.mainline.moves[5].nags, std::vector<int>({6}));
+    EXPECT_EQ(game.resultToken, "1-0");
+}
+
+TEST(PgnTest, ImportReadsCommentsOfEveryKind) {
+    const auto parsed = parse(
+        "\xEF\xBB\xBF[Event \"The \\\"Big\\\" one\"]\r\n"
+        "[White \"C:\\\\a\"]\r\n"
+        "\r\n"
+        "% a line for another program\r\n"
+        "1. e4 ; best by test [really]\r\n"
+        "e5 {open {brace} 2. Nf3\r\n"
+        "{[%clk 0:01:00]}\r\n"
+        "{two\r\nlines}\r\n"
+        "Nc6 *\r\n");
+    ASSERT_TRUE(parsed.hasValue()) << parsed.error().message;
+    ASSERT_EQ(parsed.value().size(), 1U);
+    const ImportedGame& game = parsed.value().front();
+    EXPECT_EQ(game.tags[0].value, "The \"Big\" one");
+    EXPECT_EQ(game.tags[1].value, "C:\\a");
+    ASSERT_EQ(sansOf(game), (std::vector<std::string>{"e4", "e5", "Nf3", "Nc6"}));
+    EXPECT_EQ(game.mainline.moves[0].comments, std::vector<std::string>({"best by test [really]"}));
+    EXPECT_EQ(game.mainline.moves[1].comments, std::vector<std::string>({"open {brace"}));
+    EXPECT_EQ(game.mainline.moves[2].comments, std::vector<std::string>({"[%clk 0:01:00]", "two lines"}));
+
+    const auto again = parse(write(game));
+    ASSERT_TRUE(again.hasValue()) << again.error().message;
+    EXPECT_EQ(again.value().front().tags[0].value, "The \"Big\" one");
+    expectSameVariation(game.mainline, again.value().front().mainline);
+}
+
+TEST(PgnTest, OneBadGameDoesNotHideTheOthers) {
+    const std::string text =
+        "[Event \"One\"]\n\n1. e4 e5 1-0\n\n"
+        "[Event \"Two\"]\n\n1. e4 e5 2. Ke3 *\n\n"
+        "[Event \"Three\"]\n\n1. d4 {no end\n\n"
+        "[Event \"Four\"]\n\n1. c4 0-1\n"
+        "1. d4 d5 1/2-1/2\n";
+    const PgnFile file = readFile(text);
+    EXPECT_EQ(file.gameCount, 5U);
+    ASSERT_EQ(file.games.size(), 3U);
+    EXPECT_EQ(file.games[0].resultToken, "1-0");
+    EXPECT_EQ(file.games[1].tags.front().value, "Four");
+    EXPECT_EQ(file.games[2].resultToken, "1/2-1/2");
+    ASSERT_EQ(file.problems.size(), 2U);
+    EXPECT_EQ(file.problems[0].gameIndex, 1U);
+    EXPECT_EQ(file.problems[0].code, PgnErrorCode::IllegalSan);
+    EXPECT_NE(file.problems[0].message.find("2. Ke3"), std::string::npos);
+    EXPECT_EQ(file.problems[1].gameIndex, 2U);
+
+    EXPECT_FALSE(parse(text).hasValue());
+    EXPECT_FALSE(parse(" \n").hasValue());
+}
+
+TEST(PgnTest, ManyOpenBracketsAreAnErrorAndNotACrash) {
+    std::string text;
+    for (int count = 0; count < 100000; ++count) {
+        text += "1. e4 (";
+    }
+    const PgnFile file = readFile(text);
+    EXPECT_TRUE(file.games.empty());
+    ASSERT_EQ(file.problems.size(), 1U);
+    EXPECT_EQ(file.problems.front().code, PgnErrorCode::UnbalancedVariation);
 }
 
 }  // namespace

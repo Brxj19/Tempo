@@ -35,6 +35,10 @@ Tournament types:
 - `knockout`
 - `swiss`
 
+In a knockout the first engines of the list get the free rounds, when there are any, and they all fall in the first round. A match without a winner gets up to three pairs of extra games. If there is still no winner, the engine that is higher in the list goes on.
+
+With `--resume` the games that are already played are kept in `<pgnout>.state.json`. The file belongs to one list of engines: Tempo refuses to go on with it when the engines, the type, or `--games` are different.
+
 Use `--tui` for the full-screen dashboard. Use `q` to request a safe stop, `l` for the event log, `?` for help, and `d` for details.
 
 ## Common workflows

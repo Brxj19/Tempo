@@ -73,5 +73,16 @@ TEST(ClockTest, FixedMoveDepthNodesInfiniteAndMarginBehaveAsExpected) {
     EXPECT_TRUE(infiniteClock.limitsFor(tempo::core::Color::White).infinite);
 }
 
+TEST(ClockTest, PgnTimeControlKeepsPartsOfASecond) {
+    TimeControl control;
+    control.periods = {{40, 10500, true}};
+    control.incrementMs = 100;
+    EXPECT_EQ(timeControlToPgn(control), "40/10.5*+0.1");
+    TimeControl whole;
+    whole.periods = {{0, 180000, false}};
+    whole.incrementMs = 2000;
+    EXPECT_EQ(timeControlToPgn(whole), "180+2");
+}
+
 }  // namespace
 }  // namespace tempo::match
