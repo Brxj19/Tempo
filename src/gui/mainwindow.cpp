@@ -935,6 +935,11 @@ void MainWindow::startAnalysis() {
     analysisActive_ = true;
     engineOutputPanel_->beginAnalysis(engineNames(), engine, preferences_.analysisLines);
     boardStage_->evalBar()->clearScore();
+    const auto& options = engines_[static_cast<std::size_t>(engine)].advertisedOptions;
+    engineOutputPanel_->setSeveralLinesPossible(
+        options.empty() || std::any_of(options.begin(), options.end(), [](const auto& option) {
+            return option.name == "MultiPV";
+        }));
     if (transcriptPanel_ != nullptr) {
         transcriptPanel_->clear();
     }

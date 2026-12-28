@@ -452,8 +452,8 @@ TEST(GuiAnalysisWorker, ANewPositionEndsTheSearchOfTheOldOne) {
 TEST(GuiAnalysisText, ScoresBecomeSentences) {
     const auto pawns = [](int value) { return SearchScore{SearchScoreKind::Centipawns, value}; };
     const auto mate = [](int value) { return SearchScore{SearchScoreKind::Mate, value}; };
-    EXPECT_EQ(tempo::gui::verdictText(pawns(-29)), "The position is equal.");
-    EXPECT_EQ(tempo::gui::verdictText(pawns(30)), "White is slightly better.");
+    EXPECT_EQ(tempo::gui::verdictText(pawns(-49)), "The position is equal.");
+    EXPECT_EQ(tempo::gui::verdictText(pawns(50)), "White is slightly better.");
     EXPECT_EQ(tempo::gui::verdictText(pawns(-100)), "Black is clearly better.");
     EXPECT_EQ(tempo::gui::verdictText(pawns(300)), "White is winning.");
     EXPECT_EQ(tempo::gui::verdictText(mate(1)), "White can checkmate in 1 move.");
@@ -521,7 +521,7 @@ TEST(GuiEnginePanel, AnAnalysisAnswersInWordsAndKeepsItsNumbersBehindDetails) {
     const auto board = tempo::core::standardRules().initialBoard();
     tempo::engine::SearchInfo info;
     info.depth = 12;
-    info.score = SearchScore{SearchScoreKind::Centipawns, 45};
+    info.score = SearchScore{SearchScoreKind::Centipawns, 54};
     info.pv = {tempo::core::moveFromSan("Nf3", board).value()};
     panel.beginAnalysis({"Thinker"}, 0, 3);
     panel.setAnalysedPosition(board, false);

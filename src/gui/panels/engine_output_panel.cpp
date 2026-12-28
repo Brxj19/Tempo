@@ -235,6 +235,11 @@ void EngineOutputPanel::setThreatAvailable(bool available) {
     threatButton_->setEnabled(available);
 }
 
+void EngineOutputPanel::setSeveralLinesPossible(bool possible) {
+    linesSpin_->setEnabled(possible);
+    linesSpin_->setToolTip(possible ? QString() : QStringLiteral("This engine can only show its best line."));
+}
+
 void EngineOutputPanel::setDetailsVisible(bool visible) {
     detailsButton_->setChecked(visible);
     updateVisibility();

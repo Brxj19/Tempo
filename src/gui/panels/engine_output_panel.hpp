@@ -41,6 +41,8 @@ public:
     /// The position that the next lines are about. For a threat it is the one after a pass.
     void setAnalysedPosition(const tempo::core::Board& board, bool threat);
     void setThreatAvailable(bool available);
+    /// Some engines can only show their best line.
+    void setSeveralLinesPossible(bool possible);
     void setDetailsVisible(bool visible);
 
 signals:

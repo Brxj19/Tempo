@@ -11,7 +11,7 @@
 namespace tempo::gui {
 namespace {
 
-constexpr int kEqualCentipawns = 30;
+constexpr int kEqualCentipawns = 50;
 constexpr int kSlightCentipawns = 100;
 constexpr int kClearCentipawns = 300;
 
