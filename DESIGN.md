@@ -116,6 +116,7 @@ Tempo/
 │   │   └── stats.hpp / stats.cpp
 │   ├── pgn/
 │   │   ├── pgn.hpp / pgn.cpp
+│   │   ├── opening_names.hpp / opening_names.cpp / opening_names.inc
 │   │   └── reader.hpp / reader.cpp
 │   ├── gui/
 │   │   ├── main.cpp
@@ -510,6 +511,7 @@ Persist user-facing configuration as JSON or `QSettings`:
 | `PlayerStrip` | Player name, captured material, live clock and low time warning. |
 | `EvalBar` | Evaluation from White's side as an upright bar. |
 | `EngineOutputPanel` | Analysis: switch, big score, verdict in words, best move, threat; depth, nodes, NPS and MultiPV lines behind Details. Engine games: the lines of both engines. |
+| `OpeningLabel` | Code and name of the opening above the moves, for the shown position. `pgn/opening_names` finds it by the position and not by the moves, so other move orders count too; the en passant square is left out. Its list is compiled in and played through once, at the first question. |
 | `EvalGraph` | The score through a reviewed game, with a dot for each bad move. Part of `MoveListPanel`. |
 | `Practice`, `PracticeCard` | Asks for a better move in the place of each mistake of one side. `ReviewWorker` judges a move that is not the best one, with the limits of `GameReview`. The game itself never changes. |
 | `GameReview`, `ReviewWorker` | An engine looks at every position for a short time; moves are judged by the winning chances that they give away. |

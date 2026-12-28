@@ -1,9 +1,13 @@
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include "core/notation.hpp"
+#include "core/variant.hpp"
 #include "match/game.hpp"
+#include "pgn/opening_names.hpp"
 #include "pgn/pgn.hpp"
 
 namespace tempo::pgn {
@@ -48,6 +52,90 @@ void expectSameVariation(const ImportedVariation& lhs, const ImportedVariation& 
                 rhs.moves[index].variations[variationIndex]);
         }
     }
+}
+
+std::vector<tempo::core::Board> positionsOf(const std::vector<std::string>& moves) {
+    std::vector<tempo::core::Board> positions{tempo::core::standardRules().initialBoard()};
+    for (const std::string& san : moves) {
+        const auto move = tempo::core::moveFromSan(san, positions.back());
+        EXPECT_TRUE(move.hasValue()) << san;
+        positions.push_back(positions.back());
+        positions.back().makeMove(move.value());
+    }
+    return positions;
+}
+
+std::string openingOf(const std::vector<std::string>& moves) {
+    const auto name = openingNameOf(positionsOf(moves), moves.size());
+    return name.has_value() ? std::string(name->eco) + ' ' + std::string(name->name) : std::string();
+}
+
+// REQ-GUI-02a
+TEST(OpeningNameTest, FollowsTheGame) {
+    EXPECT_EQ(openingOf({}), "");
+    EXPECT_EQ(openingOf({"e4"}), "B00 King's Pawn Game");
+    EXPECT_EQ(openingOf({"e4", "c5"}), "B20 Sicilian Defense");
+    EXPECT_EQ(openingOf({"e4", "e5", "Nf3", "Nc6", "Bc4"}), "C50 Italian Game");
+    // The name stays when the game leaves the known moves, and earlier positions keep their own.
+    EXPECT_EQ(openingOf({"e4", "e5", "Nf3", "Nc6", "Bc4", "h5", "a3", "Rh6"}), "C50 Italian Game");
+    const auto positions = positionsOf({"e4", "e5", "Nf3", "Nc6", "Bc4"});
+    EXPECT_EQ(openingNameOf(positions, 1)->name, "King's Pawn Game");
+    // Past the end is the last position.
+    EXPECT_EQ(openingNameOf(positions, 99)->name, "Italian Game");
+}
+
+TEST(OpeningNameTest, OtherMoveOrdersAreTheSameOpening) {
+    EXPECT_EQ(openingOf({"c4", "Nf6", "d4", "e6", "Nc3", "Bb4"}), "E20 Nimzo-Indian Defense");
+    // Here another pawn made the last double step.
+    EXPECT_EQ(openingOf({"d4", "e6", "e4", "d5"}), openingOf({"e4", "e6", "d4", "d5"}));
+    EXPECT_EQ(openingOf({"Nc3", "e5", "e4"}), openingOf({"e4", "e5", "Nc3"}));
+}
+
+TEST(OpeningNameTest, IsWrittenToThePgnFile) {
+    GameRecord game;
+    game.startPosition = tempo::match::StartPosition::standard();
+    tempo::core::Board board = game.startPosition.board;
+    for (const char* san : {"e4", "c5"}) {
+        tempo::match::MoveRecord record;
+        record.side = board.sideToMove();
+        record.move = tempo::core::moveFromSan(san, board).value();
+        record.san = san;
+        board.makeMove(record.move);
+        game.moves.push_back(record);
+    }
+    const std::string text = write(game);
+    EXPECT_NE(text.find("[ECO \"B20\"]"), std::string::npos) << text;
+    EXPECT_NE(text.find("[Opening \"Sicilian Defense\"]"), std::string::npos);
+}
+
+// The list is made by a script. Every line of it has to be playable.
+TEST(OpeningNameTest, EveryLineOfTheListIsKnown) {
+    struct Line {
+        std::string_view eco;
+        std::string_view name;
+        std::string_view moves;
+    };
+    // constexpr, because thousands of objects made at run time take the compiler many minutes.
+    static constexpr Line lines[] = {
+#include "pgn/opening_names.inc"
+    };
+    EXPECT_GT(std::size(lines), 3800U);
+    std::vector<std::string_view> renamed;
+    for (const Line& line : lines) {
+        tempo::core::Board board = tempo::core::standardRules().initialBoard();
+        for (std::size_t at = 0; at < line.moves.size(); at += 4U) {
+            const auto move = tempo::core::moveFromUci(line.moves.substr(at, 4U), board);
+            ASSERT_TRUE(move.hasValue()) << line.name;
+            board.makeMove(move.value());
+        }
+        const auto name = openingNameAt(board);
+        ASSERT_TRUE(name.has_value()) << line.name;
+        if (name->name != line.name || name->eco != line.eco) {
+            renamed.push_back(line.name);
+        }
+    }
+    // The same position as a line of the King's Gambit, which is the name that is shown.
+    EXPECT_EQ(renamed, std::vector<std::string_view>{"Van Geet Opening: Nowokunski Gambit"});
 }
 
 TEST(PgnTest, ExportIncludesRequiredTagsAndAnnotations) {

@@ -111,6 +111,12 @@ Source licensing reference: `assets/LILA_COPYING.md` from the lila project.
 | `racer-car` | the lila authors | [AGPLv3+](https://www.gnu.org/licenses/agpl-3.0.html) | https://github.com/lichess-org/lila/tree/master/public/font | No exception row in `assets/LILA_COPYING.md`; inherits the top-level lila AGPLv3+ notice. |
 | `storm` | the lila authors | [AGPLv3+](https://www.gnu.org/licenses/agpl-3.0.html) | https://github.com/lichess-org/lila/tree/master/public/font | No exception row in `assets/LILA_COPYING.md`; inherits the top-level lila AGPLv3+ notice. |
 
+## Data
+
+| Name | Author | License | Source | Notes |
+| --- | --- | --- | --- | --- |
+| `chess-openings` | the Lichess authors | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) | https://github.com/lichess-org/chess-openings | The names of the openings, in `src/pgn/opening_names.inc`. Made by `tools/openings/make_openings.py`. |
+
 ## Vendored Code
 
 | Name | Author | License | Source | Notes |
