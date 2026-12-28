@@ -12,7 +12,7 @@ include(GNUInstallDirs)
 option(TEMPO_BUILD_TESTS "Build Tempo test targets" ON)
 option(TEMPO_WITH_SYZYGY "Build Tempo with vendored Syzygy/Fathom probing support" OFF)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Widgets Svg)
+find_package(Qt6 REQUIRED COMPONENTS Core Sql Widgets Svg)
 
 set(TEMPO_WARNING_FLAGS)
 if(MSVC)
@@ -101,6 +101,16 @@ target_include_directories(tempo_pgn PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_options(tempo_pgn PRIVATE ${TEMPO_WARNING_FLAGS})
 target_link_libraries(tempo_pgn PUBLIC tempo_match tempo_core tempo_pgn_reader)
 
+add_library(tempo_db STATIC
+  src/db/game_database.cpp
+  src/db/pgn_import.cpp
+)
+
+target_compile_features(tempo_db PUBLIC cxx_std_17)
+target_include_directories(tempo_db PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_options(tempo_db PRIVATE ${TEMPO_WARNING_FLAGS})
+target_link_libraries(tempo_db PUBLIC tempo_pgn tempo_core Qt6::Core PRIVATE Qt6::Sql)
+
 add_library(tempo_tournament STATIC
   src/tournament/schedule.cpp
   src/tournament/state_file.cpp
@@ -134,7 +144,12 @@ add_library(tempo_gui_lib STATIC
   src/gui/rating_icon.hpp
   src/gui/chess_text.cpp
   src/gui/chess_text.hpp
+  src/gui/mainwindow_database.cpp
   src/gui/mainwindow_pgn.cpp
+  src/gui/import_worker.cpp
+  src/gui/import_worker.hpp
+  src/gui/stored_review.cpp
+  src/gui/stored_review.hpp
   src/gui/mainwindow_practice.cpp
   src/gui/mainwindow_review.cpp
   src/gui/mainwindow_tabs.cpp
@@ -192,6 +207,8 @@ add_library(tempo_gui_lib STATIC
   src/gui/panels/review_panel.hpp
   src/gui/panels/tournament_panel.cpp
   src/gui/panels/tournament_panel.hpp
+  src/gui/dialogs/database_dialog.cpp
+  src/gui/dialogs/database_dialog.hpp
   src/gui/dialogs/engine_manager_dialog.cpp
   src/gui/dialogs/engine_manager_dialog.hpp
   src/gui/dialogs/new_game_dialog.cpp
@@ -207,7 +224,7 @@ add_library(tempo_gui_lib STATIC
 target_compile_features(tempo_gui_lib PUBLIC cxx_std_17)
 target_include_directories(tempo_gui_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_options(tempo_gui_lib PRIVATE ${TEMPO_WARNING_FLAGS})
-target_link_libraries(tempo_gui_lib PUBLIC tempo_tournament tempo_pgn tempo_match tempo_engine tempo_core Qt6::Core Qt6::Widgets Qt6::Svg)
+target_link_libraries(tempo_gui_lib PUBLIC tempo_db tempo_tournament tempo_pgn tempo_match tempo_engine tempo_core Qt6::Core Qt6::Widgets Qt6::Svg)
 
 add_executable(tempo_gui
   src/gui/assets.qrc
@@ -331,6 +348,7 @@ if(TEMPO_BUILD_TESTS)
     tests/test_book.cpp
     tests/test_cecp.cpp
     tests/test_clock.cpp
+    tests/test_database.cpp
     tests/test_game.cpp
     tests/test_movegen.cpp
     tests/test_notation.cpp
@@ -344,7 +362,7 @@ if(TEMPO_BUILD_TESTS)
   target_compile_features(tempo_tests PRIVATE cxx_std_17)
   target_compile_options(tempo_tests PRIVATE ${TEMPO_WARNING_FLAGS})
   target_compile_definitions(tempo_tests PRIVATE TEMPO_TEST_BINARY_DIR="${CMAKE_BINARY_DIR}")
-  target_link_libraries(tempo_tests PRIVATE tempo_tournament tempo_pgn tempo_match tempo_engine Qt6::Core GTest::gtest)
+  target_link_libraries(tempo_tests PRIVATE tempo_db tempo_tournament tempo_pgn tempo_match tempo_engine Qt6::Core GTest::gtest)
   add_dependencies(tempo_tests tempo_mock_engine)
 
   if(UNIX)

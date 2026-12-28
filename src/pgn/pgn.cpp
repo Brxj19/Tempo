@@ -87,6 +87,15 @@ std::string moveComment(const tempo::match::MoveRecord& record, bool includeTime
     return hasContent ? " {" + stream.str() + "}" : std::string();
 }
 
+/// "0:04:59.3"
+std::string clockTime(int milliseconds) {
+    const int tenths = std::max(0, milliseconds) / 100;
+    std::ostringstream stream;
+    stream << tenths / 36000 << ':' << std::setfill('0') << std::setw(2) << tenths / 600 % 60 << ':'
+           << std::setw(2) << tenths / 10 % 60 << '.' << tenths % 10;
+    return stream.str();
+}
+
 std::string escapeTagValue(std::string_view value) {
     std::string escaped;
     escaped.reserve(value.size());
@@ -345,6 +354,7 @@ ImportedGame toImportedGame(const GameRecord& game, const WriteOptions& options)
         imported.tags.push_back({"FEN", game.startPosition.board.toFen()});
     }
 
+    tempo::match::Clock clock(game.timeControl);
     for (const tempo::match::MoveRecord& record : game.moves) {
         ImportedMoveNode node;
         node.move = record.move;
@@ -354,6 +364,12 @@ ImportedGame toImportedGame(const GameRecord& game, const WriteOptions& options)
             if (!annotation.empty()) {
                 node.comments.push_back(annotation.substr(2U, annotation.size() - 3U));
             }
+        }
+        if (options.includeClocks && record.elapsedMs.has_value()) {
+            clock.finishMove(record.side, *record.elapsedMs);
+            const std::optional<int> left = clock.state(record.side).remainingMs;
+            node.comments.push_back((left.has_value() ? "[%clk " + clockTime(*left) + "]" : std::string()) +
+                "[%emt " + clockTime(*record.elapsedMs) + "]");
         }
         imported.mainline.moves.push_back(std::move(node));
     }

@@ -23,16 +23,6 @@ constexpr OpeningLine kLines[] = {
 
 constexpr std::size_t kMoveLength = 4;
 
-/// The board notes the square behind every double step. Only the pieces count here, so that a position
-/// is the same whichever pawn moved last.
-std::uint64_t positionKey(const tempo::core::Board& board) {
-    std::uint64_t key = board.zobrist();
-    if (const auto square = board.enPassantSquare()) {
-        key ^= tempo::core::zobrist::enPassantFile(*square);
-    }
-    return key;
-}
-
 /// Positions that are only on the way to a name have an empty one.
 std::unordered_map<std::uint64_t, OpeningName> buildIndex() {
     std::unordered_map<std::uint64_t, OpeningName> index;
@@ -69,6 +59,15 @@ const std::unordered_map<std::uint64_t, OpeningName>& openingIndex() {
 }
 
 }  // namespace
+
+std::uint64_t positionKey(const tempo::core::Board& board) {
+    // The board notes the square behind every double step. Only the pieces count here.
+    std::uint64_t key = board.zobrist();
+    if (const auto square = board.enPassantSquare()) {
+        key ^= tempo::core::zobrist::enPassantFile(*square);
+    }
+    return key;
+}
 
 std::optional<OpeningName> openingNameAt(const tempo::core::Board& board) {
     const auto found = openingIndex().find(positionKey(board));

@@ -258,6 +258,23 @@ TEST(PgnTest, ExportIncludesRequiredTagsAndAnnotations) {
     EXPECT_NE(text.find("1."), std::string::npos);
 }
 
+// REQ-PGN-01b
+TEST(PgnTest, ClockTimesAreWritten) {
+    GameRecord game;
+    game.timeControl.periods = {{0, 60000, false}};
+    game.timeControl.incrementMs = 1000;
+    game.startPosition.board = tempo::core::standardRules().initialBoard();
+    tempo::match::MoveRecord move;
+    move.move = tempo::core::moveFromSan("e4", game.startPosition.board).value();
+    move.san = "e4";
+    move.elapsedMs = 4250;
+    game.moves.push_back(move);
+    WriteOptions options;
+    options.includeClocks = true;
+    EXPECT_EQ(toImportedGame(game, options).mainline.moves[0].comments,
+        std::vector<std::string>{"[%clk 0:00:56.7][%emt 0:00:04.2]"});
+}
+
 TEST(PgnTest, EpdExportUsesFourFenFieldsAndCountersAsOperations) {
     auto board = tempo::core::Board::fromFen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 7 3");
     ASSERT_TRUE(board.hasValue());

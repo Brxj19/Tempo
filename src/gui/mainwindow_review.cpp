@@ -106,6 +106,7 @@ void MainWindow::checkReviewEnd(GameTab& tab) {
         refreshReview();
     }
     if (!tab.reviewRunning) {
+        noteChange(tab);
         updateStatus(shown ? QStringLiteral("The review is done. The Review tab counts how both sides played.")
                            : tab.title() + QStringLiteral(": the review is done"));
     }

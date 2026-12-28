@@ -38,6 +38,9 @@ QByteArray drawing(UiIcon icon) {
         return "<path d='M9 5l8 7-8 7'/>";
     case UiIcon::Last:
         return "<path d='M18 5v14M6 5l8 7-8 7'/>";
+    case UiIcon::Database:
+        return "<ellipse cx='12' cy='6' rx='7.5' ry='2.8'/>"
+               "<path d='M4.5 6v12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8V6M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8'/>";
     }
     return {};
 }

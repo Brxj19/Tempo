@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -14,6 +15,9 @@ struct OpeningName {
     std::string_view eco;
     std::string_view name;
 };
+
+/// The same number for the same pieces on the same squares, whichever pawn moved last.
+[[nodiscard]] std::uint64_t positionKey(const tempo::core::Board& board);
 
 /// The opening of this position, however it was reached. Nothing when it has no name.
 [[nodiscard]] std::optional<OpeningName> openingNameAt(const tempo::core::Board& board);

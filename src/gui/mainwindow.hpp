@@ -8,6 +8,7 @@
 #include <QMainWindow>
 
 #include "core/board.hpp"
+#include "db/game_database.hpp"
 #include "engine/option.hpp"
 #include "gui/game_tab.hpp"
 #include "gui/settings.hpp"
@@ -30,6 +31,7 @@ class AnalysisPanel;
 class AnalysisWorker;
 class BoardStage;
 class BoardWidget;
+class DatabaseDialog;
 class EngineOutputPanel;
 class GameTabBar;
 class GameWorker;
@@ -155,15 +157,29 @@ private:
     void openPgn();
     void showImportedGame(const tempo::pgn::ImportedGame& game);
     void exportPgn();
-    [[nodiscard]] std::string currentGameAsPgn() const;
+    /// The game with everything that was tried, written and drawn in it.
+    [[nodiscard]] tempo::pgn::ImportedGame gameOf(const GameTab& tab) const;
     void rememberDrawings();
-    /// The drawings at a position of the shown game.
-    [[nodiscard]] std::vector<tempo::pgn::Drawing> drawingsAt(int node) const;
+    [[nodiscard]] static std::vector<tempo::pgn::Drawing> drawingsAt(const GameTab& tab, int node);
+    void openDatabase();
+    /// Saves a game that was played here, or the changes to a game that is in the database.
+    void storeGame(GameTab& tab);
+    /// Saves the changes to a game of the database a moment later, together with the ones that follow.
+    void noteChange(GameTab& tab);
+    void storeChanges();
+    void saveToDatabase();
+    void showDatabase(const std::optional<tempo::core::Board>& position = {});
+    void openStoredGame(qint64 id);
+    void importPgnFiles();
     void copyEpd();
     [[nodiscard]] tempo::core::Board displayedBoard() const;
     [[nodiscard]] std::vector<tempo::core::Move> displayedHistory() const;
 
     std::unique_ptr<QSettings> settings_;
+    /// Not open when its file can't be used. Then games are only kept in their tabs.
+    std::unique_ptr<tempo::db::GameDatabase> database_;
+    QTimer* saveTimer_ = nullptr;
+    DatabaseDialog* databaseDialog_ = nullptr;
     GuiPreferences preferences_;
     std::vector<tempo::engine::EngineDefinition> engines_;
     std::vector<std::unique_ptr<GameTab>> tabs_;
@@ -216,6 +232,8 @@ private:
     QAction* stopTournamentAction_ = nullptr;
     QAction* openPgnAction_ = nullptr;
     QAction* exportPgnAction_ = nullptr;
+    QAction* databaseAction_ = nullptr;
+    QAction* saveToDatabaseAction_ = nullptr;
     QAction* takeBackAction_ = nullptr;
     QAction* stopGameAction_ = nullptr;
     QAction* copyFenAction_ = nullptr;

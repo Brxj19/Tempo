@@ -40,6 +40,13 @@ struct GameTab {
     /// From the worker, 0 before the first game.
     quint64 gameId = 0;
     std::optional<tempo::pgn::ImportedGame> importedGame;
+    /// The day on which the game started, as in a PGN file.
+    std::string date;
+    /// What the user changed about the game, such as its event or date.
+    std::vector<tempo::pgn::TagPair> editedTags;
+    /// The game in the database, if it is there. Later changes are saved to it.
+    std::optional<std::int64_t> databaseId;
+    bool unsaved = false;
     /// What the user drew in this game, by the number of moves and the position after them.
     std::map<std::pair<int, std::uint64_t>, std::vector<tempo::pgn::Drawing>> drawings;
     bool boardFlipped = false;

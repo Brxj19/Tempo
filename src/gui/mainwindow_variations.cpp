@@ -28,6 +28,7 @@ void MainWindow::explore(const tempo::core::Move& move) {
         return;
     }
     showNode(tab_->tree.add(tab_->node, move));
+    noteChange(*tab_);
     // Whoever tries something in a finished game wants to know what it is worth.
     if (!analysisActive_ && !tab_->analysisDeclined && !engines_.empty() && tab_->isRecord() &&
         !tab_->tree.inGame(tab_->node)) {
@@ -40,6 +41,7 @@ void MainWindow::removeVariation(int node) {
         return;
     }
     tab_->tree.remove(node);
+    noteChange(*tab_);
     // When the shown position went with it, the last one before it is shown.
     showNode(tab_->node);
 }
@@ -64,6 +66,7 @@ void MainWindow::makeMainLine(int node) {
     tab_->state.legalMoves = snapshot.board.legalMoves();
     tab_->state.interactive = !tab_->state.legalMoves.empty();
     tab_->knownMoveCount = tab_->tree.gameLength();
+    noteChange(*tab_);
     refreshView();
     updateStatus("The variation is the main line now");
 }

@@ -226,15 +226,15 @@ QGroupBox { border: none; border-top: 1px solid @border; margin-top: 20px; paddi
 QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; padding: 0 8px 0 0; }
 QGroupBox > QWidget { font-weight: 400; }
 
-QListWidget, QTableWidget, QTreeWidget, QTextEdit {
+QListWidget, QTableView, QTreeWidget, QTextEdit {
     background: @surface; alternate-background-color: @surface; border: 1px solid @border; border-radius: @radiuspx;
     gridline-color: transparent; selection-background-color: @accent; selection-color: white;
 }
-QListWidget:focus, QTableWidget:focus, QTextEdit:focus { border-color: @accent; }
+QListWidget:focus, QTableView:focus, QTextEdit:focus { border-color: @accent; }
 QListWidget { padding: 4px; }
 QListWidget::item { padding: 5px 6px; border-radius: 3px; }
-QListWidget::item:selected, QTableWidget::item:selected { background: @accent; color: white; }
-QTableWidget::item { padding: 2px 6px; }
+QListWidget::item:selected, QTableView::item:selected { background: @accent; color: white; }
+QTableView::item { padding: 2px 6px; }
 QAbstractItemView { outline: none; }
 QHeaderView { background: @surface; }
 QHeaderView::section {

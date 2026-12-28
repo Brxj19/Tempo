@@ -92,4 +92,8 @@ QString engineRegistryPath(const QSettings& settings) {
     return settingsFile.dir().filePath("engines.json");
 }
 
+QString databasePath(const QSettings& settings) {
+    return QFileInfo(settings.fileName()).dir().filePath("games.db");
+}
+
 }  // namespace tempo::gui

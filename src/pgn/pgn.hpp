@@ -16,6 +16,8 @@ namespace tempo::pgn {
 struct WriteOptions {
     bool includeAnnotations = false;
     bool includeTimeAnnotations = true;
+    /// The time that each move took and what was left on the clock, as [%emt] and [%clk].
+    bool includeClocks = false;
     std::string event = "Tempo Match";
     std::string site = "Local";
     std::string round = "1";

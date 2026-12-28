@@ -112,6 +112,9 @@ void MainWindow::closeTab(int id) {
                                    .arg(tab->title()), "Close Game")) {
         return;
     }
+    if (tab->isRunning() || tab->unsaved) {
+        storeGame(*tab);
+    }
     if (tabs_.size() == 1U) {
         enterIdleBoardDemo(tempo::core::standardRules().initialBoard());
         return;

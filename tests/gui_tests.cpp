@@ -14,6 +14,7 @@
 #include <QThread>
 #include <QTimer>
 #include <QToolButton>
+#include <QTableView>
 #include <QTemporaryDir>
 #include <QtTest/QTest>
 
@@ -33,6 +34,7 @@
 #include "gui/board/piece_motion.hpp"
 #include "gui/board/player_strip.hpp"
 #include "gui/clock_text.hpp"
+#include "gui/dialogs/database_dialog.hpp"
 #include "gui/dialogs/new_game_dialog.hpp"
 #include "gui/engine_support.hpp"
 #include "gui/icons.hpp"
@@ -52,6 +54,7 @@
 #include "gui/rating_icon.hpp"
 #include "gui/review_worker.hpp"
 #include "gui/sound_player.hpp"
+#include "gui/stored_review.hpp"
 #include "gui/toggle_switch.hpp"
 #include "pgn/game_tree.hpp"
 
@@ -1086,6 +1089,186 @@ TEST(GuiMainWindow, OtherMovesAreVariations) {
 #else
     GTEST_SKIP() << "The window would read the settings of the person who runs the tests.";
 #endif
+}
+
+void triggerAction(const QWidget& window, const QString& text) {
+    for (QAction* action : window.findChildren<QAction*>()) {
+        if (action->text().remove("...") == text) {
+            EXPECT_TRUE(action->isEnabled()) << text.toStdString();
+            action->trigger();
+            return;
+        }
+    }
+    ADD_FAILURE() << "No action " << text.toStdString();
+}
+
+/// Presses a button of the dialog that opens next, however long that takes.
+void answerNextDialog(QWidget& window, const QString& button) {
+    auto* timer = new QTimer(&window);
+    QObject::connect(timer, &QTimer::timeout, timer, [timer, button] {
+        const QWidget* dialog = QApplication::activeModalWidget();
+        if (dialog == nullptr) {
+            return;
+        }
+        timer->deleteLater();
+        for (QPushButton* candidate : dialog->findChildren<QPushButton*>()) {
+            if (candidate->text().remove('&') == button) {
+                candidate->click();
+                return;
+            }
+        }
+        ADD_FAILURE() << "No button " << button.toStdString();
+    });
+    timer->start(5);
+}
+
+/// Plays these moves on the board, from the first position.
+void playOn(tempo::gui::BoardWidget& board, const std::vector<const char*>& before, const std::vector<const char*>& sans) {
+    auto position = tempo::core::standardRules().initialBoard();
+    for (const char* san : before) {
+        position.makeMove(tempo::core::moveFromSan(san, position).value());
+    }
+    for (const char* san : sans) {
+        const auto move = tempo::core::moveFromSan(san, position).value();
+        emit board.moveRequested(move, false);
+        position.makeMove(move);
+    }
+}
+
+// REQ-DB-01a: a game that was played is saved by itself, and comes back with everything that was tried in it.
+TEST(GuiDatabase, GamesAreSavedAndOpenedAgain) {
+#ifdef Q_OS_LINUX
+    const QString path = tempo::gui::databasePath(*tempo::engine::openSettings());
+    {
+        tempo::gui::MainWindow window;
+        window.show();
+        auto* board = window.findChild<tempo::gui::BoardStage*>()->board();
+        const auto* moves = window.findChild<tempo::gui::MoveText*>();
+        answerNextDialog(window, "Start Game");
+        triggerAction(window, "New Game");
+        playOn(*board, {}, {"f3", "e5", "g4"});
+        tempo::db::GameDatabase database(path);
+        ASSERT_TRUE(database.open()) << database.error().toStdString();
+        EXPECT_EQ(database.count(), 0);
+        // Nobody plays faster than the game takes the moves in.
+        QTest::qWait(100);
+        answerNextDialog(window, "Close");
+        playOn(*board, {"f3", "e5", "g4"}, {"Qh4#"});
+        ASSERT_TRUE(QTest::qWaitFor([&] { return database.count() == 1; }, 5000));
+        // The end is told once, so nothing waits for a second answer.
+        QTest::qWait(100);
+        EXPECT_EQ(database.find({}, 1).front().result, "0-1");
+
+        // What is tried afterwards is saved too, at the latest when the window closes.
+        triggerAction(window, "Previous");
+        playOn(*board, {"f3", "e5", "g4"}, {"d5"});
+        EXPECT_TRUE(moves->plainText().contains("2... d5"));
+        EXPECT_TRUE(window.close());
+
+        // Free boards are only saved on request.
+        triggerAction(window, "New Free Board");
+        playOn(*board, {}, {"d4"});
+        EXPECT_EQ(database.count(), 1);
+        triggerAction(window, "Save to Database");
+        EXPECT_EQ(database.count(), 2);
+        const tempo::db::GameInfo saved = database.find({}, 1).front();
+        EXPECT_EQ(saved.plies, 1);
+        EXPECT_EQ(saved.result, "*");
+        ASSERT_TRUE(database.remove({saved.id}));
+    }
+
+    tempo::gui::MainWindow window;
+    window.show();
+    triggerAction(window, "Games Database");
+    auto* dialog = window.findChild<tempo::gui::DatabaseDialog*>();
+    ASSERT_NE(dialog, nullptr);
+    auto* table = dialog->findChild<QTableView*>();
+    ASSERT_EQ(table->model()->rowCount(), 1);
+    table->selectRow(0);
+    for (QPushButton* button : dialog->findChildren<QPushButton*>()) {
+        if (button->text() == "Open") {
+            button->click();
+        }
+    }
+    EXPECT_FALSE(dialog->isVisible());
+    const auto* moves = window.findChild<tempo::gui::MoveText*>();
+    EXPECT_EQ(moves->plainText(), "1. f3 e5 2. g4 Qh4#\n2... d5");
+    QFile::remove(path);
+#else
+    GTEST_SKIP() << "The window would read the settings of the person who runs the tests.";
+#endif
+}
+
+// REQ-DB-01a, REQ-GUI-02e: a review survives the database.
+TEST(GuiDatabase, KeepsTheReviewOfAGame) {
+    using tempo::gui::MoveRating;
+    const auto game = reviewedGame({"e4", "f6", "d4", "g5"}, {30, 30, 150, 160, 900}, {"e4", "e5", "d4", "e6", "Qh5"});
+    const auto newTab = [&] {
+        tempo::gui::GameTab tab;
+        tab.request.startPosition.board = tempo::core::standardRules().initialBoard();
+        tab.state.snapshot.moves = game.records;
+        tab.syncTree();
+        const int start = tab.tree.kStart;
+        tab.tree.add(start, tempo::core::moveFromSan("c4", tab.tree.node(start).board).value());
+        return tab;
+    };
+    tempo::gui::GameTab tab = newTab();
+    EXPECT_TRUE(tempo::gui::storedReview(tab).isEmpty());
+    tab.review = game.review;
+    const int tried = tab.tree.triedNodes().front();
+    tab.setEvaluation(tried, {{SearchScoreKind::Centipawns, -20}, {}, SearchScore{SearchScoreKind::Mate, -3}});
+    EXPECT_EQ(tab.ratingAt(tried), MoveRating::Book);
+
+    tempo::gui::GameTab opened = newTab();
+    tempo::gui::restoreReview(opened, tempo::gui::storedReview(tab));
+    ASSERT_TRUE(opened.review.isComplete());
+    EXPECT_EQ(opened.review.rating(4), MoveRating::Blunder);
+    EXPECT_EQ(opened.review.betterLine(2), "1... e5");
+    EXPECT_EQ(opened.ratingAt(tried), MoveRating::Book);
+    EXPECT_EQ(opened.evaluationAt(tried)->secondForWhite->value, -3);
+    // The review of another game does no harm.
+    opened = {};
+    tempo::gui::restoreReview(opened, tempo::gui::storedReview(tab));
+    EXPECT_TRUE(opened.review.isEmpty());
+}
+
+// REQ-DB-01b, REQ-DB-01d
+TEST(GuiDatabase, TheListIsSearchedAndFilledFromFiles) {
+    QTemporaryDir folder;
+    QFile file(folder.filePath("two.pgn"));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.write("[Event \"Club\"]\n[Date \"2026.12.28\"]\n[White \"Anna\"]\n[Black \"Ben\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n\n"
+               "[Event \"Club\"]\n[Date \"2026.??.??\"]\n[White \"Ben\"]\n[Black \"Carl\"]\n[Result \"1/2-1/2\"]\n\n1. d4 d5 1/2-1/2\n");
+    file.close();
+    tempo::db::GameDatabase database(folder.filePath("games.db"));
+    ASSERT_TRUE(database.open());
+    tempo::gui::DatabaseDialog dialog(database);
+    dialog.show();
+    const auto* model = dialog.findChild<tempo::gui::GameListModel*>();
+    EXPECT_EQ(model->rowCount(), 0);
+    dialog.import({file.fileName(), folder.filePath("missing.pgn")});
+    EXPECT_TRUE(dialog.isImporting());
+    ASSERT_TRUE(QTest::qWaitFor([&] { return !dialog.isImporting(); }, 5000));
+    ASSERT_EQ(model->rowCount(), 2);
+    const auto text = [&](int row, int column) { return model->data(model->index(row, column), Qt::DisplayRole).toString(); };
+    EXPECT_EQ(text(0, tempo::gui::GameListModel::Date), "28 Dec 2026");
+    EXPECT_EQ(text(1, tempo::gui::GameListModel::Date), "2026");
+    EXPECT_EQ(text(1, tempo::gui::GameListModel::Result), QString::fromUtf8("½–½"));
+
+    dialog.findChild<QLineEdit*>()->setText("carl");
+    EXPECT_TRUE(QTest::qWaitFor([&] { return model->rowCount() == 1; }, 2000));
+    dialog.findChild<QComboBox*>()->setCurrentIndex(1);
+    EXPECT_EQ(model->rowCount(), 0);
+    dialog.findChild<QComboBox*>()->setCurrentIndex(2);
+    EXPECT_EQ(model->rowCount(), 1);
+    dialog.findChild<QLineEdit*>()->clear();
+    auto board = tempo::core::standardRules().initialBoard();
+    board.makeMove(tempo::core::moveFromSan("e4", board).value());
+    dialog.findChild<QComboBox*>()->setCurrentIndex(0);
+    dialog.setPosition(board);
+    EXPECT_EQ(model->rowCount(), 1);
+    dialog.setPosition(std::nullopt);
+    EXPECT_EQ(model->rowCount(), 2);
 }
 
 // REQ-GUI-03a, REQ-GUI-03f: several games go on at once, each in its own tab.
