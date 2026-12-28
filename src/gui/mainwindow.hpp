@@ -130,6 +130,8 @@ private:
     /// A review belongs to its moves. When they change, it goes.
     void dropOutdatedReview();
     void refreshReview();
+    /// True when the game is over on this board, so that the evaluation bar shows the result.
+    bool showEnding(const tempo::core::Board& board);
     [[nodiscard]] const tempo::engine::EngineDefinition& reviewEngine() const;
     /// Asks for better moves in the place of the mistakes of one side.
     void startPractice(tempo::core::Color side);

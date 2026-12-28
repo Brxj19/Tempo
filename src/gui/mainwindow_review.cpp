@@ -149,6 +149,16 @@ void MainWindow::dropOutdatedReview() {
     clearReview(*tab_);
 }
 
+bool MainWindow::showEnding(const tempo::core::Board& board) {
+    if (finishedText(board).isEmpty()) {
+        return false;
+    }
+    const tempo::core::Color side = board.sideToMove();
+    boardStage_->evalBar()->setResult(!board.isInCheck(side) ? std::nullopt
+        : std::optional(side == tempo::core::Color::White ? tempo::core::Color::Black : tempo::core::Color::White));
+    return true;
+}
+
 void MainWindow::refreshReview() {
     const bool possible = !gameIsRunning() && !tournamentShown() && !engines_.empty();
     reviewAction_->setEnabled(possible && !tab_->reviewRunning && !tab_->state.snapshot.moves.empty());
@@ -182,8 +192,10 @@ void MainWindow::refreshReview() {
         }
         return;
     }
-    boardStage_->evalBar()->setScore(position->scoreForWhite);
     const tempo::core::Board board = displayedBoard();
+    if (!showEnding(board)) {
+        boardStage_->evalBar()->setScore(position->scoreForWhite);
+    }
     if (position->bestLine.empty()) {
         boardWidget_->showEngineMove(std::nullopt);
         engineOutputPanel_->setStatusMessage(finishedText(board));

@@ -11,6 +11,7 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QStatusBar>
 #include <QSettings>
 #include <QThread>
 #include <QTimer>
@@ -378,9 +379,11 @@ TEST(GuiMainWindow, TournamentPanelWaitsForATournament) {
     QTest::qWait(20);
     window.resizeDocks({moves}, {360}, Qt::Horizontal);
     QTest::qWait(20);
+    // With other fonts the content may need a little more.
+    const int chosen = moves->width();
     window.resize(1400, 700);
     QTest::qWait(50);
-    EXPECT_EQ(moves->width(), 360);
+    EXPECT_EQ(moves->width(), chosen);
 #else
     GTEST_SKIP() << "The window would read the settings of the person who runs the tests.";
 #endif
@@ -886,6 +889,12 @@ TEST(GuiEvalBar, ShowsTheSizeOfTheAdvantage) {
     EXPECT_EQ(bar.text(), "1.3");
     bar.setScore({SearchScoreKind::Mate, 4});
     EXPECT_EQ(bar.text(), "M4");
+    // Nobody has to find a mate that is on the board.
+    bar.setResult(Color::Black);
+    EXPECT_EQ(bar.text(), "0-1");
+    EXPECT_EQ(bar.share(), 0.0);
+    bar.setResult(std::nullopt);
+    EXPECT_EQ(bar.share(), 0.5);
     bar.clearScore();
     EXPECT_EQ(bar.text(), "");
 }
@@ -1095,7 +1104,7 @@ TEST(GuiMainWindow, OtherMovesAreVariations) {
 #endif
 }
 
-void triggerAction(const QWidget& window, const QString& text) {
+[[maybe_unused]] void triggerAction(const QWidget& window, const QString& text) {
     for (QAction* action : window.findChildren<QAction*>()) {
         if (action->text().remove("...") == text) {
             EXPECT_TRUE(action->isEnabled()) << text.toStdString();
@@ -1107,7 +1116,7 @@ void triggerAction(const QWidget& window, const QString& text) {
 }
 
 /// Presses a button of the dialog that opens next, however long that takes.
-void answerNextDialog(QWidget& window, const QString& button) {
+[[maybe_unused]] void answerNextDialog(QWidget& window, const QString& button) {
     auto* timer = new QTimer(&window);
     QObject::connect(timer, &QTimer::timeout, timer, [timer, button] {
         const QWidget* dialog = QApplication::activeModalWidget();
@@ -1127,7 +1136,7 @@ void answerNextDialog(QWidget& window, const QString& button) {
 }
 
 /// Plays these moves on the board, from the first position.
-void playOn(tempo::gui::BoardWidget& board, const std::vector<const char*>& before, const std::vector<const char*>& sans) {
+[[maybe_unused]] void playOn(tempo::gui::BoardWidget& board, const std::vector<const char*>& before, const std::vector<const char*>& sans) {
     auto position = tempo::core::standardRules().initialBoard();
     for (const char* san : before) {
         position.makeMove(tempo::core::moveFromSan(san, position).value());
@@ -1140,7 +1149,7 @@ void playOn(tempo::gui::BoardWidget& board, const std::vector<const char*>& befo
 }
 
 /// The path of a database without games. Tests that ran before in this process may have left some.
-QString emptyDatabase() {
+[[maybe_unused]] QString emptyDatabase() {
     const QString path = tempo::gui::databasePath(*tempo::engine::openSettings());
     for (const char* ending : {"", "-wal", "-shm"}) {
         QFile::remove(path + ending);
@@ -1290,6 +1299,32 @@ TEST(GuiNotes, TheDetailsOfAGameAreWrittenDown) {
             EXPECT_TRUE(save->isEnabled());
         }
     }
+}
+
+// REQ-GUI-02a, REQ-GUI-02e: the end of the game is not the end of its variations.
+TEST(GuiVariations, TheStatusFollowsTheBoard) {
+#ifdef Q_OS_LINUX
+    tempo::gui::MainWindow window;
+    window.show();
+    auto* board = window.findChild<tempo::gui::BoardStage*>()->board();
+    const auto shows = [&](const QString& text) {
+        const QList<QLabel*> labels = window.statusBar()->findChildren<QLabel*>();
+        return std::any_of(labels.begin(), labels.end(), [&](const QLabel* label) { return label->text() == text; });
+    };
+    answerNextDialog(window, "Start Game");
+    triggerAction(window, "New Game");
+    playOn(*board, {}, {"f3", "e5", "g4"});
+    QTest::qWait(100);
+    answerNextDialog(window, "Close");
+    playOn(*board, {"f3", "e5", "g4"}, {"Qh4#"});
+    ASSERT_TRUE(QTest::qWaitFor([&] { return shows("Black wins by checkmate"); }, 5000));
+    triggerAction(window, "Previous");
+    EXPECT_TRUE(shows("Black wins by checkmate"));
+    playOn(*board, {"f3", "e5", "g4"}, {"d5"});
+    EXPECT_TRUE(shows("Variation, White to move"));
+#else
+    GTEST_SKIP() << "The window would read the settings of the person who runs the tests.";
+#endif
 }
 
 // REQ-GUI-02h: what was played from a position, from the games of the database.

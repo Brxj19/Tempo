@@ -16,7 +16,7 @@ namespace {
 
 constexpr int kNewestGames = 4;
 /// Every move of the list gets it. With much less, the scores of similar moves differ by chance.
-constexpr int kScoreTimeMs = 400;
+constexpr int kScoreNodes = 400'000;
 /// Whoever steps through a game quickly doesn't start an engine at each move.
 constexpr int kScoreDelayMs = 300;
 
@@ -139,7 +139,7 @@ void MainWindow::scoreOpenings() {
     ReviewRequest request;
     request.engine = reviewEngine();
     request.startHistory = tab_->request.startPosition.history;
-    request.moveTimeMs = kScoreTimeMs;
+    request.nodes = kScoreNodes;
     const tempo::core::Board board = displayedBoard();
     const std::vector<tempo::core::Move> before = tab_->tree.movesTo(tab_->node);
     const std::vector<OpeningMove>& moves = analysisPanel_->openings()->moves()->moves();
