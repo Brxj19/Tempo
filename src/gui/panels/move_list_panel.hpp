@@ -5,6 +5,7 @@
 #include <QList>
 #include <QWidget>
 
+#include "gui/game_review.hpp"
 #include "match/game.hpp"
 
 class QAction;
@@ -15,6 +16,10 @@ class QTableWidget;
 
 namespace tempo::gui {
 
+class EvalGraph;
+
+/// The moves of the game. After a review it also has their scores, a note under each bad move, a graph
+/// and how well both sides played.
 class MoveListPanel : public QWidget {
     Q_OBJECT
 
@@ -25,13 +30,40 @@ public:
     void setNavigationActions(const QList<QAction*>& actions);
     void setMoves(const std::vector<tempo::match::MoveRecord>& moves);
     void setCurrentPly(int ply);
+    /// An empty review takes the marks away. `offer` shows the button that asks for one.
+    void setReview(const GameReview& review, bool running, bool offer);
 
 signals:
     void plySelected(int ply);
     void newGameRequested();
+    void reviewRequested();
+    void reviewStopped();
+
+protected:
+    void changeEvent(QEvent* event) override;
 
 private:
+    /// A line of the table: two moves, or the note about one.
+    struct Row {
+        int ply = 0;
+        bool note = false;
+    };
+    void updateRows();
+    void fillRow(int index);
+    void updateReviewWidgets(bool running, bool offer);
     void updateEmptyState(bool empty);
+    [[nodiscard]] QString playerSummary(tempo::core::Color color) const;
+
+    std::vector<QString> sans_;
+    std::vector<Row> rows_;
+    GameReview review_;
+    QWidget* reviewWidget_ = nullptr;
+    EvalGraph* graph_ = nullptr;
+    QLabel* whiteSummary_ = nullptr;
+    QLabel* blackSummary_ = nullptr;
+    QPushButton* reviewButton_ = nullptr;
+    QWidget* progressWidget_ = nullptr;
+    QLabel* progressLabel_ = nullptr;
 
     QLabel* emptyLabel_ = nullptr;
     QPushButton* emptyActionButton_ = nullptr;

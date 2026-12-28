@@ -8,6 +8,7 @@
 
 #include "core/move.hpp"
 #include "engine/option.hpp"
+#include "gui/game_review.hpp"
 #include "match/adjudication.hpp"
 #include "match/game.hpp"
 #include "tournament/tournament.hpp"
@@ -51,6 +52,16 @@ struct AnalysisPositionRequest {
     std::vector<tempo::core::Move> history;
 };
 
+struct ReviewRequest {
+    /// From ReviewWorker::beginNext().
+    quint64 id = 0;
+    tempo::engine::EngineDefinition engine;
+    /// The game, with nothing checked yet.
+    GameReview review;
+    /// Moves that were played before the start position.
+    std::vector<tempo::core::Move> startHistory;
+};
+
 struct EngineOutputLine {
     /// The game or the search that it belongs to, so that late lines can be told apart.
     quint64 searchId = 0;
@@ -82,6 +93,8 @@ inline void registerGuiMetaTypes() {
     qRegisterMetaType<tempo::gui::AnalysisStartRequest>("tempo::gui::AnalysisStartRequest");
     qRegisterMetaType<tempo::gui::TournamentStartRequest>("tempo::gui::TournamentStartRequest");
     qRegisterMetaType<tempo::gui::AnalysisPositionRequest>("tempo::gui::AnalysisPositionRequest");
+    qRegisterMetaType<tempo::gui::ReviewRequest>("tempo::gui::ReviewRequest");
+    qRegisterMetaType<tempo::gui::ReviewedPosition>("tempo::gui::ReviewedPosition");
     qRegisterMetaType<tempo::gui::EngineOutputLine>("tempo::gui::EngineOutputLine");
     qRegisterMetaType<tempo::gui::EngineProbeResult>("tempo::gui::EngineProbeResult");
     qRegisterMetaType<tempo::tournament::TournamentSnapshot>("tempo::tournament::TournamentSnapshot");
@@ -97,6 +110,8 @@ Q_DECLARE_METATYPE(tempo::gui::GameStateUpdate)
 Q_DECLARE_METATYPE(tempo::gui::AnalysisStartRequest)
 Q_DECLARE_METATYPE(tempo::gui::TournamentStartRequest)
 Q_DECLARE_METATYPE(tempo::gui::AnalysisPositionRequest)
+Q_DECLARE_METATYPE(tempo::gui::ReviewRequest)
+Q_DECLARE_METATYPE(tempo::gui::ReviewedPosition)
 Q_DECLARE_METATYPE(tempo::gui::EngineOutputLine)
 Q_DECLARE_METATYPE(tempo::gui::EngineProbeResult)
 Q_DECLARE_METATYPE(tempo::tournament::TournamentSnapshot)
