@@ -29,6 +29,9 @@ class QPainter;
 
 namespace tempo::gui {
 
+/// How a drawing of this colour looks on the board.
+[[nodiscard]] QColor brushFor(tempo::pgn::DrawingColor color);
+
 class BoardWidget : public QWidget {
     Q_OBJECT
 

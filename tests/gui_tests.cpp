@@ -9,6 +9,7 @@
 #include <QLabel>
 #include <QMouseEvent>
 #include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSettings>
 #include <QThread>
@@ -47,6 +48,7 @@
 #include "gui/panels/game_tab_bar.hpp"
 #include "gui/panels/move_list_panel.hpp"
 #include "gui/panels/move_text.hpp"
+#include "gui/panels/notes_panel.hpp"
 #include "gui/panels/opening_label.hpp"
 #include "gui/panels/review_panel.hpp"
 #include "gui/panels/tournament_panel.hpp"
@@ -826,6 +828,7 @@ TEST(GuiRating, MarksHaveTheNumbersOfPgnFiles) {
         EXPECT_FALSE(tempo::gui::ratingPixmap(mark, 20, 2.0).isNull());
     }
     EXPECT_EQ(tempo::gui::nagFor(MoveRating::Blunder), 4);
+    EXPECT_EQ(tempo::gui::markName(MoveRating::Inaccuracy), "Doubtful");
     EXPECT_EQ(tempo::gui::ratingFromNag(14), MoveRating::None);
 }
 
@@ -1135,10 +1138,19 @@ void playOn(tempo::gui::BoardWidget& board, const std::vector<const char*>& befo
     }
 }
 
+/// The path of a database without games. Tests that ran before in this process may have left some.
+QString emptyDatabase() {
+    const QString path = tempo::gui::databasePath(*tempo::engine::openSettings());
+    for (const char* ending : {"", "-wal", "-shm"}) {
+        QFile::remove(path + ending);
+    }
+    return path;
+}
+
 // REQ-DB-01a: a game that was played is saved by itself, and comes back with everything that was tried in it.
 TEST(GuiDatabase, GamesAreSavedAndOpenedAgain) {
 #ifdef Q_OS_LINUX
-    const QString path = tempo::gui::databasePath(*tempo::engine::openSettings());
+    const QString path = emptyDatabase();
     {
         tempo::gui::MainWindow window;
         window.show();
@@ -1193,10 +1205,90 @@ TEST(GuiDatabase, GamesAreSavedAndOpenedAgain) {
     EXPECT_FALSE(dialog->isVisible());
     const auto* moves = window.findChild<tempo::gui::MoveText*>();
     EXPECT_EQ(moves->plainText(), "1. f3 e5 2. g4 Qh4#\n2... d5");
-    QFile::remove(path);
 #else
     GTEST_SKIP() << "The window would read the settings of the person who runs the tests.";
 #endif
+}
+
+// REQ-GUI-02f: notes and marks for every move, saved with the game.
+TEST(GuiNotes, AreWrittenMarkedAndSaved) {
+#ifdef Q_OS_LINUX
+    using tempo::gui::MoveRating;
+    const QString path = emptyDatabase();
+    tempo::gui::MainWindow window;
+    window.show();
+    auto* board = window.findChild<tempo::gui::BoardStage*>()->board();
+    auto* notes = window.findChild<tempo::gui::NotesPanel*>();
+    const auto* moves = window.findChild<tempo::gui::MoveText*>();
+    ASSERT_NE(notes, nullptr);
+    window.findChild<tempo::gui::AnalysisPanel*>()->showTab(tempo::gui::AnalysisPanel::Tab::Notes);
+    playOn(*board, {}, {"e4", "e5", "Nf3"});
+    EXPECT_EQ(notes->list()->count(), 0);
+
+    notes->editor()->setPlainText("Attacks e5 {at once}");
+    triggerAction(window, "Good  !");
+    EXPECT_EQ(notes->list()->plainText(), "2. Nf3! Attacks e5 (at once)");
+    EXPECT_EQ(moves->plainText(), "1. e4 e5 2. Nf3!\nAttacks e5 (at once)");
+
+    // Every position has its own note, and a click in the list goes there.
+    triggerAction(window, "Previous");
+    EXPECT_EQ(notes->editor()->toPlainText(), "");
+    triggerAction(window, "Blunder  ??");
+    EXPECT_EQ(notes->list()->plainText(), "1... e5??\n2. Nf3! Attacks e5 (at once)");
+    triggerAction(window, "Blunder  ??");
+    EXPECT_EQ(notes->list()->count(), 1);
+    QTest::mouseClick(notes->list(), Qt::LeftButton, Qt::NoModifier, notes->list()->noteRect(0).center());
+    EXPECT_EQ(notes->editor()->toPlainText(), "Attacks e5 (at once)");
+
+    // The words stay as they are typed, also when the game is refreshed in between.
+    window.activateWindow();
+    notes->editor()->setFocus();
+    ASSERT_TRUE(QTest::qWaitFor([&] { return notes->editor()->hasFocus(); }, 2000));
+    notes->editor()->clear();
+    QTest::keyClicks(notes->editor(), "3 is a key ");
+    EXPECT_EQ(notes->editor()->toPlainText(), "3 is a key ");
+    EXPECT_EQ(notes->list()->plainText(), "2. Nf3! 3 is a key");
+
+    triggerAction(window, "Save to Database");
+    QTest::keyClicks(notes->editor(), "too");
+    QTest::keyClick(notes->editor(), Qt::Key_Escape);
+    EXPECT_FALSE(notes->editor()->hasFocus());
+    tempo::db::GameDatabase database(path);
+    ASSERT_TRUE(database.open());
+    const auto saved = [&] { return tempo::pgn::write(database.load(database.find({}, 1).front().id)->game); };
+    EXPECT_TRUE(QTest::qWaitFor([&] { return saved().find("Nf3 $1 {3 is a key too}") != std::string::npos; }, 4000)) << saved();
+    window.close();
+#else
+    GTEST_SKIP() << "The window would read the settings of the person who runs the tests.";
+#endif
+}
+
+// REQ-GUI-02f, REQ-PGN-01a: who played, when and where.
+TEST(GuiNotes, TheDetailsOfAGameAreWrittenDown) {
+    tempo::gui::GameTab tab;
+    tab.request.white.name = "Anna";
+    tab.date = "2026.12.28";
+    EXPECT_EQ(tab.tag("White"), "Anna");
+    EXPECT_EQ(tab.tag("Event"), "Casual Game");
+    EXPECT_EQ(tab.tag("Date"), "2026.12.28");
+    EXPECT_EQ(tab.tag("Result"), "*");
+    tab.setTag("Event", "Club");
+    tab.setTag("Date", " ");
+    EXPECT_EQ(tab.tag("Event"), "Club");
+    EXPECT_EQ(tab.tag("Date"), "");
+
+    const tempo::gui::GameDetailsDialog dialog({"Anna", "Ben", "1/2-1/2", "Club", "2026.12.28", "Home"}, true);
+    EXPECT_EQ(dialog.details().result, "1/2-1/2");
+    EXPECT_EQ(dialog.details().date, "2026.12.28");
+    for (QLineEdit* edit : dialog.findChildren<QLineEdit*>()) {
+        if (edit->accessibleName() == "Date") {
+            const QPushButton* save = dialog.findChildren<QPushButton*>().back();
+            edit->setText("28 December");
+            EXPECT_FALSE(save->isEnabled());
+            edit->setText("2026.??.??");
+            EXPECT_TRUE(save->isEnabled());
+        }
+    }
 }
 
 // REQ-DB-01a, REQ-GUI-02e: a review survives the database.

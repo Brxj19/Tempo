@@ -24,6 +24,10 @@ namespace tempo::gui {
 class GameWorker;
 class ReviewWorker;
 
+/// How a game that was played in Tempo is written down, until the user changes it.
+inline constexpr const char* kDefaultEvent = "Casual Game";
+inline constexpr const char* kDefaultSite = "Tempo";
+
 /// Everything that belongs to one game of the window. The window shows one tab at a time, and the games of
 /// the others go on: each one has its own worker with its own engines and clocks.
 struct GameTab {
@@ -84,6 +88,12 @@ struct GameTab {
     ReviewWorker* reviewWorker = nullptr;
 
     void syncTree();
+    /// The mark that the user gave this move, or none.
+    [[nodiscard]] MoveRating markAt(int marked) const;
+    void setMark(int marked, MoveRating mark);
+    /// "Event", "Date" and so on, as they are written to a PGN file. Empty when nobody knows.
+    [[nodiscard]] QString tag(const char* name) const;
+    void setTag(const char* name, const QString& value);
     void setEvaluation(int evaluated, const ReviewedPosition& position);
     [[nodiscard]] const ReviewedPosition* evaluationAt(int evaluated) const;
     /// The engine's rating of the move that leads to this position.

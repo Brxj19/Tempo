@@ -16,6 +16,7 @@ namespace tempo::gui {
 
 class EngineOutputPanel;
 class MoveListPanel;
+class NotesPanel;
 class OpeningLabel;
 class ReviewPanel;
 
@@ -25,13 +26,14 @@ class AnalysisPanel : public QWidget {
     Q_OBJECT
 
 public:
-    enum class Tab { Analysis, Review };
+    enum class Tab { Analysis, Review, Notes };
 
     explicit AnalysisPanel(QWidget* parent = nullptr);
 
     [[nodiscard]] EngineOutputPanel* engine() const;
     [[nodiscard]] MoveListPanel* moves() const;
     [[nodiscard]] ReviewPanel* review() const;
+    [[nodiscard]] NotesPanel* notes() const;
 
     void setNavigationActions(const QList<QAction*>& actions);
     /// `node` is the shown position.
@@ -57,6 +59,7 @@ private:
     EngineOutputPanel* engine_ = nullptr;
     MoveListPanel* moves_ = nullptr;
     ReviewPanel* review_ = nullptr;
+    NotesPanel* notes_ = nullptr;
     QHBoxLayout* navigation_ = nullptr;
 };
 

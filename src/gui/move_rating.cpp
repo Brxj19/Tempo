@@ -32,7 +32,7 @@ constexpr std::array<int, 7> kPieceValues{0, 1, 3, 3, 5, 9, 100};
 
 /// PGN numbers: $1 is "!", $2 "?", $3 "!!", $4 "??", $5 "!?" and $6 "?!".
 constexpr std::array<MoveRating, 7> kNags{
-    MoveRating::None, MoveRating::Good, MoveRating::Mistake, MoveRating::Brilliant,
+    MoveRating::None, MoveRating::Great, MoveRating::Mistake, MoveRating::Brilliant,
     MoveRating::Blunder, MoveRating::Interesting, MoveRating::Inaccuracy};
 
 int valueOf(PieceType type) {
@@ -190,6 +190,14 @@ QString ratingName(MoveRating rating) {
     case MoveRating::None: break;
     }
     return {};
+}
+
+QString markName(MoveRating mark) {
+    switch (mark) {
+    case MoveRating::Great: return QStringLiteral("Good");
+    case MoveRating::Inaccuracy: return QStringLiteral("Doubtful");
+    default: return ratingName(mark);
+    }
 }
 
 QString ratingMark(MoveRating rating) {

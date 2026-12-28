@@ -92,6 +92,8 @@ tempo::pgn::DrawingColor drawingColor(Qt::KeyboardModifiers modifiers) {
     return second ? tempo::pgn::DrawingColor::Blue : tempo::pgn::DrawingColor::Green;
 }
 
+}  // namespace
+
 QColor brushFor(tempo::pgn::DrawingColor color) {
     switch (color) {
     case tempo::pgn::DrawingColor::Red: return QColor(255, 77, 77, 190);
@@ -101,8 +103,6 @@ QColor brushFor(tempo::pgn::DrawingColor color) {
     }
     return QColor(53, 199, 89, 190);
 }
-
-}  // namespace
 
 BoardWidget::BoardWidget(QWidget* parent)
     : QWidget(parent),

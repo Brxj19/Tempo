@@ -55,6 +55,7 @@
 #include "gui/panels/engine_output_panel.hpp"
 #include "gui/panels/game_tab_bar.hpp"
 #include "gui/panels/move_list_panel.hpp"
+#include "gui/panels/notes_panel.hpp"
 #include "gui/panels/practice_card.hpp"
 #include "gui/panels/tournament_panel.hpp"
 #include "gui/review_worker.hpp"
@@ -406,6 +407,15 @@ void MainWindow::createMenus() {
     gameMenu->addAction(stopTournamentAction_);
     gameMenu->addSeparator();
     gameMenu->addAction(reviewAction_);
+    auto* markMenu = gameMenu->addMenu("Mark Move");
+    for (std::size_t index = 0; index < std::size(kUserMarks); ++index) {
+        const MoveRating mark = kUserMarks[index];
+        QAction* action = markMenu->addAction(markName(mark) + QStringLiteral("  ") + ratingMark(mark));
+        // A key of one letter goes to the text field that has the focus first, so notes can have numbers.
+        action->setShortcut(QKeySequence(Qt::Key_1 + static_cast<int>(index)));
+        connect(action, &QAction::triggered, this, [this, mark]() { toggleMark(mark); });
+        markActions_.push_back(action);
+    }
 
     auto* enginesMenu = menuBar()->addMenu("&Engines");
     enginesMenu->addAction(engineManagerAction_);
@@ -538,6 +548,14 @@ void MainWindow::createDocks() {
     connect(reviewPanel, &ReviewPanel::reviewRequested, this, &MainWindow::startReview);
     connect(reviewPanel, &ReviewPanel::reviewStopped, this, &MainWindow::stopReview);
     connect(reviewPanel, &ReviewPanel::practiceRequested, this, &MainWindow::startPractice);
+    NotesPanel* notes = analysisPanel_->notes();
+    connect(notes, &NotesPanel::wordsChanged, this, &MainWindow::writeNote);
+    connect(notes, &NotesPanel::markToggled, this, &MainWindow::toggleMark);
+    connect(notes, &NotesPanel::nodeSelected, this, &MainWindow::showNode);
+    connect(notes, &NotesPanel::drawingsCleared, boardWidget_, &BoardWidget::clearDrawingOverlay);
+    connect(notes, &NotesPanel::writingEnded, boardWidget_, qOverload<>(&QWidget::setFocus));
+    connect(notes, &NotesPanel::editDetailsRequested, this, &MainWindow::editGameDetails);
+    connect(notes, &NotesPanel::saveRequested, saveToDatabaseAction_, &QAction::trigger);
     PracticeCard* practiceCard = moveListPanel_->practiceCard();
     connect(practiceCard, &PracticeCard::hintRequested, this, [this]() {
         tab_->practice->giveHint();
@@ -763,6 +781,7 @@ void MainWindow::showShortcutsOverlay() {
         }
         form->addRow(action->shortcut().toString(QKeySequence::NativeText), new QLabel(action->text(), dialog));
     }
+    form->addRow("1 to 6", new QLabel("Mark the shown move, from brilliant to blunder", dialog));
     form->addRow("Shift + Arrow", new QLabel("Move the board keyboard focus square", dialog));
     form->addRow("Enter / Space", new QLabel("Select the focused square or play the focused move", dialog));
     form->addRow("Esc", new QLabel("Clear the current board selection", dialog));
@@ -1396,9 +1415,11 @@ void MainWindow::rememberDrawings() {
     const auto key = std::make_pair(tab_->tree.node(tab_->node).ply, displayedBoard().zobrist());
     if (boardWidget_->drawings().empty()) {
         tab_->drawings.erase(key);
+        refreshNotes();
         return;
     }
     tab_->drawings.insert_or_assign(key, boardWidget_->drawings());
+    refreshNotes();
     if (!preferences_.drawingHintSeen) {
         preferences_.drawingHintSeen = true;
         savePreferences(*settings_, preferences_);

@@ -1,5 +1,7 @@
 #include "gui/game_tab.hpp"
 
+#include <algorithm>
+
 #include "core/variant.hpp"
 
 namespace tempo::gui {
@@ -60,13 +62,63 @@ MoveRating GameTab::ratingAt(int rated) const {
     return found == evaluations.end() || evaluationAt(rated) == nullptr ? MoveRating::None : found->second.rating;
 }
 
-MoveRating GameTab::shownRatingAt(int rated) const {
-    for (const int nag : tree.node(rated).nags) {
+MoveRating GameTab::markAt(int marked) const {
+    for (const int nag : tree.node(marked).nags) {
         if (const MoveRating mark = ratingFromNag(nag); mark != MoveRating::None) {
             return mark;
         }
     }
-    return ratingAt(rated);
+    return MoveRating::None;
+}
+
+void GameTab::setMark(int marked, MoveRating mark) {
+    // Other numbers, such as $14 for a slightly better position, stay.
+    std::vector<int> nags = tree.node(marked).nags;
+    nags.erase(std::remove_if(nags.begin(), nags.end(),
+        [](int nag) { return ratingFromNag(nag) != MoveRating::None; }), nags.end());
+    if (mark != MoveRating::None) {
+        nags.insert(nags.begin(), nagFor(mark));
+    }
+    tree.setNags(marked, std::move(nags));
+}
+
+QString GameTab::tag(const char* name) const {
+    const QLatin1String wanted(name);
+    if (wanted == QLatin1String("White")) {
+        return QString::fromStdString(request.white.name);
+    }
+    if (wanted == QLatin1String("Black")) {
+        return QString::fromStdString(request.black.name);
+    }
+    if (wanted == QLatin1String("Result")) {
+        return QString::fromStdString(tempo::match::resultToPgn(state.snapshot.result));
+    }
+    std::optional<std::string> value = tempo::pgn::findTagValue(editedTags, name);
+    if (!value.has_value() && importedGame.has_value()) {
+        value = tempo::pgn::findTagValue(importedGame->tags, name);
+    } else if (!value.has_value()) {
+        value = wanted == QLatin1String("Date") ? date
+            : wanted == QLatin1String("Event") ? kDefaultEvent
+            : wanted == QLatin1String("Site") ? kDefaultSite : std::string();
+    }
+    return !value.has_value() || *value == "?" || *value == "????.??.??" ? QString() : QString::fromStdString(*value);
+}
+
+void GameTab::setTag(const char* name, const QString& value) {
+    const std::string text = value.trimmed().isEmpty()
+        ? (QLatin1String(name) == QLatin1String("Date") ? "????.??.??" : "?") : value.trimmed().toStdString();
+    const auto known = std::find_if(editedTags.begin(), editedTags.end(),
+        [&](const tempo::pgn::TagPair& pair) { return pair.name == name; });
+    if (known == editedTags.end()) {
+        editedTags.push_back({name, text});
+    } else {
+        known->value = text;
+    }
+}
+
+MoveRating GameTab::shownRatingAt(int rated) const {
+    const MoveRating mark = markAt(rated);
+    return mark == MoveRating::None ? ratingAt(rated) : mark;
 }
 
 std::map<int, MoveRating> GameTab::ratings() const {

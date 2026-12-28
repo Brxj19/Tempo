@@ -5,6 +5,7 @@
 #include <QAction>
 #include <QTimer>
 
+#include "gui/board/board_widget.hpp"
 #include "gui/dialogs/database_dialog.hpp"
 #include "gui/settings.hpp"
 #include "gui/stored_review.hpp"
@@ -132,6 +133,8 @@ void MainWindow::openStoredGame(qint64 id) {
     tab_->databaseId = id;
     restoreReview(*tab_, stored->review);
     refreshView();
+    activateWindow();
+    boardWidget_->setFocus();
 }
 
 }  // namespace tempo::gui

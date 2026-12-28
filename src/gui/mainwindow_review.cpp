@@ -162,6 +162,7 @@ void MainWindow::refreshReview() {
         QString::fromStdString(tab_->request.white.name), QString::fromStdString(tab_->request.black.name));
     reviewPanel->setReview(tab_->review, progress, offer);
     reviewPanel->setCurrentPly(tab_->tree.node(tab_->tree.gameNodeBefore(tab_->node)).ply);
+    refreshNotes();
     // No engine helps while a game runs.
     boardWidget_->setMoveRating(gameIsRunning() ? MoveRating::None : tab_->shownRatingAt(tab_->node));
 

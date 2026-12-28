@@ -10,6 +10,7 @@
 #include "core/board.hpp"
 #include "db/game_database.hpp"
 #include "engine/option.hpp"
+#include "gui/dialogs/game_details_dialog.hpp"
 #include "gui/game_tab.hpp"
 #include "gui/settings.hpp"
 #include "gui/sound_player.hpp"
@@ -42,6 +43,8 @@ class TournamentWorker;
 
 /// The result of a position that ends the game by the rules.
 [[nodiscard]] tempo::match::GameResult mapBoardResult(tempo::core::GameResult result);
+/// The result of a PGN file, such as "1-0".
+[[nodiscard]] tempo::match::GameResult resultFromToken(const std::string& token);
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -161,6 +164,13 @@ private:
     [[nodiscard]] tempo::pgn::ImportedGame gameOf(const GameTab& tab) const;
     void rememberDrawings();
     [[nodiscard]] static std::vector<tempo::pgn::Drawing> drawingsAt(const GameTab& tab, int node);
+    [[nodiscard]] bool canWriteNotes() const;
+    void writeNote(int node, const QString& words);
+    /// Gives the shown move this mark, or takes it away when the move has it.
+    void toggleMark(MoveRating mark);
+    void editGameDetails();
+    [[nodiscard]] GameDetails gameDetails() const;
+    void refreshNotes();
     void openDatabase();
     /// Saves a game that was played here, or the changes to a game that is in the database.
     void storeGame(GameTab& tab);
@@ -256,6 +266,8 @@ private:
     QAction* closeTabAction_ = nullptr;
     QAction* nextTabAction_ = nullptr;
     QAction* previousTabAction_ = nullptr;
+    /// One for each of the user's marks, with the keys 1 to 6.
+    std::vector<QAction*> markActions_;
     QMenu* viewMenu_ = nullptr;
     SoundPlayer soundPlayer_;
 };

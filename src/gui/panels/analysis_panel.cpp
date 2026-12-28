@@ -10,6 +10,7 @@
 
 #include "gui/panels/engine_output_panel.hpp"
 #include "gui/panels/move_list_panel.hpp"
+#include "gui/panels/notes_panel.hpp"
 #include "gui/panels/opening_label.hpp"
 #include "gui/panels/review_panel.hpp"
 
@@ -48,12 +49,14 @@ AnalysisPanel::AnalysisPanel(QWidget* parent) : QWidget(parent) {
     engine_ = new EngineOutputPanel(game);
     moves_ = new MoveListPanel(game);
     review_ = new ReviewPanel(pages_);
+    notes_ = new NotesPanel(pages_);
     const auto add = [&](const QString& name, QWidget* page) {
         tabs_->addTab(name);
         pages_->addWidget(page);
     };
     add(QStringLiteral("Analysis"), game);
     add(QStringLiteral("Review"), review_);
+    add(QStringLiteral("Notes"), notes_);
     connect(tabs_, &QTabBar::currentChanged, this, [this](int index) {
         pages_->setCurrentIndex(index);
         emit tabChanged();
@@ -75,6 +78,10 @@ MoveListPanel* AnalysisPanel::moves() const {
 
 ReviewPanel* AnalysisPanel::review() const {
     return review_;
+}
+
+NotesPanel* AnalysisPanel::notes() const {
+    return notes_;
 }
 
 void AnalysisPanel::setNavigationActions(const QList<QAction*>& actions) {

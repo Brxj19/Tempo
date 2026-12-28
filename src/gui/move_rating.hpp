@@ -34,7 +34,7 @@ constexpr MoveRating kEngineRatings[] = {
 
 /// The marks that a user gives with the keys 1 to 6.
 constexpr MoveRating kUserMarks[] = {
-    MoveRating::Brilliant, MoveRating::Good, MoveRating::Interesting,
+    MoveRating::Brilliant, MoveRating::Great, MoveRating::Interesting,
     MoveRating::Inaccuracy, MoveRating::Mistake, MoveRating::Blunder};
 
 /// What the engine says about one position of a game.
@@ -72,6 +72,8 @@ struct MoveToRate {
 [[nodiscard]] bool isBad(MoveRating rating);
 /// "Mistake"
 [[nodiscard]] QString ratingName(MoveRating rating);
+/// "Good" for "!" and "Doubtful" for "?!", as chess books call the marks that a person gives.
+[[nodiscard]] QString markName(MoveRating mark);
 /// "?!", "?", "??", "!" or "!!", or nothing for a rating without a sign of its own.
 [[nodiscard]] QString ratingMark(MoveRating rating);
 

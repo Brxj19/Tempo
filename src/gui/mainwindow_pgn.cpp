@@ -33,6 +33,8 @@ QString gameTitle(const tempo::pgn::ImportedGame& game, std::size_t number) {
         .arg(text("White", "White"), text("Black", "Black"), QString::fromStdString(game.resultToken), text("Date", ""));
 }
 
+}  // namespace
+
 tempo::match::GameResult resultFromToken(const std::string& token) {
     using tempo::match::GameOutcome;
     using tempo::match::GameTermination;
@@ -47,8 +49,6 @@ tempo::match::GameResult resultFromToken(const std::string& token) {
     }
     return {};
 }
-
-}  // namespace
 
 void MainWindow::openPgn() {
     const QString path = QFileDialog::getOpenFileName(this, "Open PGN", {}, "PGN Files (*.pgn);;All Files (*)");
@@ -164,8 +164,8 @@ tempo::pgn::ImportedGame MainWindow::gameOf(const GameTab& tab) const {
     options.includeAnnotations = true;
     options.includeTimeAnnotations = false;
     options.includeClocks = true;
-    options.event = "Casual Game";
-    options.site = "Tempo";
+    options.event = kDefaultEvent;
+    options.site = kDefaultSite;
     options.dateOverride = tab.date;
     const auto withEditedTags = [&](tempo::pgn::ImportedGame game) {
         for (const tempo::pgn::TagPair& edited : tab.editedTags) {

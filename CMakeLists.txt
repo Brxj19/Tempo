@@ -145,6 +145,7 @@ add_library(tempo_gui_lib STATIC
   src/gui/chess_text.cpp
   src/gui/chess_text.hpp
   src/gui/mainwindow_database.cpp
+  src/gui/mainwindow_notes.cpp
   src/gui/mainwindow_pgn.cpp
   src/gui/import_worker.cpp
   src/gui/import_worker.hpp
@@ -199,6 +200,8 @@ add_library(tempo_gui_lib STATIC
   src/gui/panels/move_list_panel.hpp
   src/gui/panels/move_text.cpp
   src/gui/panels/move_text.hpp
+  src/gui/panels/notes_panel.cpp
+  src/gui/panels/notes_panel.hpp
   src/gui/panels/opening_label.cpp
   src/gui/panels/opening_label.hpp
   src/gui/panels/practice_card.cpp
@@ -211,6 +214,8 @@ add_library(tempo_gui_lib STATIC
   src/gui/dialogs/database_dialog.hpp
   src/gui/dialogs/engine_manager_dialog.cpp
   src/gui/dialogs/engine_manager_dialog.hpp
+  src/gui/dialogs/game_details_dialog.cpp
+  src/gui/dialogs/game_details_dialog.hpp
   src/gui/dialogs/new_game_dialog.cpp
   src/gui/dialogs/new_game_dialog.hpp
   src/gui/dialogs/new_tournament_dialog.cpp
