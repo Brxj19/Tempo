@@ -25,8 +25,8 @@ public slots:
 signals:
     /// `done` is the part of all files together, from 0 to 1.
     void progressed(int added, double done);
-    /// `report` says in words how it went. `failed` when not all files could be read.
-    void finished(const QString& report, bool failed);
+    /// `report` says in a few words how it went, and `problems` has a line for each file that made trouble.
+    void finished(const QString& report, const QStringList& problems);
 
 private:
     QString databasePath_;

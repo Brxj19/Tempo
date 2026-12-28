@@ -137,6 +137,8 @@ MainWindow::MainWindow(QWidget* parent)
     modeLabel_ = new QLabel(this);
     modeLabel_->setProperty("tempoRole", "muted");
     stateLabel_ = new QLabel(this);
+    // The reason why a game ended can be a long message of an engine.
+    stateLabel_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     stateLabel_->setContentsMargins(8, 0, 0, 0);
     statusBar()->addWidget(stateLabel_, 1);
     statusBar()->addPermanentWidget(modeLabel_);

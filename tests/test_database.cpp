@@ -165,6 +165,26 @@ TEST_F(DatabaseTest, ImportsAFileOnlyOnce) {
 }
 
 // NFR-04: a large file can be stopped, and what was read stays.
+// REQ-DB-01a, REQ-DB-01d: many programs leave out what they don't know.
+TEST_F(DatabaseTest, GamesWithoutTagsAreGamesToo) {
+    const QString path = folder.filePath("bare.pgn");
+    QFile file(path);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.write("[Event \"?\"]\n[White \"Anna\"]\n[Black \"TCE\"]\n[Result \"0-1\"]\n\n1. e4 e5 0-1\n\n"
+               "[White \"Anna\"]\n[Result \"*\"]\n\n1. a3 h6 2. a4 h5 *\n");
+    file.close();
+    QString error;
+    const auto progress = importPgn(database, path, [](const ImportProgress&) { return true; }, &error);
+    ASSERT_TRUE(progress.has_value()) << error.toStdString();
+    EXPECT_EQ(progress->added, 2);
+    const auto found = database.find({}, 10);
+    ASSERT_EQ(found.size(), 2U);
+    EXPECT_EQ(found[0].event, "");
+    const auto stored = database.load(found[0].id);
+    ASSERT_TRUE(stored.has_value());
+    EXPECT_TRUE(database.update(found[0].id, stored->game, {})) << database.error().toStdString();
+}
+
 TEST_F(DatabaseTest, AnImportCanBeStopped) {
     const QString path = folder.filePath("large.pgn");
     QFile file(path);

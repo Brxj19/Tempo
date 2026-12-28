@@ -32,7 +32,7 @@ void ImportWorker::stop() {
 void ImportWorker::import(const QStringList& files) {
     tempo::db::GameDatabase database(databasePath_);
     if (!database.open()) {
-        emit finished(QStringLiteral("The database can't be opened: ") + database.error(), true);
+        emit finished(QStringLiteral("The database can't be opened."), {database.error()});
         return;
     }
     qint64 size = 0;
@@ -63,8 +63,11 @@ void ImportWorker::import(const QStringList& files) {
         }
     }
     QStringList parts{stopped_ ? QStringLiteral("Stopped.") + ' ' + importReport(total) : importReport(total)};
-    parts += problems;
-    emit finished(parts.join(' '), !problems.isEmpty());
+    if (!problems.isEmpty()) {
+        parts.push_back(problems.size() == 1 ? QStringLiteral("1 file could not be read.")
+                                             : QStringLiteral("%1 files could not be read.").arg(problems.size()));
+    }
+    emit finished(parts.join(' '), problems);
 }
 
 }  // namespace tempo::gui
