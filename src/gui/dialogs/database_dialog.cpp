@@ -27,6 +27,8 @@ namespace {
 constexpr int kPageSize = 200;
 /// A search starts when the user stops typing.
 constexpr int kTypingPauseMs = 200;
+/// More would make the message higher than a small screen.
+constexpr int kShownProblems = 8;
 constexpr int kProgressSteps = 1000;
 
 }  // namespace
@@ -244,8 +246,14 @@ DatabaseDialog::DatabaseDialog(tempo::db::GameDatabase& database, QWidget* paren
     deleteButton_->setAutoDefault(false);
     countLabel_ = new QLabel(this);
     countLabel_->setProperty("tempoRole", "secondary");
+    keepInWindow(countLabel_);
+    problemsButton_ = new QPushButton(QStringLiteral("What went wrong?"), this);
+    problemsButton_->setAutoDefault(false);
+    problemsButton_->hide();
+    connect(problemsButton_, &QPushButton::clicked, this, &DatabaseDialog::showProblems);
     buttons->addWidget(importButton_);
     buttons->addWidget(countLabel_, 1);
+    buttons->addWidget(problemsButton_);
     buttons->addWidget(deleteButton_);
     buttons->addWidget(openButton_);
     layout->addLayout(buttons);
@@ -377,6 +385,7 @@ void DatabaseDialog::import(QStringList files) {
     connect(importWorker_, &ImportWorker::finished, this, &DatabaseDialog::showReport);
     connect(importThread_, &QThread::started, importWorker_, [worker = importWorker_, files]() { worker->import(files); });
     importButton_->setText(QStringLiteral("Stop"));
+    problemsButton_->hide();
     showProgress(0, 0.0);
     progress_->show();
     importThread_->start();
@@ -387,7 +396,7 @@ void DatabaseDialog::showProgress(int added, double done) {
     countLabel_->setText(QStringLiteral("Importing... %1 games added").arg(QLocale::c().toString(added)));
 }
 
-void DatabaseDialog::showReport(const QString& report, bool failed) {
+void DatabaseDialog::showReport(const QString& report, const QStringList& problems) {
     importThread_->quit();
     importThread_->wait();
     importThread_->deleteLater();
@@ -396,8 +405,20 @@ void DatabaseDialog::showReport(const QString& report, bool failed) {
     progress_->hide();
     refresh();
     countLabel_->setText(report);
-    countLabel_->setToolTip(failed ? report : QString());
+    problems_ = problems;
+    problemsButton_->setVisible(!problems.isEmpty());
     emit gamesImported();
+}
+
+void DatabaseDialog::showProblems() {
+    QMessageBox box(QMessageBox::Warning, QStringLiteral("Import PGN Files"),
+        QStringLiteral("These files could not be imported completely:"), QMessageBox::Ok, this);
+    QString text = problems_.mid(0, kShownProblems).join(QStringLiteral("\n\n"));
+    if (problems_.size() > kShownProblems) {
+        text += QStringLiteral("\n\nAnd %1 more.").arg(problems_.size() - kShownProblems);
+    }
+    box.setInformativeText(text);
+    box.exec();
 }
 
 }  // namespace tempo::gui

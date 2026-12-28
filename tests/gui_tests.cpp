@@ -1483,6 +1483,34 @@ TEST(GuiDatabase, TheListIsSearchedAndFilledFromFiles) {
     EXPECT_EQ(model->rowCount(), 2);
 }
 
+// REQ-DB-01d: however many files make trouble, the window keeps its size.
+TEST(GuiDatabase, AReportNeverMakesTheWindowWider) {
+    QTemporaryDir folder;
+    tempo::db::GameDatabase database(folder.filePath("games.db"));
+    ASSERT_TRUE(database.open());
+    tempo::gui::DatabaseDialog dialog(database);
+    dialog.show();
+    QTest::qWait(20);
+    const int width = dialog.width();
+    QStringList files;
+    for (int number = 0; number < 30; ++number) {
+        files.push_back(folder.filePath(QString("a_file_with_a_long_name_that_is_not_there_%1.pgn").arg(number)));
+    }
+    dialog.import(files);
+    ASSERT_TRUE(QTest::qWaitFor([&] { return !dialog.isImporting(); }, 5000));
+    QTest::qWait(20);
+    EXPECT_EQ(dialog.width(), width);
+    EXPECT_LE(dialog.minimumSizeHint().width(), width);
+    QPushButton* details = nullptr;
+    for (QPushButton* button : dialog.findChildren<QPushButton*>()) {
+        details = button->text() == "What went wrong?" ? button : details;
+    }
+    ASSERT_NE(details, nullptr);
+    EXPECT_TRUE(details->isVisible());
+    answerNextDialog(dialog, "OK");
+    details->click();
+}
+
 // REQ-GUI-03a, REQ-GUI-03f: several games go on at once, each in its own tab.
 TEST(GuiMainWindow, EveryGameHasItsOwnTab) {
 #ifdef Q_OS_LINUX

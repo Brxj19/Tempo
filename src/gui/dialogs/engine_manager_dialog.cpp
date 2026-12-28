@@ -95,6 +95,9 @@ public:
         detectedNameLabel_ = new QLabel(QString::fromStdString(definition.detectedName), this);
         detectedAuthorLabel_ = new QLabel(QString::fromStdString(definition.detectedAuthor), this);
         probeStatusLabel_ = new QLabel(this);
+        for (QLabel* label : {detectedNameLabel_, detectedAuthorLabel_, probeStatusLabel_}) {
+            keepInWindow(label);
+        }
         probeButton_ = new QPushButton("Test Launch", this);
 
         optionLayout_ = new QFormLayout;

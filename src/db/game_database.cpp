@@ -170,7 +170,9 @@ bool run(QSqlQuery& query, const QString& text, const QVariantList& values = {})
         return false;
     }
     for (const QVariant& value : values) {
-        query.addBindValue(value);
+        // Qt writes a text that was never set, such as an event that nobody knows, as NULL.
+        const bool noText = value.typeId() == QMetaType::QString && value.toString().isNull();
+        query.addBindValue(noText ? QVariant(QStringLiteral("")) : value);
     }
     return query.exec();
 }

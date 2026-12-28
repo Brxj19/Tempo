@@ -77,7 +77,8 @@ private:
     void openSelected();
     void deleteSelected();
     void showProgress(int added, double done);
-    void showReport(const QString& report, bool failed);
+    void showReport(const QString& report, const QStringList& problems);
+    void showProblems();
     [[nodiscard]] std::vector<qint64> selectedGames() const;
 
     tempo::db::GameDatabase& database_;
@@ -90,6 +91,9 @@ private:
     QTableView* table_ = nullptr;
     QLabel* emptyLabel_ = nullptr;
     QLabel* countLabel_ = nullptr;
+    /// Tells what went wrong with the files of the last import.
+    QPushButton* problemsButton_ = nullptr;
+    QStringList problems_;
     QProgressBar* progress_ = nullptr;
     QPushButton* importButton_ = nullptr;
     QPushButton* deleteButton_ = nullptr;

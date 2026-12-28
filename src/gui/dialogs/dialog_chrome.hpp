@@ -134,6 +134,15 @@ inline void polishDialogControls(QWidget* root) {
     alignFormLabels(root);
 }
 
+/// For a label with a text of any length, such as an error or a path: it wraps, and never makes its window wider.
+inline void keepInWindow(QLabel* label) {
+    label->setWordWrap(true);
+    label->setTextFormat(Qt::PlainText);
+    QSizePolicy policy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    policy.setHeightForWidth(true);
+    label->setSizePolicy(policy);
+}
+
 inline void fitDialogToScreen(QDialog* dialog, const QSize& preferredSize) {
     dialog->setSizeGripEnabled(true);
     QScreen* screen = dialog->screen();
