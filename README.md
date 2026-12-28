@@ -6,9 +6,11 @@ Tempo is a C++17 / Qt 6 chess GUI, engine host, and tournament runner.
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DTEMPO_BUILD_TESTS=ON
-cmake --build build --parallel
+cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure
 ```
+
+Keep a number after `--parallel`, and use 2 or 3 with 8 GB of memory: without one, all files are compiled at once, which can freeze the computer.
 
 ## Terminal App
 

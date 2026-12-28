@@ -65,7 +65,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DTEMPO_BUILD_TESTS=ON
 ### Build
 
 ```bash
-cmake --build build --parallel
+cmake --build build --parallel 4
 ```
 
 ### Run tests
@@ -84,7 +84,7 @@ ctest --test-dir build --output-on-failure
 
 ```bash
 cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DTEMPO_BUILD_TESTS=ON
-cmake --build build-release --parallel
+cmake --build build-release --parallel 4
 ctest --test-dir build-release --output-on-failure
 ```
 
@@ -200,7 +200,7 @@ Do not duplicate the full SRS into code comments. Instead, cite requirement IDs.
 Run, when applicable:
 
 ```bash
-cmake --build build --parallel
+cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure
 ```
 

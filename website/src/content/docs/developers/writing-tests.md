@@ -16,7 +16,7 @@ Build with tests enabled.
 ## Basic example
 
 ```bash
-cmake --build build --target tempo_tests --parallel
+cmake --build build --target tempo_tests --parallel 4
 ./build/tempo_tests --gtest_filter='*Tournament*:*Stats*:*Cli*'
 ```
 

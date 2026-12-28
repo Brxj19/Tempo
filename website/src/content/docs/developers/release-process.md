@@ -17,7 +17,7 @@ Start from a clean `main` branch.
 
 ```bash
 cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DTEMPO_BUILD_TESTS=ON
-cmake --build build-release --parallel
+cmake --build build-release --parallel 4
 ctest --test-dir build-release --output-on-failure
 cd website
 npm run generate:screenshots
