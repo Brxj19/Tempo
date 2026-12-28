@@ -20,7 +20,8 @@ public:
     void stop();
 
 public slots:
-    void import(const QStringList& files);
+    /// Folders stand for all PGN files in them and in the folders inside.
+    void import(const QStringList& filesAndFolders);
 
 signals:
     /// `done` is the part of all files together, from 0 to 1.

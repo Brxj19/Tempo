@@ -10,6 +10,7 @@
 #include <QSaveFile>
 #include <QSettings>
 
+#include "gui/dialogs/save_pgn_dialog.hpp"
 #include "gui/panels/engine_output_panel.hpp"
 #include "pgn/pgn.hpp"
 
@@ -142,12 +143,9 @@ void MainWindow::exportPgn() {
     // Taken before the question for the file, because the game goes on meanwhile.
     const std::string text = tempo::pgn::write(gameOf(*tab_));
 
-    QString path = QFileDialog::getSaveFileName(this, "Export PGN", {}, "PGN Files (*.pgn)");
+    const QString path = askForPgnPath(this, "Export PGN");
     if (path.isEmpty()) {
         return;
-    }
-    if (!path.contains('.')) {
-        path += ".pgn";
     }
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text) ||

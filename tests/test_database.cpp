@@ -1,6 +1,7 @@
 #include <string>
 #include <vector>
 
+#include <QBuffer>
 #include <QFile>
 #include <QTemporaryDir>
 
@@ -164,7 +165,37 @@ TEST_F(DatabaseTest, ImportsAFileOnlyOnce) {
     EXPECT_FALSE(error.isEmpty());
 }
 
-// NFR-04: a large file can be stopped, and what was read stays.
+// REQ-DB-01e: what is exported can be imported again, with everything in it.
+TEST_F(DatabaseTest, ExportsGamesInTheOrderOfTheList) {
+    std::vector<qint64> ids;
+    for (const std::string& text : {kItalian, kTwoKnights, kSicilian}) {
+        ids.push_back(database.add(gameOf(text)).value());
+    }
+    QBuffer all;
+    ASSERT_TRUE(all.open(QIODevice::WriteOnly));
+    EXPECT_EQ(database.writePgn(GameFilter{}, all), 3);
+    const auto file = tempo::pgn::readFile(all.data().toStdString());
+    EXPECT_TRUE(file.problems.empty());
+    ASSERT_EQ(file.games.size(), 3U);
+    EXPECT_EQ(tempo::pgn::write(file.games[0]), tempo::pgn::write(gameOf(kItalian)));
+    EXPECT_EQ(tempo::pgn::write(file.games[1]), tempo::pgn::write(gameOf(kTwoKnights)));
+    EXPECT_TRUE(all.data().contains("{quiet}"));
+
+    QBuffer draws;
+    ASSERT_TRUE(draws.open(QIODevice::WriteOnly));
+    GameFilter filter;
+    filter.result = "1/2-1/2";
+    EXPECT_EQ(database.writePgn(filter, draws), 1);
+    QBuffer chosen;
+    ASSERT_TRUE(chosen.open(QIODevice::WriteOnly));
+    EXPECT_EQ(database.writePgn(std::vector<qint64>{ids[2]}, chosen), 1);
+    EXPECT_EQ(chosen.data(), draws.data());
+
+    QBuffer closed;
+    EXPECT_FALSE(database.writePgn(GameFilter{}, closed).has_value());
+    EXPECT_FALSE(database.error().isEmpty());
+}
+
 // REQ-DB-01a, REQ-DB-01d: many programs leave out what they don't know.
 TEST_F(DatabaseTest, GamesWithoutTagsAreGamesToo) {
     const QString path = folder.filePath("bare.pgn");
@@ -185,6 +216,7 @@ TEST_F(DatabaseTest, GamesWithoutTagsAreGamesToo) {
     EXPECT_TRUE(database.update(found[0].id, stored->game, {})) << database.error().toStdString();
 }
 
+// NFR-04: a large file can be stopped, and what was read stays.
 TEST_F(DatabaseTest, AnImportCanBeStopped) {
     const QString path = folder.filePath("large.pgn");
     QFile file(path);

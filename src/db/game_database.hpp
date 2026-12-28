@@ -5,6 +5,7 @@
 #include <vector>
 
 #include <QByteArray>
+#include <QIODevice>
 #include <QString>
 
 #include "core/board.hpp"
@@ -92,6 +93,10 @@ public:
     [[nodiscard]] std::vector<GameInfo> find(const GameFilter& filter, int limit, int offset = 0);
     [[nodiscard]] int count(const GameFilter& filter = {});
     [[nodiscard]] std::optional<StoredGame> load(qint64 id);
+    /// The games as PGN, with their notes and variations, in the order of the list. Returns how many were written,
+    /// or nothing after an error.
+    std::optional<int> writePgn(const GameFilter& filter, QIODevice& output);
+    std::optional<int> writePgn(const std::vector<qint64>& ids, QIODevice& output);
     /// The most played move first.
     [[nodiscard]] std::vector<MoveStatistics> movesAt(const tempo::core::Board& board);
 

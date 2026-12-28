@@ -1,6 +1,7 @@
 #include "gui/board/player_strip.hpp"
 
 #include <array>
+#include <cmath>
 
 #include <QFontDatabase>
 #include <QPainter>
@@ -13,7 +14,8 @@ namespace tempo::gui {
 namespace {
 
 constexpr int kStripHeight = 36;
-constexpr int kPieceSide = 20;
+constexpr int kPieceSide = 23;
+constexpr qreal kOutline = 1.25;
 constexpr int kDiscSide = 12;
 
 struct PieceValue {
@@ -37,6 +39,28 @@ int countPieces(const tempo::core::Board& board, tempo::core::Piece wanted) {
         }
     }
     return count;
+}
+
+/// Black pieces fade into a dark window and white ones into a light window. This gives them an edge.
+QPixmap outlined(const QPixmap& piece, const QColor& color) {
+    QPixmap shape = piece;
+    QPainter shapePainter(&shape);
+    shapePainter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    shapePainter.fillRect(shape.rect(), color);
+    shapePainter.end();
+
+    QPixmap result(piece.size());
+    result.setDevicePixelRatio(piece.devicePixelRatio());
+    result.fill(Qt::transparent);
+    QPainter painter(&result);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    constexpr int kDirections = 16;
+    for (int step = 0; step < kDirections; ++step) {
+        const qreal angle = 2 * M_PI * step / kDirections;
+        painter.drawPixmap(QPointF(kOutline * std::cos(angle), kOutline * std::sin(angle)), shape);
+    }
+    painter.drawPixmap(0, 0, piece);
+    return result;
 }
 
 }  // namespace
@@ -115,7 +139,10 @@ QPixmap PlayerStrip::piecePixmap(tempo::core::Piece piece, int side) {
     }
     const qreal ratio = devicePixelRatioF();
     const QString path = pieceAssetPath(*pieceSet_, piece);
-    const QString key = QStringLiteral("%1@%2").arg(path).arg(ratio);
+    const StyleTokens tokens = currentStyleTokens();
+    const bool darkWindow = tokens.backgroundBase.lightness() < 128;
+    const bool needsOutline = darkWindow == (piece.color == tempo::core::Color::Black);
+    const QString key = QStringLiteral("%1@%2%3").arg(path).arg(ratio).arg(needsOutline ? "+" : "");
     const auto found = pixmaps_.find(key);
     if (found != pixmaps_.end()) {
         return found->second;
@@ -129,8 +156,12 @@ QPixmap PlayerStrip::piecePixmap(tempo::core::Piece piece, int side) {
     pixmap.setDevicePixelRatio(ratio);
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
-    renderer.render(&painter, QRectF(0, 0, side, side));
+    // The outline needs a little room around the piece.
+    renderer.render(&painter, QRectF(0, 0, side, side).adjusted(kOutline, kOutline, -kOutline, -kOutline));
     painter.end();
+    if (needsOutline) {
+        pixmap = outlined(pixmap, darkWindow ? QColor("#d8d4cb") : QColor("#4a463f"));
+    }
     pixmaps_.emplace(key, pixmap);
     return pixmap;
 }

@@ -4,21 +4,30 @@
 
 #include <QComboBox>
 #include <QDate>
+#include <QDir>
+#include <QDragEnterEvent>
 #include <QFileDialog>
+#include <QFileInfo>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
+#include <QMenu>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QSaveFile>
 #include <QShortcut>
+#include <QStandardPaths>
 #include <QTableView>
 #include <QThread>
 #include <QVBoxLayout>
 
 #include "gui/dialogs/dialog_chrome.hpp"
+#include "gui/dialogs/save_pgn_dialog.hpp"
 #include "gui/import_worker.hpp"
 
 namespace tempo::gui {
@@ -30,6 +39,34 @@ constexpr int kTypingPauseMs = 200;
 /// More would make the message higher than a small screen.
 constexpr int kShownProblems = 8;
 constexpr int kProgressSteps = 1000;
+
+QString gamesText(qint64 games) {
+    return games == 1 ? QStringLiteral("1 game") : QStringLiteral("%1 games").arg(QLocale::c().toString(games));
+}
+
+/// PGN files and folders among the things that are dragged over the window.
+QStringList importable(const QMimeData* data) {
+    QStringList paths;
+    for (const QUrl& url : data->urls()) {
+        const QFileInfo file(url.toLocalFile());
+        if (url.isLocalFile() && (file.isDir() || file.suffix().compare(QLatin1String("pgn"), Qt::CaseInsensitive) == 0)) {
+            paths.push_back(file.filePath());
+        }
+    }
+    return paths;
+}
+
+/// "Anna - Ben.pgn" for one game, without the signs that file names can't have.
+QString fileNameFor(const tempo::db::GameInfo& game) {
+    QString name = (game.white.isEmpty() ? QStringLiteral("White") : game.white) + QStringLiteral(" - ") +
+        (game.black.isEmpty() ? QStringLiteral("Black") : game.black);
+    for (QChar& letter : name) {
+        if (QStringLiteral("/\\:*?\"<>|").contains(letter) || letter < ' ') {
+            letter = '_';
+        }
+    }
+    return name + QStringLiteral(".pgn");
+}
 
 }  // namespace
 
@@ -160,7 +197,8 @@ DatabaseDialog::DatabaseDialog(tempo::db::GameDatabase& database, QWidget* paren
     auto* layout = new QVBoxLayout(this);
     layout->setSpacing(12);
     layout->addWidget(createDialogIntro(
-        QStringLiteral("Every game you play is saved here. Double-click a game to open it in a tab."), this));
+        QStringLiteral("Every game you play is saved here. Double-click a game to open it in a tab. "
+                       "To import, you can also drop PGN files or folders here."), this));
 
     auto* filters = new QHBoxLayout;
     filters->setSpacing(8);
@@ -239,6 +277,18 @@ DatabaseDialog::DatabaseDialog(tempo::db::GameDatabase& database, QWidget* paren
 
     auto* buttons = new QHBoxLayout;
     importButton_ = new QPushButton(this);
+    importMenu_ = new QMenu(importButton_);
+    connect(importMenu_->addAction(QStringLiteral("PGN Files...")), &QAction::triggered, this, [this]() { import(); });
+    connect(importMenu_->addAction(QStringLiteral("All Files in a Folder...")), &QAction::triggered,
+        this, &DatabaseDialog::importFolder);
+    exportButton_ = new QPushButton(QStringLiteral("Export"), this);
+    auto* exportMenu = new QMenu(exportButton_);
+    exportSelectedAction_ = exportMenu->addAction(QString());
+    exportAllAction_ = exportMenu->addAction(QString());
+    connect(exportSelectedAction_, &QAction::triggered, this, [this]() { askForExport(true); });
+    connect(exportAllAction_, &QAction::triggered, this, [this]() { askForExport(false); });
+    exportButton_->setMenu(exportMenu);
+    exportButton_->setAutoDefault(false);
     deleteButton_ = new QPushButton(QStringLiteral("Delete..."), this);
     openButton_ = new QPushButton(QStringLiteral("Open"), this);
     openButton_->setDefault(true);
@@ -252,6 +302,7 @@ DatabaseDialog::DatabaseDialog(tempo::db::GameDatabase& database, QWidget* paren
     problemsButton_->hide();
     connect(problemsButton_, &QPushButton::clicked, this, &DatabaseDialog::showProblems);
     buttons->addWidget(importButton_);
+    buttons->addWidget(exportButton_);
     buttons->addWidget(countLabel_, 1);
     buttons->addWidget(problemsButton_);
     buttons->addWidget(deleteButton_);
@@ -260,8 +311,6 @@ DatabaseDialog::DatabaseDialog(tempo::db::GameDatabase& database, QWidget* paren
     connect(importButton_, &QPushButton::clicked, this, [this]() {
         if (isImporting()) {
             importWorker_->stop();
-        } else {
-            import();
         }
     });
     connect(deleteButton_, &QPushButton::clicked, this, &DatabaseDialog::deleteSelected);
@@ -269,6 +318,7 @@ DatabaseDialog::DatabaseDialog(tempo::db::GameDatabase& database, QWidget* paren
     auto* remove = new QShortcut(QKeySequence::Delete, table_, nullptr, nullptr, Qt::WidgetShortcut);
     connect(remove, &QShortcut::activated, this, &DatabaseDialog::deleteSelected);
 
+    setAcceptDrops(true);
     setPosition(std::nullopt);
     fitDialogToScreen(this, QSize(1000, 620));
 }
@@ -308,10 +358,16 @@ void DatabaseDialog::updateState() {
     const std::vector<qint64> selected = selectedGames();
     openButton_->setEnabled(selected.size() == 1U);
     deleteButton_->setEnabled(!selected.empty());
+    const int games = model_->total();
+    exportButton_->setEnabled(games > 0);
+    exportSelectedAction_->setEnabled(!selected.empty());
+    exportSelectedAction_->setText(selected.empty() ? QStringLiteral("Selected Games...")
+        : QStringLiteral("Selected: %1...").arg(gamesText(static_cast<qint64>(selected.size()))));
+    exportAllAction_->setText(QStringLiteral("Whole List: %1...").arg(gamesText(games)));
     if (!isImporting()) {
-        importButton_->setText(QStringLiteral("Import PGN Files..."));
-        const int games = model_->total();
-        countLabel_->setText(games == 1 ? QStringLiteral("1 game") : QStringLiteral("%1 games").arg(QLocale::c().toString(games)));
+        importButton_->setText(QStringLiteral("Import"));
+        importButton_->setMenu(importMenu_);
+        countLabel_->setText(gamesText(games));
     }
     const bool empty = model_->rowCount() == 0;
     table_->setVisible(!empty);
@@ -366,15 +422,72 @@ bool DatabaseDialog::isImporting() const {
     return importThread_ != nullptr;
 }
 
-void DatabaseDialog::import(QStringList files) {
+void DatabaseDialog::importFolder() {
+    const QString folder = QFileDialog::getExistingDirectory(this, QStringLiteral("Import a Folder of PGN Files"));
+    if (!folder.isEmpty()) {
+        import({folder});
+    }
+}
+
+void DatabaseDialog::dragEnterEvent(QDragEnterEvent* event) {
+    if (!isImporting() && !importable(event->mimeData()).isEmpty()) {
+        event->acceptProposedAction();
+    }
+}
+
+void DatabaseDialog::dropEvent(QDropEvent* event) {
+    const QStringList paths = importable(event->mimeData());
+    if (!paths.isEmpty()) {
+        event->acceptProposedAction();
+        import(paths);
+    }
+}
+
+void DatabaseDialog::askForExport(bool onlySelected) {
+    const QModelIndexList rows = table_->selectionModel()->selectedRows();
+    const QString name = onlySelected && rows.size() == 1 ? fileNameFor(model_->game(rows.front().row()))
+                                                          : QStringLiteral("games.pgn");
+    const QDir documents(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
+    const QString path = askForPgnPath(this, QStringLiteral("Export Games"), documents.filePath(name));
+    if (!path.isEmpty()) {
+        exportGames(path, onlySelected);
+    }
+}
+
+void DatabaseDialog::exportGames(const QString& path, bool onlySelected) {
+    QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+    // An older file with this name is replaced only when all games are written.
+    QSaveFile file(path);
+    int games = -1;
+    QString error;
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        error = file.errorString();
+    } else {
+        games = (onlySelected ? database_.writePgn(selectedGames(), file) : database_.writePgn(model_->filter(), file)).value_or(-1);
+        if (games < 0) {
+            error = database_.error();
+        } else if (!file.commit()) {
+            games = -1;
+            error = file.errorString();
+        }
+    }
+    QGuiApplication::restoreOverrideCursor();
+    if (games >= 0) {
+        countLabel_->setText(QStringLiteral("%1 saved in %2").arg(gamesText(games), QFileInfo(path).fileName()));
+        return;
+    }
+    QMessageBox::warning(this, QStringLiteral("Export Games"), QStringLiteral("The games can't be exported: ") + error);
+}
+
+void DatabaseDialog::import(QStringList filesAndFolders) {
     if (isImporting()) {
         return;
     }
-    if (files.isEmpty()) {
-        files = QFileDialog::getOpenFileNames(this, QStringLiteral("Import PGN Files"), {},
+    if (filesAndFolders.isEmpty()) {
+        filesAndFolders = QFileDialog::getOpenFileNames(this, QStringLiteral("Import PGN Files"), {},
             QStringLiteral("PGN Files (*.pgn);;All Files (*)"));
     }
-    if (files.isEmpty()) {
+    if (filesAndFolders.isEmpty()) {
         return;
     }
     importThread_ = new QThread(this);
@@ -383,7 +496,9 @@ void DatabaseDialog::import(QStringList files) {
     connect(importThread_, &QThread::finished, importWorker_, &QObject::deleteLater);
     connect(importWorker_, &ImportWorker::progressed, this, &DatabaseDialog::showProgress);
     connect(importWorker_, &ImportWorker::finished, this, &DatabaseDialog::showReport);
-    connect(importThread_, &QThread::started, importWorker_, [worker = importWorker_, files]() { worker->import(files); });
+    connect(importThread_, &QThread::started, importWorker_, [worker = importWorker_, filesAndFolders]() { worker->import(filesAndFolders); });
+    // The button stops the import now, and has no menu until the end.
+    importButton_->setMenu(nullptr);
     importButton_->setText(QStringLiteral("Stop"));
     problemsButton_->hide();
     showProgress(0, 0.0);

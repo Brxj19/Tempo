@@ -3,13 +3,18 @@
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
+#include <QDir>
 #include <QDockWidget>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QImage>
 #include <QFile>
 #include <QLabel>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QProxyStyle>
 #include <QPushButton>
 #include <QStatusBar>
 #include <QSettings>
@@ -38,6 +43,7 @@
 #include "gui/clock_text.hpp"
 #include "gui/dialogs/database_dialog.hpp"
 #include "gui/dialogs/new_game_dialog.hpp"
+#include "gui/dialogs/save_pgn_dialog.hpp"
 #include "gui/engine_support.hpp"
 #include "gui/icons.hpp"
 #include "gui/mainwindow.hpp"
@@ -1483,6 +1489,72 @@ TEST(GuiDatabase, TheListIsSearchedAndFilledFromFiles) {
     EXPECT_EQ(model->rowCount(), 2);
 }
 
+// REQ-DB-01d, REQ-DB-01e: many files at once go in, and the games come out again.
+TEST(GuiDatabase, AFolderIsImportedAndGamesAreExported) {
+    QTemporaryDir folder;
+    ASSERT_TRUE(QDir(folder.path()).mkpath("pgn/older"));
+    const auto write = [&](const QString& name, const QByteArray& white) {
+        QFile file(folder.filePath(name));
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        file.write("[Date \"2026.12.28\"]\n[White \"" + white + "\"]\n[Black \"Ben\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n");
+    };
+    write("pgn/one.pgn", "Anna");
+    write("pgn/two.PGN", "Carl");
+    write("pgn/older/three.pgn", "Dora");
+    write("pgn/notes.txt", "Nobody");
+    tempo::db::GameDatabase database(folder.filePath("games.db"));
+    ASSERT_TRUE(database.open());
+    tempo::gui::DatabaseDialog dialog(database);
+    dialog.show();
+    QMimeData dragged;
+    dragged.setUrls({QUrl::fromLocalFile(folder.filePath("pgn")), QUrl::fromLocalFile(folder.filePath("pgn/notes.txt"))});
+    QDragEnterEvent enter(QPointF(5, 5), Qt::CopyAction, &dragged, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&dialog, &enter);
+    EXPECT_TRUE(enter.isAccepted());
+    QDropEvent drop(QPointF(5, 5), Qt::CopyAction, &dragged, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&dialog, &drop);
+    ASSERT_TRUE(dialog.isImporting());
+    ASSERT_TRUE(QTest::qWaitFor([&] { return !dialog.isImporting(); }, 5000));
+    EXPECT_EQ(database.count(), 3);
+
+    const auto exported = [&](bool onlySelected) {
+        const QString path = folder.filePath("out.pgn");
+        dialog.exportGames(path, onlySelected);
+        QFile file(path);
+        EXPECT_TRUE(file.open(QIODevice::ReadOnly));
+        return tempo::pgn::readFile(file.readAll().toStdString()).games.size();
+    };
+    EXPECT_EQ(exported(false), 3U);
+    auto* table = dialog.findChild<QTableView*>();
+    table->selectionModel()->select(table->model()->index(0, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+    EXPECT_EQ(exported(true), 1U);
+    // Only what the search shows
+    dialog.findChild<QLineEdit*>()->setText("dora");
+    ASSERT_TRUE(QTest::qWaitFor([&] { return table->model()->rowCount() == 1; }, 2000));
+    EXPECT_EQ(exported(false), 1U);
+    // A place where nothing can be written is an error, not a crash.
+    answerNextDialog(dialog, "OK");
+    dialog.exportGames(folder.filePath("missing/out.pgn"), false);
+}
+
+// A name without ".pgn" must not replace a file unasked.
+TEST(GuiSavePgn, AskedBeforeAFileIsReplaced) {
+    QTemporaryDir folder;
+    QFile file(folder.filePath("all.pgn"));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.close();
+    QWidget window;
+    EXPECT_EQ(tempo::gui::withPgnSuffix(&window, {}), QString());
+    EXPECT_EQ(tempo::gui::withPgnSuffix(&window, folder.filePath("new")), folder.filePath("new.pgn"));
+    EXPECT_EQ(tempo::gui::withPgnSuffix(&window, folder.filePath("games 28.12")), folder.filePath("games 28.12.pgn"));
+    // The file dialog has asked about this one itself.
+    EXPECT_EQ(tempo::gui::withPgnSuffix(&window, folder.filePath("all.pgn")), folder.filePath("all.pgn"));
+    answerNextDialog(window, "Cancel");
+    EXPECT_EQ(tempo::gui::withPgnSuffix(&window, folder.filePath("all")), QString());
+    answerNextDialog(window, "Replace");
+    EXPECT_EQ(tempo::gui::withPgnSuffix(&window, folder.filePath("all")), folder.filePath("all.pgn"));
+}
+
 // REQ-DB-01d: however many files make trouble, the window keeps its size.
 TEST(GuiDatabase, AReportNeverMakesTheWindowWider) {
     QTemporaryDir folder;
@@ -1509,6 +1581,62 @@ TEST(GuiDatabase, AReportNeverMakesTheWindowWider) {
     EXPECT_TRUE(details->isVisible());
     answerNextDialog(dialog, "OK");
     details->click();
+}
+
+// The Mac style puts close buttons on the left. All tabs have them on the right, also those made before Tempo's style.
+TEST(GuiGameTabBar, EveryTabHasItsCloseButtonOnTheRight) {
+    class MacLikeStyle : public QProxyStyle {
+    public:
+        MacLikeStyle() : QProxyStyle("Fusion") {}
+        int styleHint(StyleHint hint, const QStyleOption* option, const QWidget* widget, QStyleHintReturn* data) const override {
+            return hint == SH_TabBar_CloseButtonPosition ? QTabBar::LeftSide
+                                                         : QProxyStyle::styleHint(hint, option, widget, data);
+        }
+    };
+    MacLikeStyle macLike;
+    tempo::gui::GameTabBar tabs;
+    tabs.setStyle(&macLike);
+    tabs.addGame(7);
+    tabs.setStyle(QApplication::style());
+    tabs.addGame(8);
+    std::vector<int> closed;
+    QObject::connect(&tabs, &tempo::gui::GameTabBar::closeRequested, [&](int id) { closed.push_back(id); });
+    for (int index = 0; index < 2; ++index) {
+        EXPECT_EQ(tabs.tabButton(index, QTabBar::LeftSide), nullptr);
+        auto* close = qobject_cast<QAbstractButton*>(tabs.tabButton(index, QTabBar::RightSide));
+        ASSERT_NE(close, nullptr);
+        close->click();
+    }
+    EXPECT_EQ(closed, (std::vector<int>{7, 8}));
+}
+
+// Captured pieces of the window's own colour get an edge, the others look as on the board.
+TEST(GuiPlayerStrip, CapturedPiecesStandOutInBothThemes) {
+    using tempo::core::Color;
+    const QVariant before = qApp->property("tempo/effectiveTheme");
+    for (const char* theme : {"dark", "light"}) {
+        qApp->setProperty("tempo/effectiveTheme", theme);
+        const QColor background = tempo::gui::currentStyleTokens().backgroundBase;
+        for (const Color won : {Color::White, Color::Black}) {
+            tempo::gui::PlayerStrip strip;
+            strip.resize(200, 36);
+            QPalette palette = strip.palette();
+            palette.setColor(QPalette::Window, background);
+            strip.setPalette(palette);
+            strip.setPieceSet("maestro", QStringLiteral(TEMPO_TEST_SOURCE_DIR "/assets"));
+            strip.setPlayer("", tempo::core::oppositeColor(won));
+            strip.setMaterial({{{tempo::core::PieceType::Rook, won}}, 0});
+            const QImage image = strip.grab().toImage();
+            int clearPixels = 0;
+            for (int y = 0; y < image.height(); ++y) {
+                for (int x = 30; x < image.width(); ++x) {
+                    clearPixels += std::abs(image.pixelColor(x, y).lightness() - background.lightness()) > 100;
+                }
+            }
+            EXPECT_GT(clearPixels, 60) << theme << " window, " << (won == Color::White ? "white" : "black") << " rook";
+        }
+    }
+    qApp->setProperty("tempo/effectiveTheme", before);
 }
 
 // REQ-GUI-03a, REQ-GUI-03f: several games go on at once, each in its own tab.

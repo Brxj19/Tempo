@@ -262,8 +262,8 @@ QTabBar#game_tab_bar { background: @surface; }
 QTabBar#game_tab_bar::tab { padding: 7px 8px 7px 12px; border-right: 1px solid @border; border-bottom: 1px solid @border; border-top: 2px solid transparent; }
 QTabBar#game_tab_bar::tab:selected { background: @base; border-top-color: @accent; border-bottom-color: @base; }
 QTabBar#game_tab_bar::tab:hover:!selected { color: @textPrimary; }
-QTabBar#game_tab_bar::close-button { image: url(:/ui/close-@theme.svg); border-radius: 3px; }
-QTabBar#game_tab_bar::close-button:hover { background: @border; }
+QToolButton#tab_close_button { background: transparent; border: none; border-radius: 3px; padding: 0; min-width: 16px; max-width: 16px; min-height: 16px; max-height: 16px; image: url(:/ui/close-@theme.svg); }
+QToolButton#tab_close_button:hover { background: @border; }
 QTabBar#analysis_tabs { background: @base; }
 QTabBar#analysis_tabs::tab { padding: 8px 14px; border-bottom: 2px solid transparent; }
 QFrame#analysis_tabs_line { background: @border; border: none; }

@@ -31,7 +31,9 @@ The moves are running text, with small pieces and an icon for each rated move. C
 
 All your games are in one file on your computer, `games.db`, beside the settings of Tempo. Nothing is sent anywhere. A game that you play is saved when it ends, with its review, notes, drawings and variations, and changes that you make later are saved too. **File → Save to Database** adds a free board or a game from a PGN file. Tournaments are written to their PGN file only.
 
-**Games** in the toolbar opens the list. Search by player, colour, opening and result, and double-click a game to open it in a tab. **Import PGN Files** adds whole files, such as your games from Lichess or Chess.com. Games that are there already are left out.
+**Games** in the toolbar opens the list. Search by player, colour, opening and result, and double-click a game to open it in a tab. **Import** adds PGN files, such as your games from Lichess or Chess.com. Choose as many files as you like, or take all files in a folder. You can also drop files and folders on the window. Games that are there already are left out.
+
+**Export** writes games to one PGN file, with their notes and variations: the games that you selected, or the whole list as the search shows it.
 
 ### Notes
 
@@ -43,7 +45,7 @@ The position editor accepts FEN, validates it, and lets play continue from arbit
 
 - Open a game from a PGN file and analyse it.
 - Import a PGN file with many games, and look in the **Openings** tab at how they went.
-- Export a game to PGN.
+- Export a game to PGN, or many games from the database at once.
 - Navigate to an earlier move and inspect it with analysis mode.
 - Use the position editor to create a tactical test position.
 - Copy a FEN into the editor and apply it before starting play.

@@ -237,7 +237,8 @@ The controller orchestrates a single game between two players (each of which is 
 | **REQ-DB-01a** | **Saved Games** | Keep the user's games in one SQLite file beside the settings. A game against an engine or a person is saved by itself when it ends, with openings, clock times, reviews, notes, and variations; later changes to it are saved too. Free boards and opened games are saved on request. Games of tournaments go to their PGN file only. | High | Ph.6 |
 | **REQ-DB-01b** | **Search** | Find games by player, colour, opening, result, and position, newest first, and open or delete them. | High | Ph.6 |
 | **REQ-DB-01c** | **Moves of a Position** | Tell for any position within the first 60 half-moves which moves the saved games went on with, and how those games ended, from an index that stays fast with tens of thousands of games. | High | Ph.6 |
-| **REQ-DB-01d** | **Import** | Add the games of PGN files in the background. Games that are there already are left out, and games with errors are counted and reported. | High | Ph.6 |
+| **REQ-DB-01d** | **Import** | Add the games of one or many PGN files, or of all PGN files in a folder, in the background; files and folders can also be dropped on the window. Games that are there already are left out, and games with errors are counted and reported. | High | Ph.6 |
+| **REQ-DB-01e** | **Export** | Write the selected games, or all games that match the search, to one PGN file with their notes and variations. | High | Ph.6 |
 
 ## **3.7 Graphical User Interface**
 

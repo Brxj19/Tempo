@@ -214,6 +214,7 @@ add_library(tempo_gui_lib STATIC
   src/gui/panels/tournament_panel.cpp
   src/gui/panels/tournament_panel.hpp
   src/gui/dialogs/database_dialog.cpp
+  src/gui/dialogs/save_pgn_dialog.cpp
   src/gui/dialogs/database_dialog.hpp
   src/gui/dialogs/engine_manager_dialog.cpp
   src/gui/dialogs/engine_manager_dialog.hpp
