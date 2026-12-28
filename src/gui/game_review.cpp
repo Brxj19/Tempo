@@ -25,6 +25,21 @@ QString verdictName(MoveVerdict verdict) {
     return {};
 }
 
+double chancesLost(
+    const tempo::engine::SearchScore& before,
+    const tempo::engine::SearchScore& after,
+    tempo::core::Color mover) {
+    const double change = whiteShare(after) - whiteShare(before);
+    return std::max(0.0, mover == tempo::core::Color::White ? -change : change);
+}
+
+MoveVerdict verdictForLoss(double lost) {
+    return lost >= kBlunder ? MoveVerdict::Blunder
+        : lost >= kMistake  ? MoveVerdict::Mistake
+        : lost >= kInaccuracy ? MoveVerdict::Inaccuracy
+                              : MoveVerdict::Fine;
+}
+
 /// 100 for a move that gives nothing away, falling fast after that. The curve is the one that Lichess
 /// publishes at lichess.org/page/accuracy.
 double moveAccuracy(double lostChances) {
@@ -80,17 +95,12 @@ std::optional<double> GameReview::lostChances(int ply) const {
     if (!before->bestLine.empty() && before->bestLine.front() == moves_[static_cast<std::size_t>(ply - 1)]) {
         return 0.0;  // Two searches never agree in full, but the engine would have played the same.
     }
-    const double change = whiteShare(after->scoreForWhite) - whiteShare(before->scoreForWhite);
-    const bool white = boards_[static_cast<std::size_t>(ply - 1)].sideToMove() == tempo::core::Color::White;
-    return std::max(0.0, white ? -change : change);
+    return chancesLost(
+        before->scoreForWhite, after->scoreForWhite, boards_[static_cast<std::size_t>(ply - 1)].sideToMove());
 }
 
 MoveVerdict GameReview::verdict(int ply) const {
-    const double lost = lostChances(ply).value_or(0.0);
-    return lost >= kBlunder ? MoveVerdict::Blunder
-        : lost >= kMistake  ? MoveVerdict::Mistake
-        : lost >= kInaccuracy ? MoveVerdict::Inaccuracy
-                              : MoveVerdict::Fine;
+    return verdictForLoss(lostChances(ply).value_or(0.0));
 }
 
 QString GameReview::note(int ply) const {
@@ -138,6 +148,13 @@ PlayerReview GameReview::player(tempo::core::Color color) const {
         review.accuracy = (sum / count + count / inverse) / 2.0;
     }
     return review;
+}
+
+MoveVerdict verdictFor(
+    const tempo::engine::SearchScore& before,
+    const tempo::engine::SearchScore& after,
+    tempo::core::Color mover) {
+    return verdictForLoss(chancesLost(before, after, mover));
 }
 
 QString verdictMark(MoveVerdict verdict) {

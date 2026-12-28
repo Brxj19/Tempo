@@ -40,6 +40,7 @@
 #include "gui/panels/eval_graph.hpp"
 #include "gui/panels/move_list_panel.hpp"
 #include "gui/panels/tournament_panel.hpp"
+#include "gui/practice.hpp"
 #include "gui/review_worker.hpp"
 #include "gui/sound_player.hpp"
 #include "gui/toggle_switch.hpp"
@@ -712,6 +713,54 @@ TEST(GuiReview, TheMoveListHasNotesThatDoNotDisturbTheMoves) {
     EXPECT_EQ(table->item(1, 1)->text(), "g5");
     EXPECT_EQ(table->cellWidget(1, 0), nullptr);
     EXPECT_EQ(table->columnSpan(1, 0), 1);
+}
+
+// REQ-GUI-02e: the player finds the better moves, with the engine as the judge.
+TEST(GuiPractice, AsksForABetterMoveUntilOneIsFound) {
+    using tempo::gui::Practice;
+    const auto game = reviewedGame({"e4", "f6", "d4", "g5"}, {30, 30, 150, 160, 900}, {"e4", "e5", "d4", "e6", "Qh5"});
+    EXPECT_TRUE(Practice::mistakes(game.review, Color::White).empty());
+    EXPECT_EQ(Practice::mistakes(game.review, Color::Black), (std::vector<int>{2, 4}));
+
+    Practice practice(game.review, Color::Black);
+    const auto move = [&](const char* san) {
+        return tempo::core::moveFromSan(san, game.review.boards()[static_cast<std::size_t>(practice.ply())]).value();
+    };
+    const auto score = [](int value) { return SearchScore{SearchScoreKind::Centipawns, value}; };
+    EXPECT_EQ(practice.title(), "Mistake 1 of 2");
+    EXPECT_EQ(practice.text(), "Black played 1... f6. Find a better move for Black on the board.");
+    practice.giveHint();
+    EXPECT_TRUE(practice.text().endsWith("Hint: look at the pawn on e7."));
+
+    practice.tryMove(move("f6"));
+    EXPECT_EQ(practice.step(), Practice::Step::Asking);
+    practice.tryMove(move("g5"));
+    EXPECT_EQ(practice.step(), Practice::Step::Checking);
+    practice.next();
+    EXPECT_EQ(practice.ply(), 1);
+    practice.judge(score(200));
+    EXPECT_EQ(practice.step(), Practice::Step::Asking);
+    EXPECT_FALSE(practice.triedMove().has_value());
+    practice.tryMove(move("c5"));
+    practice.judge(score(40));
+    EXPECT_EQ(practice.step(), Practice::Step::Solved);
+    EXPECT_EQ(practice.board().pieceAt(Square::C5).type, tempo::core::PieceType::Pawn);
+
+    practice.next();
+    EXPECT_EQ(practice.ply(), 3);
+    practice.showAnswer();
+    EXPECT_EQ(practice.step(), Practice::Step::AnswerShown);
+    EXPECT_FALSE(practice.hasNext());
+    EXPECT_TRUE(practice.text().startsWith("e6 was best."));
+    EXPECT_TRUE(practice.text().endsWith("You solved 1 of 2."));
+
+    Practice direct(game.review, Color::Black);
+    direct.tryMove(tempo::core::moveFromSan("e6", game.review.boards()[1]).value());
+    direct.judge(score(30));
+    direct.next();
+    direct.tryMove(move("e6"));
+    EXPECT_EQ(direct.step(), Practice::Step::Solved);
+    EXPECT_TRUE(direct.text().startsWith("Correct!"));
 }
 
 // REQ-GUI-02e, NFR-04

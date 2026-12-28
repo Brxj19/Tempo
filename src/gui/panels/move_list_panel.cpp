@@ -17,6 +17,8 @@
 
 #include "gui/analysis_text.hpp"
 #include "gui/panels/eval_graph.hpp"
+#include "gui/panels/practice_card.hpp"
+#include "gui/practice.hpp"
 #include "gui/style_manager.hpp"
 
 namespace tempo::gui {
@@ -90,12 +92,28 @@ MoveListPanel::MoveListPanel(QWidget* parent) : QWidget(parent) {
     blackSummary_->setAccessibleName(QStringLiteral("How Black played"));
     reviewLayout->setSpacing(4);
     reviewLayout->addWidget(graph_);
-    for (QLabel* summary : {whiteSummary_, blackSummary_}) {
+    const auto addPlayer = [&](QLabel* summary, tempo::core::Color side) {
         summary->setWordWrap(true);
-        reviewLayout->addWidget(summary);
-    }
+        auto* button = new QPushButton(QStringLiteral("Learn"), reviewWidget_);
+        button->setToolTip(QStringLiteral("Go through these mistakes and find better moves"));
+        button->setAccessibleName(side == tempo::core::Color::White
+            ? QStringLiteral("Learn from White's mistakes")
+            : QStringLiteral("Learn from Black's mistakes"));
+        connect(button, &QPushButton::clicked, this, [this, side]() { emit practiceRequested(side); });
+        auto* line = new QHBoxLayout;
+        line->addWidget(summary, 1);
+        line->addWidget(button);
+        reviewLayout->addLayout(line);
+        return button;
+    };
+    whitePractice_ = addPlayer(whiteSummary_, tempo::core::Color::White);
+    blackPractice_ = addPlayer(blackSummary_, tempo::core::Color::Black);
     layout->addWidget(reviewWidget_);
     connect(graph_, &EvalGraph::plySelected, this, &MoveListPanel::plySelected);
+
+    practiceCard_ = new PracticeCard(this);
+    practiceCard_->hide();
+    layout->addWidget(practiceCard_, 1);
 
     reviewButton_ = new QPushButton(QStringLiteral("Review Game"), this);
     reviewButton_->setToolTip(QStringLiteral("Let the engine check every move and mark the mistakes"));
@@ -155,6 +173,20 @@ void MoveListPanel::setReview(const GameReview& review, bool running, bool offer
     review_ = review;
     updateRows();
     updateReviewWidgets(running, offer);
+}
+
+void MoveListPanel::setPractice(const Practice* practice) {
+    if (practice == nullptr) {
+        practiceCard_->hide();
+        return;
+    }
+    table_->hide();
+    reviewWidget_->hide();
+    practiceCard_->setPractice(*practice);
+}
+
+PracticeCard* MoveListPanel::practiceCard() const {
+    return practiceCard_;
 }
 
 void MoveListPanel::updateRows() {
@@ -250,6 +282,8 @@ void MoveListPanel::updateReviewWidgets(bool running, bool offer) {
         .arg(review_.checkedPositions()).arg(review_.moves().size() + 1));
     reviewWidget_->setVisible(!review_.isEmpty());
     graph_->setReview(review_);
+    whitePractice_->setVisible(!running && !Practice::mistakes(review_, tempo::core::Color::White).empty());
+    blackPractice_->setVisible(!running && !Practice::mistakes(review_, tempo::core::Color::Black).empty());
     whiteSummary_->setText(playerSummary(tempo::core::Color::White));
     blackSummary_->setText(playerSummary(tempo::core::Color::Black));
 }

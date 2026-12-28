@@ -10,6 +10,7 @@
 #include "core/board.hpp"
 #include "engine/option.hpp"
 #include "gui/game_review.hpp"
+#include "gui/practice.hpp"
 #include "gui/settings.hpp"
 #include "gui/sound_player.hpp"
 #include "gui/types.hpp"
@@ -93,6 +94,13 @@ private:
     /// A review belongs to its moves. When they change, it goes.
     void dropOutdatedReview();
     void refreshReview();
+    [[nodiscard]] const tempo::engine::EngineDefinition& reviewEngine() const;
+    /// Asks for better moves in the place of the mistakes of one side.
+    void startPractice(tempo::core::Color side);
+    void showPractice();
+    void endPractice();
+    void tryPracticeMove(const tempo::core::Move& move);
+    void refreshPractice();
     void handleGameState(const tempo::gui::GameStateUpdate& update);
     void handleTournamentSnapshot(quint64 tournamentId, const tempo::tournament::TournamentSnapshot& snapshot);
     void handleLiveTournamentGame(quint64 tournamentId, const tempo::tournament::LiveGame& game);
@@ -145,6 +153,8 @@ private:
     GameReview review_;
     quint64 reviewId_ = 0;
     bool reviewRunning_ = false;
+    std::optional<Practice> practice_;
+    bool flippedBeforePractice_ = false;
     bool currentBoardFlipped_ = false;
     bool tournamentMode_ = false;
     bool managedGameActive_ = false;
