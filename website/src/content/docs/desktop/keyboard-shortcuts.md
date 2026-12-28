@@ -34,6 +34,10 @@ Use arrow-key navigation to step through the move list and board history.
 | Ctrl/Command + T | Open a free board in a new tab |
 | Ctrl/Command + W, or middle click on a tab | Close the tab |
 | Ctrl + Tab, Ctrl + Shift + Tab | Next or previous tab |
+| Ctrl/Command + D | Open the games database |
+| Ctrl/Command + S | Save the shown game to the database |
+| 1 to 6 | Mark the shown move: brilliant, good, interesting, doubtful, mistake, blunder. The same key removes the mark. |
+| Escape in a note | Give the keys back to the board |
 | Ctrl/Command + O | Open a PGN file |
 | Ctrl/Command + Z | Take back a move, or the shown move of a variation |
 | Ctrl/Command + A | Start the analysis |

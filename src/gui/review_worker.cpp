@@ -6,8 +6,6 @@
 namespace tempo::gui {
 namespace {
 
-constexpr int kMoveTimeMs = 250;
-
 /// The result of a game that is over, so that no engine has to be asked.
 std::optional<tempo::engine::SearchScore> scoreOfEnding(const tempo::core::Board& board) {
     using tempo::core::GameResult;
@@ -65,14 +63,14 @@ void ReviewWorker::review(const tempo::gui::ReviewRequest& request) {
             engine->setOption(name, value);
         }
     }
-    if (request.engine.protocol == tempo::engine::EngineProtocol::Uci) {
+    if (request.engine.protocol == tempo::engine::EngineProtocol::Uci && !request.review.boards().empty()) {
         // The second line tells whether the best move was the only good one.
         engine->setOption("MultiPV", "2");
     }
     engine->newGame();
 
     tempo::engine::SearchLimits limits;
-    limits.moveTimeMs = kMoveTimeMs;
+    limits.moveTimeMs = request.moveTimeMs;
     limits.stopRequested = stopped;
     const std::vector<tempo::core::Board>& boards = request.review.boards();
     const std::vector<tempo::core::Move>& moves = request.review.moves();
@@ -109,7 +107,7 @@ void ReviewWorker::review(const tempo::gui::ReviewRequest& request) {
 
     bool finished = true;
     // From the end to the start, so that the engine remembers what a move leads to when it judges it.
-    for (int ply = static_cast<int>(moves.size()); ply >= 0 && finished; --ply) {
+    for (int ply = static_cast<int>(boards.size()) - 1; ply >= 0 && finished; --ply) {
         const auto position = look(boards[static_cast<std::size_t>(ply)], {moves.begin(), moves.begin() + ply});
         finished = position.has_value();
         if (finished) {

@@ -56,9 +56,10 @@
 #include "gui/panels/game_tab_bar.hpp"
 #include "gui/panels/move_list_panel.hpp"
 #include "gui/panels/notes_panel.hpp"
+#include "gui/panels/openings_panel.hpp"
+#include "gui/review_worker.hpp"
 #include "gui/panels/practice_card.hpp"
 #include "gui/panels/tournament_panel.hpp"
-#include "gui/review_worker.hpp"
 #include "gui/style_manager.hpp"
 #include "gui/tournament_worker.hpp"
 #include "gui/types.hpp"
@@ -69,6 +70,8 @@ namespace {
 /// Goes up when the docks change, so an arrangement saved by an older version is not forced on a new one.
 constexpr int kLayoutVersion = 4;
 constexpr QSize kDefaultWindowSize(1200, 780);
+/// The icon of a button in the toolbar with the room around it and its words.
+constexpr int kToolButtonFrame = 60;
 constexpr int kMinimumSideWidth = 280;
 constexpr int kLargestSideWidth = 340;
 /// The tabs of an analysis need more room, in a window that has it.
@@ -161,6 +164,8 @@ MainWindow::~MainWindow() {
     for (const auto& tab : tabs_) {
         stopWorkers(*tab);
     }
+    openingWorker_->beginNext();
+    openingThread_->quit();
     analysisThread_->quit();
     tournamentThread_->quit();
     // Also those of closed tabs, when their engines take their time.
@@ -444,11 +449,11 @@ void MainWindow::createMenus() {
 }
 
 void MainWindow::createToolBar() {
-    auto* toolbar = addToolBar("Main");
+    toolBar_ = addToolBar("Main");
+    QToolBar* toolbar = toolBar_;
     toolbar->setObjectName("main_toolbar");
     toolbar->setMovable(false);
     toolbar->setIconSize(QSize(20, 20));
-    toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     toolbar->addAction(newGameAction_);
     toolbar->addAction(newTournamentAction_);
     toolbar->addAction(engineManagerAction_);
@@ -463,6 +468,19 @@ void MainWindow::createToolBar() {
     toolbar->addWidget(spacer);
     toolbar->addAction(flipBoardAction_);
     toolbar->addAction(preferencesAction_);
+    fitToolBar();
+}
+
+void MainWindow::fitToolBar() {
+    // In a narrow window the buttons lose their words, and not the last ones their place.
+    int needed = 30;
+    for (const QAction* action : toolBar_->actions()) {
+        // Analyse and Stop Analysis are never shown together.
+        if (action != startAnalysisAction_ && !action->text().isEmpty()) {
+            needed += toolBar_->fontMetrics().horizontalAdvance(action->iconText()) + kToolButtonFrame;
+        }
+    }
+    toolBar_->setToolButtonStyle(needed <= width() ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly);
 }
 
 void MainWindow::updateIcons() {
@@ -556,6 +574,15 @@ void MainWindow::createDocks() {
     connect(notes, &NotesPanel::writingEnded, boardWidget_, qOverload<>(&QWidget::setFocus));
     connect(notes, &NotesPanel::editDetailsRequested, this, &MainWindow::editGameDetails);
     connect(notes, &NotesPanel::saveRequested, saveToDatabaseAction_, &QAction::trigger);
+    OpeningsPanel* openings = analysisPanel_->openings();
+    connect(analysisPanel_, &AnalysisPanel::tabChanged, this, &MainWindow::refreshOpenings);
+    connect(openings, &OpeningsPanel::sourceChanged, this, &MainWindow::refreshOpenings);
+    // The same as this move on the board.
+    connect(openings, &OpeningsPanel::moveChosen, boardWidget_,
+        [this](const tempo::core::Move& move) { emit boardWidget_->moveRequested(move, false); });
+    connect(openings, &OpeningsPanel::gameChosen, this, &MainWindow::openStoredGame);
+    connect(openings, &OpeningsPanel::allGamesRequested, this, [this]() { showDatabase(displayedBoard()); });
+    connect(openings, &OpeningsPanel::importRequested, this, &MainWindow::importPgnFiles);
     PracticeCard* practiceCard = moveListPanel_->practiceCard();
     connect(practiceCard, &PracticeCard::hintRequested, this, [this]() {
         tab_->practice->giveHint();
@@ -601,6 +628,7 @@ void MainWindow::createWorkers() {
     connect(tournamentWorker_, &TournamentWorker::statusMessage, this, &MainWindow::updateStatus, Qt::QueuedConnection);
     tournamentThread_->start();
 
+    createOpeningScores();
     analysisThread_ = new QThread(this);
     analysisWorker_ = new AnalysisWorker;
     analysisWorker_->moveToThread(analysisThread_);
@@ -695,6 +723,7 @@ void MainWindow::showEvent(QShowEvent* event) {
 
 void MainWindow::resizeEvent(QResizeEvent* event) {
     QMainWindow::resizeEvent(event);
+    fitToolBar();
     if (!sideWidthChosen_) {
         QTimer::singleShot(0, this, &MainWindow::fitSidePanels);
     }

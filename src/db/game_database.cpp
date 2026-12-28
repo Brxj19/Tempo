@@ -487,4 +487,14 @@ std::vector<MoveStatistics> GameDatabase::movesAt(const tempo::core::Board& boar
     return found;
 }
 
+qint64 GameDatabase::version() {
+    QSqlQuery query(QSqlDatabase::database(connection_, false));
+    // SQLite counts the changes of other connections and those of this one apart.
+    qint64 version = query.exec(QStringLiteral("PRAGMA data_version")) && query.next() ? query.value(0).toLongLong() << 32 : 0;
+    if (query.exec(QStringLiteral("SELECT total_changes()")) && query.next()) {
+        version += query.value(0).toLongLong();
+    }
+    return version;
+}
+
 }  // namespace tempo::db

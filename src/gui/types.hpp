@@ -68,6 +68,8 @@ struct ReviewRequest {
     /// Moves that were played before the start position.
     std::vector<tempo::core::Move> startHistory;
     std::vector<VariationToReview> variations;
+    /// For each position.
+    int moveTimeMs = 250;
 };
 
 struct EngineOutputLine {

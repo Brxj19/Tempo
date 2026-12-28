@@ -50,14 +50,17 @@ New games, preferences, and tournaments use focused dialogs that fit within norm
 - Register engines from **Engines → Engine Manager**.
 - Press **Analyse** or the switch in the engine panel. Tempo says who is better and what to play, and shows the best move as a blue arrow. The engine follows you through the moves until you switch it off.
 - Press **Threat** to see, with a red arrow, what the other side would do if it could move now.
-- Press **Details** to choose another engine or more lines, and to see the depth, the speed and every line. Tempo remembers this choice.
-- Press **Review Game** under the moves of a finished game, or **Game → Review Game**. The engine checks every move for a quarter of a second, and Tempo marks inaccuracies (?!), mistakes (?) and blunders (??) with a note about what was better. Click a note to see it on the board, or the graph to go to that moment. Both players get an accuracy from 0 to 100%.
+- Press **Options** to choose another engine or more lines. Tempo remembers this choice.
+- Press **Review Game** under the moves of a finished game, or **Game → Review Game**. The engine checks every move for a quarter of a second, and every move gets an icon, from Brilliant (!!) over Great, Best, Excellent and Good to Inaccuracy (?!), Mistake (?) and Blunder (??). Book means a known opening move, and Forced the only legal move. The **Review** tab counts them for both players, with the accuracy from 0 to 100% and a graph of the game. Click a number to go through those moves, or the graph to go to that moment.
 - After a review, press **Learn** beside a player to go through their mistakes. Tempo shows the position before each mistake and asks you to find a better move on the board. Any move that keeps the winning chances counts, not only the best one. **Hint** names the piece to move, and **Show Answer** gives the solution. Your game does not change.
 - Scores are in pawns, from White's side: +1.0 means that White is better by about one pawn, and #3 that White can force checkmate in 3 moves.
 - Start a tournament and watch it: the board follows a running game. Click another game in the tournament panel to see that one. **Game → Stop Tournament** ends it at once; games that were cut off are not counted.
 - In a finished or opened game, go to any move and play another one. Tempo keeps your moves as a variation in a box under the game, starts the engine, and says what they are worth. The game itself does not change. **Back to the game** returns to where you left it. Press **⋯** or right-click a move to delete a variation. In opened games and on the free board a variation can also become the main line. While a game against an engine runs, you can only look at earlier moves.
 - Variations in PGN files are shown and saved.
 - The name of the opening stands above the moves, with its code: `C50 Italian Game`. It follows the position on the board, also when the moves came in another order. The list of 3,865 names is from Lichess and works offline.
+- Every game that you play is saved by itself. **Games** in the toolbar finds and opens them, and imports PGN files. See [PGN Workspace](/desktop/pgn-workspace/).
+- Write a note on any move in the **Notes** tab, and mark it with the keys 1 to 6.
+- The **Openings** tab shows what was played from the position on the board in your games: how often, how those games ended, the name of the opening, and what the engine thinks. **Named openings** shows every move that leads to an opening with a name. Click a move to play it.
 - Export a completed game to PGN. The file also gets the name of the opening.
 - Use **Preferences** to choose piece set, board theme, time control defaults, and external asset folders.
 

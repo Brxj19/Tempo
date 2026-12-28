@@ -95,6 +95,9 @@ public:
     /// The most played move first.
     [[nodiscard]] std::vector<MoveStatistics> movesAt(const tempo::core::Board& board);
 
+    /// Another number after every change of the file, also by other connections.
+    [[nodiscard]] qint64 version();
+
     /// Many games are written much faster together.
     bool beginBatch();
     bool endBatch();

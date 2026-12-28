@@ -230,6 +230,15 @@ The controller orchestrates a single game between two players (each of which is 
 | **REQ-PGN-01d** | **FEN / EPD I/O** | Set up any position from a FEN string and export the current position as FEN/EPD. | Critical | Ph.5 |
 | **REQ-PGN-01e** | **Configuration Persistence** | Persist engine registry, GUI preferences (theme, board/piece set), and last-used tournament settings across sessions (JSON via `QSettings`/files). | High | Ph.5 |
 
+### **3.6.1 Games Database**
+
+| Req. ID | Title | Detailed Description | Priority | Phase |
+| --- | --- | --- | --- | --- |
+| **REQ-DB-01a** | **Saved Games** | Keep the user's games in one SQLite file beside the settings. A game against an engine or a person is saved by itself when it ends, with openings, clock times, reviews, notes, and variations; later changes to it are saved too. Free boards and opened games are saved on request. Games of tournaments go to their PGN file only. | High | Ph.6 |
+| **REQ-DB-01b** | **Search** | Find games by player, colour, opening, result, and position, newest first, and open or delete them. | High | Ph.6 |
+| **REQ-DB-01c** | **Moves of a Position** | Tell for any position within the first 60 half-moves which moves the saved games went on with, and how those games ended, from an index that stays fast with tens of thousands of games. | High | Ph.6 |
+| **REQ-DB-01d** | **Import** | Add the games of PGN files in the background. Games that are there already are left out, and games with errors are counted and reported. | High | Ph.6 |
+
 ## **3.7 Graphical User Interface**
 
 The GUI is a Qt 6 application wrapping `libtempo` and the match/engine modules. It must communicate with the core exclusively via the Tempo Public API (§5.2). No Qt Widgets headers may appear in `src/core/`, `src/engine/`, `src/match/`, or `src/tournament/`.
@@ -253,6 +262,8 @@ The GUI is a Qt 6 application wrapping `libtempo` and the match/engine modules. 
 | **REQ-GUI-02d** | **Engine Output Panel** | For each active engine, show live depth, score (cp or mate), nodes, NPS, hashfull, and the principal variation (rendered as SAN). Support MultiPV (multiple lines). | Critical | Ph.5 |
 | **REQ-GUI-02e** | **Evaluation Bar / Graph** | Show a vertical eval bar reflecting the current side-relative score and a per-move evaluation graph across the game. | Medium | Ph.6 |
 | **REQ-GUI-02f** | **Material / Captured** | Display captured material and the material balance. | Low | Ph.6 |
+| **REQ-GUI-02g** | **Notes** | Let the user write a note on any move or variation and mark it with one of six marks (!!, !, !?, ?!, ?, ??), also with the keys 1 to 6. List all notes of the game, and let the user edit its players, event, date, and site. Everything is written to PGN. | Medium | Ph.6 |
+| **REQ-GUI-02h** | **Openings** | Show for the position on the board the moves of the user's games, or the moves that lead to a named opening, each with the opening's name, an engine score, the number of games, and how they ended, and the newest games with this position. | Medium | Ph.6 |
 
 ### **3.7.3 Dialogs & Application Shell**
 

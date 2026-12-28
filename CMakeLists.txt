@@ -146,6 +146,7 @@ add_library(tempo_gui_lib STATIC
   src/gui/chess_text.hpp
   src/gui/mainwindow_database.cpp
   src/gui/mainwindow_notes.cpp
+  src/gui/mainwindow_openings.cpp
   src/gui/mainwindow_pgn.cpp
   src/gui/import_worker.cpp
   src/gui/import_worker.hpp
@@ -204,6 +205,8 @@ add_library(tempo_gui_lib STATIC
   src/gui/panels/notes_panel.hpp
   src/gui/panels/opening_label.cpp
   src/gui/panels/opening_label.hpp
+  src/gui/panels/openings_panel.cpp
+  src/gui/panels/openings_panel.hpp
   src/gui/panels/practice_card.cpp
   src/gui/panels/practice_card.hpp
   src/gui/panels/review_panel.cpp

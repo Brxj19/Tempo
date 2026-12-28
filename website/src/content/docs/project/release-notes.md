@@ -17,6 +17,7 @@ Tempo has not published a stable v1.0 release yet.
 
 ### Unreleased
 
+- Desktop app: ratings with icons for every move, a Review tab, own notes and marks, a database of your games with PGN import, and an Openings tab with your results.
 - Terminal app `tempo_tui`: play against an engine, analyse, and review games in a terminal.
 - Public documentation site foundation.
 - Desktop and CLI user documentation.

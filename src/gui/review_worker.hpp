@@ -8,7 +8,7 @@
 
 namespace tempo::gui {
 
-/// Lets an engine look at every position of a game for a short time.
+/// Lets an engine look at every position of a game for a short time, or only at positions beside a game.
 class ReviewWorker : public QObject {
     Q_OBJECT
 

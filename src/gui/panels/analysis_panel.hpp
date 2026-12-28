@@ -18,6 +18,7 @@ class EngineOutputPanel;
 class MoveListPanel;
 class NotesPanel;
 class OpeningLabel;
+class OpeningsPanel;
 class ReviewPanel;
 
 /// Everything beside the board: the opening, the tabs for exploring a game and the buttons that step through it.
@@ -26,13 +27,14 @@ class AnalysisPanel : public QWidget {
     Q_OBJECT
 
 public:
-    enum class Tab { Analysis, Review, Notes };
+    enum class Tab { Analysis, Review, Openings, Notes };
 
     explicit AnalysisPanel(QWidget* parent = nullptr);
 
     [[nodiscard]] EngineOutputPanel* engine() const;
     [[nodiscard]] MoveListPanel* moves() const;
     [[nodiscard]] ReviewPanel* review() const;
+    [[nodiscard]] OpeningsPanel* openings() const;
     [[nodiscard]] NotesPanel* notes() const;
 
     void setNavigationActions(const QList<QAction*>& actions);
@@ -59,6 +61,7 @@ private:
     EngineOutputPanel* engine_ = nullptr;
     MoveListPanel* moves_ = nullptr;
     ReviewPanel* review_ = nullptr;
+    OpeningsPanel* openings_ = nullptr;
     NotesPanel* notes_ = nullptr;
     QHBoxLayout* navigation_ = nullptr;
 };

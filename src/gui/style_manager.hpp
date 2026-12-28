@@ -274,6 +274,9 @@ QToolButton#navigation_button:hover { background: @raised; }
 QToolButton#mark_button { background: @raised; border-color: @border; padding: 6px 2px 5px 2px; color: @textSecondary; }
 QToolButton#mark_button:hover { border-color: @textMuted; }
 QToolButton#mark_button:checked { background: @chosen; border-color: @accent; color: @textPrimary; }
+QPushButton#pill_button { background: transparent; border: 1px solid @border; border-radius: 15px; min-height: 20px; padding: 4px 14px; color: @textSecondary; }
+QPushButton#pill_button:hover { border-color: @textMuted; }
+QPushButton#pill_button:checked { background: @chosen; border-color: @accent; color: @textPrimary; }
 QPushButton#link_button { background: transparent; border: none; color: @accent; padding: 2px 0; }
 QPushButton#link_button:hover, QPushButton#link_button:focus { text-decoration: underline; }
 QStatusBar { background: @base; border-top: 1px solid @border; color: @textSecondary; }

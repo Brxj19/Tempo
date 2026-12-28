@@ -5,7 +5,9 @@
 #include <optional>
 #include <vector>
 
+#include <QHash>
 #include <QMainWindow>
+#include <QTimer>
 
 #include "core/board.hpp"
 #include "db/game_database.hpp"
@@ -21,6 +23,7 @@ class QLabel;
 class QDockWidget;
 class QSettings;
 class QThread;
+class QToolBar;
 class QTimer;
 class QAction;
 class QMenu;
@@ -63,6 +66,7 @@ private:
     void createActions();
     void createMenus();
     void createToolBar();
+    void fitToolBar();
     void updateIcons();
     void createDocks();
     void createWorkers();
@@ -171,6 +175,11 @@ private:
     void editGameDetails();
     [[nodiscard]] GameDetails gameDetails() const;
     void refreshNotes();
+    void createOpeningScores();
+    /// The moves from the shown position, when their tab is open.
+    void refreshOpenings();
+    /// Lets an engine look at the moves of the list, one after the other.
+    void scoreOpenings();
     void openDatabase();
     /// Saves a game that was played here, or the changes to a game that is in the database.
     void storeGame(GameTab& tab);
@@ -188,6 +197,17 @@ private:
     std::unique_ptr<QSettings> settings_;
     /// Not open when its file can't be used. Then games are only kept in their tabs.
     std::unique_ptr<tempo::db::GameDatabase> database_;
+    /// What the list of openings shows, so that it is only read again when something changed.
+    QString openingState_;
+    /// The positions after its moves, in the same order.
+    std::vector<std::uint64_t> openingKeys_;
+    /// Scores that one engine gave these positions.
+    QHash<quint64, tempo::engine::SearchScore> openingScores_;
+    QString openingEngine_;
+    QThread* openingThread_ = nullptr;
+    ReviewWorker* openingWorker_ = nullptr;
+    quint64 openingSearchId_ = 0;
+    QTimer openingTimer_;
     QTimer* saveTimer_ = nullptr;
     DatabaseDialog* databaseDialog_ = nullptr;
     GuiPreferences preferences_;
@@ -220,6 +240,7 @@ private:
     QTimer* clockTimer_ = nullptr;
     QThread* tournamentThread_ = nullptr;
     TournamentWorker* tournamentWorker_ = nullptr;
+    QToolBar* toolBar_ = nullptr;
     QThread* analysisThread_ = nullptr;
     AnalysisWorker* analysisWorker_ = nullptr;
 

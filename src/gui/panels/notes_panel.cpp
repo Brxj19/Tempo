@@ -281,7 +281,6 @@ NotesPanel::NotesPanel(QWidget* parent) : QWidget(parent) {
 
     editor_ = new QPlainTextEdit(noteCard);
     editor_->setAccessibleName(QStringLiteral("Your note"));
-    editor_->setPlaceholderText(QStringLiteral("Write what you think about this move"));
     editor_->setTabChangesFocus(true);
     editor_->setFixedHeight(kEditorLines * fontMetrics().lineSpacing() + 18);
     connect(editor_, &QPlainTextEdit::textChanged, this, [this]() { emit wordsChanged(node_, editor_->toPlainText()); });
@@ -377,6 +376,8 @@ void NotesPanel::setGame(
             editor_->setPlainText(words);
         }
     }
+    editor_->setPlaceholderText(tree.node(node).parent < 0 ? QStringLiteral("Write what you think about this game")
+                                                           : QStringLiteral("Write what you think about this move"));
     mark_ = markOf(tree.node(node).nags);
     for (std::size_t index = 0; index < marks_.size(); ++index) {
         marks_[index]->setEnabled(tree.node(node).parent >= 0);

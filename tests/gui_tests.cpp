@@ -49,6 +49,7 @@
 #include "gui/panels/move_list_panel.hpp"
 #include "gui/panels/move_text.hpp"
 #include "gui/panels/notes_panel.hpp"
+#include "gui/panels/openings_panel.hpp"
 #include "gui/panels/opening_label.hpp"
 #include "gui/panels/review_panel.hpp"
 #include "gui/panels/tournament_panel.hpp"
@@ -1210,7 +1211,7 @@ TEST(GuiDatabase, GamesAreSavedAndOpenedAgain) {
 #endif
 }
 
-// REQ-GUI-02f: notes and marks for every move, saved with the game.
+// REQ-GUI-02g: notes and marks for every move, saved with the game.
 TEST(GuiNotes, AreWrittenMarkedAndSaved) {
 #ifdef Q_OS_LINUX
     using tempo::gui::MoveRating;
@@ -1263,7 +1264,7 @@ TEST(GuiNotes, AreWrittenMarkedAndSaved) {
 #endif
 }
 
-// REQ-GUI-02f, REQ-PGN-01a: who played, when and where.
+// REQ-GUI-02g, REQ-PGN-01a: who played, when and where.
 TEST(GuiNotes, TheDetailsOfAGameAreWrittenDown) {
     tempo::gui::GameTab tab;
     tab.request.white.name = "Anna";
@@ -1289,6 +1290,90 @@ TEST(GuiNotes, TheDetailsOfAGameAreWrittenDown) {
             EXPECT_TRUE(save->isEnabled());
         }
     }
+}
+
+// REQ-GUI-02h: what was played from a position, from the games of the database.
+TEST(GuiOpenings, ShowsTheMovesOfTheDatabase) {
+#ifdef Q_OS_LINUX
+    using tempo::gui::OpeningsPanel;
+    const QString path = emptyDatabase();
+    {
+        tempo::db::GameDatabase database(path);
+        ASSERT_TRUE(database.open());
+        const qint64 before = database.version();
+        const auto games = tempo::pgn::parse(
+            "[White \"Anna\"]\n[Black \"Ben\"]\n[Date \"2026.12.27\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 1-0\n\n"
+            "[White \"Ben\"]\n[Black \"Anna\"]\n[Date \"2026.12.28\"]\n[Result \"0-1\"]\n\n1. e4 c5 0-1\n\n"
+            "[White \"Ben\"]\n[Black \"Clara\"]\n[Date \"2026.12.26\"]\n[Result \"*\"]\n\n1. d4 *\n");
+        ASSERT_TRUE(games.hasValue());
+        for (const auto& game : games.value()) {
+            ASSERT_TRUE(database.add(game).has_value());
+        }
+        EXPECT_NE(database.version(), before);
+    }
+    tempo::gui::MainWindow window;
+    window.show();
+    auto* board = window.findChild<tempo::gui::BoardStage*>()->board();
+    auto* panel = window.findChild<OpeningsPanel*>();
+    ASSERT_NE(panel, nullptr);
+    window.findChild<tempo::gui::AnalysisPanel*>()->showTab(tempo::gui::AnalysisPanel::Tab::Openings);
+    EXPECT_EQ(panel->moves()->plainText(),
+        "e4, King's Pawn Game, 2 games: 50% White, 0% draws, 50% Black\nd4, Queen's Pawn Game, 1 game");
+    ASSERT_EQ(panel->newestGames()->games().size(), 3U);
+    EXPECT_EQ(panel->newestGames()->games().front().black, "Anna");
+
+    // The rows get their places when the window is laid out.
+    QTest::qWait(50);
+    // A click on a move plays it, and the list follows the board.
+    QTest::mouseClick(panel->moves(), Qt::LeftButton, Qt::NoModifier, panel->moves()->rowRect(0).center());
+    EXPECT_EQ(panel->moves()->plainText(),
+        "c5, Sicilian Defense, 1 game: 0% White, 0% draws, 100% Black\n"
+        "e5, King's Pawn Game, 1 game: 100% White, 0% draws, 0% Black");
+    // The next move of the game is not played yet, so nothing went on from the last position.
+    playOn(*board, {"e4"}, {"e5", "Nf3", "Nc6", "Bc4"});
+    EXPECT_TRUE(panel->moves()->moves().empty());
+    panel->setSource(OpeningsPanel::Source::NamedOpenings);
+    EXPECT_TRUE(panel->moves()->plainText().contains("Bc5, Giuoco Piano, 0 games")) << panel->moves()->plainText().toStdString();
+    EXPECT_TRUE(panel->moves()->plainText().contains("Nf6, Two Knights Defense"));
+    panel->setSource(OpeningsPanel::Source::MyGames);
+    QTest::keyClick(panel->moves(), Qt::Key_Return);
+
+    // A game that is saved in the meantime counts at once.
+    triggerAction(window, "First");
+    triggerAction(window, "Save to Database");
+    EXPECT_TRUE(panel->moves()->plainText().startsWith("e4, King's Pawn Game, 3 games")) << panel->moves()->plainText().toStdString();
+
+    // A click on a game opens it in a tab.
+    QTest::qWait(50);
+    QTest::mouseClick(panel->newestGames(), Qt::LeftButton, Qt::NoModifier, panel->newestGames()->rowRect(1).center());
+    EXPECT_NE(window.findChild<tempo::gui::MoveText*>()->plainText().indexOf("1. e4"), -1);
+#else
+    GTEST_SKIP() << "The window would read the settings of the person who runs the tests.";
+#endif
+}
+
+// REQ-GUI-02h, REQ-GUI-02e: the scores of the list come from an engine that looks at positions beside a game.
+TEST(GuiOpenings, AnEngineScoresPositionsWithoutAGame) {
+    tempo::gui::ReviewWorker worker;
+    QStringList scores;
+    QObject::connect(&worker, &tempo::gui::ReviewWorker::variationReviewed, &worker,
+        [&](quint64, int row, const tempo::gui::ReviewedPosition& position) {
+            scores.push_back(QString::number(row) + ' ' + tempo::gui::shortScore(position.scoreForWhite));
+        });
+    tempo::gui::ReviewRequest request;
+    request.id = worker.beginNext();
+    request.engine = thinkingEngine();
+    request.engine.arguments = {"uci"};
+    request.moveTimeMs = 10;
+    tempo::core::Board mate = tempo::core::standardRules().initialBoard();
+    for (const char* san : {"f3", "e5", "g4", "Qh4#"}) {
+        mate.makeMove(tempo::core::moveFromSan(san, mate).value());
+    }
+    request.variations.push_back({0, tempo::core::standardRules().initialBoard(), {}});
+    request.variations.push_back({1, mate, {}});
+    worker.review(request);
+    ASSERT_EQ(scores.size(), 2);
+    EXPECT_TRUE(scores.back().startsWith("1 ")) << scores.back().toStdString();
 }
 
 // REQ-DB-01a, REQ-GUI-02e: a review survives the database.
