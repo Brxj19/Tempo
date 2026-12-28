@@ -247,7 +247,7 @@ The GUI is a Qt 6 application wrapping `libtempo` and the match/engine modules. 
 
 | Req. ID | Title | Detailed Description | Priority | Phase |
 | --- | --- | --- | --- | --- |
-| **REQ-GUI-02a** | **Move List** | Display the game's moves in SAN in a scrollable, two-column (White/Black) move list. Clicking a move navigates the board to that position. Variations from imported PGN are shown indented. | Critical | Ph.5 |
+| **REQ-GUI-02a** | **Move List** | Display the game's moves in SAN in a scrollable, two-column (White/Black) move list. Clicking a move navigates the board to that position. The name and ECO code of the opening stand above the list and follow the shown position. Variations from imported PGN are shown indented. | Critical | Ph.5 |
 | **REQ-GUI-02b** | **Navigation Controls** | Provide first / previous / next / last and keyboard arrow navigation through the game, updating the board, move list, and any attached analysis. | Critical | Ph.5 |
 | **REQ-GUI-02c** | **Clocks** | Display both players' remaining time, counting down live for the side to move, with a visual warning under a configurable threshold. | Critical | Ph.5 |
 | **REQ-GUI-02d** | **Engine Output Panel** | For each active engine, show live depth, score (cp or mate), nodes, NPS, hashfull, and the principal variation (rendered as SAN). Support MultiPV (multiple lines). | Critical | Ph.5 |

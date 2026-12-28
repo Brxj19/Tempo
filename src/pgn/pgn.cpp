@@ -9,6 +9,7 @@
 #include "core/notation.hpp"
 #include "core/variant.hpp"
 #include "match/clock.hpp"
+#include "pgn/opening_names.hpp"
 
 namespace tempo::pgn {
 namespace {
@@ -299,6 +300,15 @@ ImportedGame importedFromRecord(const GameRecord& game, const WriteOptions& opti
         {"Result", imported.resultToken},
         {"TimeControl", tempo::match::timeControlToPgn(game.timeControl)}
     };
+    std::vector<tempo::core::Board> positions{game.startPosition.board};
+    for (const tempo::match::MoveRecord& record : game.moves) {
+        positions.push_back(positions.back());
+        positions.back().makeMove(record.move);
+    }
+    if (const auto opening = openingNameOf(positions, game.moves.size())) {
+        imported.tags.push_back({"ECO", std::string(opening->eco)});
+        imported.tags.push_back({"Opening", std::string(opening->name)});
+    }
     if (!game.startPosition.openingSource.empty()) {
         imported.tags.push_back({"OpeningSource", game.startPosition.openingSource});
     }

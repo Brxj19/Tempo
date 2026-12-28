@@ -1193,6 +1193,7 @@ void MainWindow::refreshView() {
     updatePlayerStrips(board);
 
     moveListPanel_->setMoves(tab_->state.snapshot.moves);
+    moveListPanel_->setOpening(tempo::pgn::openingNameOf(tab_->history, static_cast<std::size_t>(tab_->ply)));
 
     if (analysisActive_) {
         modeLabel_->setText("Analysis");

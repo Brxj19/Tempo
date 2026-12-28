@@ -41,6 +41,7 @@
 #include "gui/panels/eval_graph.hpp"
 #include "gui/panels/game_tab_bar.hpp"
 #include "gui/panels/move_list_panel.hpp"
+#include "gui/panels/opening_label.hpp"
 #include "gui/panels/tournament_panel.hpp"
 #include "gui/practice.hpp"
 #include "gui/review_worker.hpp"
@@ -828,6 +829,11 @@ TEST(GuiMainWindow, MovesOfTheFreeBoardCanBeTakenBack) {
     ASSERT_EQ(moves->rowCount(), 2);
     EXPECT_EQ(moves->item(1, 0)->text(), "Nf3");
 
+    // The name of the opening follows the shown position.
+    const auto* opening = window.findChild<tempo::gui::OpeningLabel*>();
+    ASSERT_NE(opening, nullptr);
+    EXPECT_EQ(opening->toolTip(), "C40 King's Knight Opening");
+
     // What is drawn on a position is there again when the user comes back to it.
     board->resize(480, 480);
     rightDrag(*board, Square::D2, board->squareRect(Square::D4).center());
@@ -841,6 +847,7 @@ TEST(GuiMainWindow, MovesOfTheFreeBoardCanBeTakenBack) {
     ASSERT_NE(previous, nullptr);
     ASSERT_NE(last, nullptr);
     previous->trigger();
+    EXPECT_EQ(opening->toolTip(), "C20 King's Pawn Game");
     EXPECT_TRUE(board->drawings().empty());
     last->trigger();
     EXPECT_EQ(board->drawings().size(), 1U);
@@ -853,6 +860,7 @@ TEST(GuiMainWindow, MovesOfTheFreeBoardCanBeTakenBack) {
     EXPECT_EQ(moves->item(0, 1), nullptr);
     takeBack->trigger();
     EXPECT_EQ(moves->rowCount(), 0);
+    EXPECT_TRUE(opening->isHidden());
     EXPECT_FALSE(takeBack->isEnabled());
 #else
     GTEST_SKIP() << "The window would read the settings of the person who runs the tests.";

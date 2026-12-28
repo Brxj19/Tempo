@@ -17,6 +17,7 @@
 
 #include "gui/analysis_text.hpp"
 #include "gui/panels/eval_graph.hpp"
+#include "gui/panels/opening_label.hpp"
 #include "gui/panels/practice_card.hpp"
 #include "gui/practice.hpp"
 #include "gui/style_manager.hpp"
@@ -62,6 +63,10 @@ MoveListPanel::MoveListPanel(QWidget* parent) : QWidget(parent) {
     connect(emptyActionButton_, &QPushButton::clicked, this, &MoveListPanel::newGameRequested);
     layout->addWidget(emptyLabel_);
     layout->addWidget(emptyActionButton_, 0, Qt::AlignLeft);
+
+    openingLabel_ = new OpeningLabel(this);
+    openingLabel_->hide();
+    layout->addWidget(openingLabel_);
 
     table_ = new QTableWidget(this);
     table_->setColumnCount(2);
@@ -169,6 +174,11 @@ void MoveListPanel::setMoves(const std::vector<tempo::match::MoveRecord>& moves)
     updateEmptyState(moves.empty());
 }
 
+void MoveListPanel::setOpening(const std::optional<tempo::pgn::OpeningName>& opening) {
+    openingLabel_->setOpening(opening);
+    openingLabel_->setVisible(!sans_.empty());
+}
+
 void MoveListPanel::setReview(const GameReview& review, bool running, bool offer) {
     review_ = review;
     updateRows();
@@ -180,6 +190,7 @@ void MoveListPanel::setPractice(const Practice* practice) {
         practiceCard_->hide();
         return;
     }
+    openingLabel_->hide();
     table_->hide();
     reviewWidget_->hide();
     practiceCard_->setPractice(*practice);
