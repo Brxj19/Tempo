@@ -7,6 +7,7 @@
 #include "core/notation.hpp"
 #include "core/variant.hpp"
 #include "match/game.hpp"
+#include "pgn/game_tree.hpp"
 #include "pgn/opening_names.hpp"
 #include "pgn/pgn.hpp"
 
@@ -106,6 +107,84 @@ TEST(OpeningNameTest, IsWrittenToThePgnFile) {
     const std::string text = write(game);
     EXPECT_NE(text.find("[ECO \"B20\"]"), std::string::npos) << text;
     EXPECT_NE(text.find("[Opening \"Sicilian Defense\"]"), std::string::npos);
+}
+
+// REQ-GUI-02a, REQ-PGN-01
+TEST(GameTreeTest, VariationsSurviveAFile) {
+    const std::string text =
+        "[Event \"x\"]\n[Result \"1-0\"]\n\n"
+        "1. e4 {[%cal Ge2e4]} e5 (1... c5 {Sicilian [%csl Gd4]} 2. Nf3 (2. Nc3 $1) 2... d6) 2. Nf3 (2. Nf3 Nc6 3. Bb5) 1-0\n";
+    auto games = parse(text);
+    ASSERT_TRUE(games.hasValue());
+    ImportedGame game = games.value().front();
+    std::vector<tempo::match::MoveRecord> moves;
+    for (const ImportedMoveNode& node : game.mainline.moves) {
+        tempo::match::MoveRecord record;
+        record.move = node.move;
+        moves.push_back(record);
+    }
+    GameTree tree;
+    tree.setGame(game.initialBoard, moves);
+    tree.addVariations(game.mainline);
+    EXPECT_EQ(tree.gameLength(), 3);
+    EXPECT_EQ(tree.triedNodes().size(), 6U);
+    // A variation that repeats the last move of the game goes on after its end.
+    const int after = *tree.next(tree.lastGameNode());
+    EXPECT_EQ(tree.node(after).san, "Nc6");
+    EXPECT_FALSE(tree.inGame(after));
+    EXPECT_EQ(tree.lineEnd(tree.gameNode(1)), tree.lastGameNode());
+    EXPECT_EQ(tree.node(tree.lineEnd(tree.lastGameNode())).san, "Bb5");
+    EXPECT_EQ(tree.gameNodeBefore(after), tree.lastGameNode());
+
+    ImportedGame again = game;
+    tree.writeVariations(again.mainline);
+    EXPECT_EQ(write(again), write(game));
+}
+
+TEST(GameTreeTest, KeepsWhatWasTriedWhileTheGameGoesOn) {
+    const auto positions = positionsOf({"e4", "e5", "Nf3", "Nc6"});
+    std::vector<tempo::match::MoveRecord> moves;
+    for (const char* san : {"e4", "e5", "Nf3"}) {
+        tempo::match::MoveRecord record;
+        record.move = tempo::core::moveFromSan(san, positions[moves.size()]).value();
+        moves.push_back(record);
+    }
+    const auto start = positions.front();
+    GameTree tree;
+    tree.setGame(start, moves);
+    const auto play = [&](int from, const char* san) {
+        return tree.add(from, tempo::core::moveFromSan(san, tree.node(from).board).value());
+    };
+    const int c5 = play(tree.gameNode(1), "c5");
+    const int nc6 = play(tree.lastGameNode(), "Nc6");
+    EXPECT_FALSE(tree.inGame(nc6));
+
+    // The game takes a move that was tried already.
+    tempo::match::MoveRecord record;
+    record.move = tree.node(nc6).move;
+    moves.push_back(record);
+    tree.setGame(start, moves);
+    EXPECT_TRUE(tree.inGame(nc6));
+    EXPECT_EQ(tree.gameLength(), 4);
+
+    // Moves that are taken back go away with what followed them, the rest stays.
+    moves.resize(1);
+    tree.setGame(start, moves);
+    EXPECT_EQ(tree.gameLength(), 1);
+    EXPECT_EQ(tree.existing(nc6), tree.gameNode(1));
+    EXPECT_EQ(tree.existing(c5), c5);
+    EXPECT_EQ(tree.variationStart(play(c5, "Nf3")), c5);
+
+    tree.makeGame(c5);
+    EXPECT_EQ(tree.gameLength(), 3);
+    EXPECT_EQ(tree.remove(play(tree.lastGameNode(), "d6")), tree.lastGameNode());
+    EXPECT_TRUE(tree.triedNodes().empty());
+
+    // Another start is another game.
+    const auto other = tempo::core::Board::fromFen("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1");
+    tree.setGame(other.value(), {});
+    EXPECT_EQ(tree.gameLength(), 0);
+    EXPECT_EQ(tree.existing(nc6), tree.kStart);
 }
 
 // The list is made by a script. Every line of it has to be playable.

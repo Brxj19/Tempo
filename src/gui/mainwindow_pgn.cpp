@@ -107,11 +107,18 @@ void MainWindow::showImportedGame(const tempo::pgn::ImportedGame& game) {
         snapshot.moves.push_back(record);
     }
     snapshot.result = resultFromToken(game.resultToken);
-    // A game that was given up can be played on.
     tab_->state.legalMoves = snapshot.board.legalMoves();
     tab_->state.interactive = snapshot.board.result() == tempo::core::GameResult::Ongoing;
     tab_->knownMoveCount = static_cast<int>(snapshot.moves.size());
     tab_->importedGame = game;
+    tab_->syncTree();
+    tab_->tree.addVariations(game.mainline);
+    for (const int node : tab_->tree.triedNodes()) {
+        const tempo::pgn::GameTree::Node& tried = tab_->tree.node(node);
+        if (std::vector<tempo::pgn::Drawing> drawn = tempo::pgn::drawingsOf(tried.comments); !drawn.empty()) {
+            tab_->drawings[{tried.ply, tried.board.zobrist()}] = std::move(drawn);
+        }
+    }
     tempo::core::Board board = game.initialBoard;
     const std::vector<std::vector<tempo::pgn::Drawing>> drawings = tempo::pgn::drawingsOf(game);
     for (std::size_t ply = 0; ply < drawings.size(); ++ply) {
@@ -158,7 +165,13 @@ std::string MainWindow::currentGameAsPgn() const {
     options.includeTimeAnnotations = false;
     std::vector<std::vector<tempo::pgn::Drawing>> drawings;
     for (int ply = 0; ply <= static_cast<int>(moves.size()); ++ply) {
-        drawings.push_back(drawingsAt(ply));
+        drawings.push_back(drawingsAt(tab_->tree.gameNode(ply)));
+    }
+    tempo::pgn::GameTree tree = tab_->tree;
+    for (const int node : tree.triedNodes()) {
+        std::vector<std::string> comments = tree.node(node).comments;
+        tempo::pgn::setDrawings(comments, drawingsAt(node));
+        tree.setComments(node, std::move(comments));
     }
     if (tab_->importedGame.has_value()) {
         const auto& original = tab_->importedGame->mainline.moves;
@@ -170,6 +183,7 @@ std::string MainWindow::currentGameAsPgn() const {
         if (unchanged) {
             tempo::pgn::ImportedGame game = *tab_->importedGame;
             tempo::pgn::setDrawings(game, drawings);
+            tree.writeVariations(game.mainline);
             return tempo::pgn::write(game);
         }
         const auto keep = [&](const char* tag, std::string& option) {
@@ -182,7 +196,7 @@ std::string MainWindow::currentGameAsPgn() const {
         options.dateOverride.emplace();
         keep("Date", *options.dateOverride);
     }
-    return tempo::pgn::write(
+    tempo::pgn::ImportedGame game = tempo::pgn::toImportedGame(
         tempo::pgn::GameRecord{
             tab_->request.white,
             tab_->request.black,
@@ -192,6 +206,8 @@ std::string MainWindow::currentGameAsPgn() const {
             moves,
             drawings},
         options);
+    tree.writeVariations(game.mainline);
+    return tempo::pgn::write(game);
 }
 
 void MainWindow::copyEpd() {

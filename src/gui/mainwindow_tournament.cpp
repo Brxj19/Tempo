@@ -136,7 +136,8 @@ void MainWindow::followTournamentGame(int gameId) {
     tournamentTab_->drawings.clear();
     // From the start of the game or from its newest move, not from where the last game was left.
     tournamentTab_->state = {};
-    tournamentTab_->ply = 0;
+    tournamentTab_->syncTree();
+    tournamentTab_->node = tempo::pgn::GameTree::kStart;
     showLiveTournamentGame();
 }
 
@@ -146,15 +147,16 @@ void MainWindow::showLiveTournamentGame() {
         return;
     }
     const tempo::tournament::LiveGame& live = found->second;
-    const bool atNewestMove = tournamentTab_->ply == static_cast<int>(tournamentTab_->state.snapshot.moves.size());
+    const bool atNewestMove = tournamentTab_->atGameEnd();
 
     showTournamentPlayers(live.spec);
     tournamentTab_->request.startPosition = live.startPosition;
     tournamentTab_->state = {};
     tournamentTab_->state.snapshot = live.game;
     tournamentTab_->knownMoveCount = static_cast<int>(live.game.moves.size());
+    tournamentTab_->syncTree();
     if (atNewestMove) {
-        tournamentTab_->ply = tournamentTab_->knownMoveCount;
+        tournamentTab_->node = tournamentTab_->tree.lastGameNode();
     }
     refreshTournamentView();
 }
@@ -183,7 +185,8 @@ void MainWindow::showCompletedTournamentGame(int index) {
     }
     tournamentTab_->state.snapshot.board = board;
     tournamentTab_->knownMoveCount = static_cast<int>(completed.moves.size());
-    tournamentTab_->ply = tournamentTab_->knownMoveCount;
+    tournamentTab_->syncTree();
+    tournamentTab_->node = tournamentTab_->tree.lastGameNode();
     refreshTournamentView();
     if (tournamentShown()) {
         pushAnalysisPosition();

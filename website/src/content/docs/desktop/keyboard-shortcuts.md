@@ -35,7 +35,7 @@ Use arrow-key navigation to step through the move list and board history.
 | Ctrl/Command + W, or middle click on a tab | Close the tab |
 | Ctrl + Tab, Ctrl + Shift + Tab | Next or previous tab |
 | Ctrl/Command + O | Open a PGN file |
-| Ctrl/Command + Z | Take back a move |
+| Ctrl/Command + Z | Take back a move, or the shown move of a variation |
 | Ctrl/Command + A | Start the analysis |
 | Ctrl/Command + Shift + A | Stop the analysis |
 

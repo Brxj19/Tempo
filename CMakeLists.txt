@@ -90,6 +90,7 @@ endif()
 
 add_library(tempo_pgn STATIC
   src/pgn/drawing.cpp
+  src/pgn/game_tree.cpp
   src/pgn/opening_names.cpp
   src/pgn/pgn.cpp
 )
@@ -130,6 +131,7 @@ add_library(tempo_gui_lib STATIC
   src/gui/mainwindow_practice.cpp
   src/gui/mainwindow_review.cpp
   src/gui/mainwindow_tabs.cpp
+  src/gui/mainwindow_variations.cpp
   src/gui/practice.cpp
   src/gui/practice.hpp
   src/gui/review_worker.cpp
@@ -169,6 +171,8 @@ add_library(tempo_gui_lib STATIC
   src/gui/panels/game_tab_bar.hpp
   src/gui/panels/move_list_panel.cpp
   src/gui/panels/move_list_panel.hpp
+  src/gui/panels/move_text.cpp
+  src/gui/panels/move_text.hpp
   src/gui/panels/opening_label.cpp
   src/gui/panels/opening_label.hpp
   src/gui/panels/practice_card.cpp

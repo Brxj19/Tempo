@@ -8,6 +8,19 @@ using tempo::core::Color;
 using tempo::match::GameOutcome;
 using tempo::match::PlayerKind;
 
+void GameTab::syncTree() {
+    tree.setGame(request.startPosition.board, state.snapshot.moves);
+    node = tree.existing(node);
+}
+
+bool GameTab::atGameEnd() const {
+    return node == tree.lastGameNode();
+}
+
+bool GameTab::isRecord() const {
+    return managed || (importedGame.has_value() && !state.snapshot.moves.empty());
+}
+
 bool GameTab::isRunning() const {
     return managed && state.snapshot.result.outcome == GameOutcome::Ongoing;
 }

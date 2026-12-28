@@ -41,12 +41,14 @@
 #include "gui/panels/eval_graph.hpp"
 #include "gui/panels/game_tab_bar.hpp"
 #include "gui/panels/move_list_panel.hpp"
+#include "gui/panels/move_text.hpp"
 #include "gui/panels/opening_label.hpp"
 #include "gui/panels/tournament_panel.hpp"
 #include "gui/practice.hpp"
 #include "gui/review_worker.hpp"
 #include "gui/sound_player.hpp"
 #include "gui/toggle_switch.hpp"
+#include "pgn/game_tree.hpp"
 
 namespace {
 
@@ -690,34 +692,62 @@ TEST(GuiReview, TheMoveListHasNotesThatDoNotDisturbTheMoves) {
     panel.show();
     int selected = -1;
     QObject::connect(&panel, &tempo::gui::MoveListPanel::plySelected, &panel, [&](int ply) { selected = ply; });
-    auto* table = panel.findChild<QTableWidget*>();
-    panel.setMoves(game.records);
-    ASSERT_EQ(table->rowCount(), 2);
+    int node = -1;
+    QObject::connect(&panel, &tempo::gui::MoveListPanel::nodeSelected, &panel, [&](int chosen) { node = chosen; });
+    auto* text = panel.findChild<tempo::gui::MoveText*>();
+    tempo::pgn::GameTree tree;
+    tree.setGame(tempo::core::standardRules().initialBoard(), game.records);
+    panel.setGame(tree, tree.kStart, {}, false, true);
+    EXPECT_EQ(text->plainText(), "1. e4 f6 2. d4 g5");
 
-    panel.setReview(game.review, false, false);
-    ASSERT_EQ(table->rowCount(), 4);
-    EXPECT_EQ(table->item(0, 1)->text(), "f6?");
-    EXPECT_EQ(table->item(2, 1)->text(), "g5??");
-    auto* note = qobject_cast<QPushButton*>(table->cellWidget(1, 0));
-    ASSERT_NE(note, nullptr);
-    EXPECT_TRUE(note->text().startsWith("Mistake. e5 was best."));
-    note->click();
+    panel.setGame(tree, tree.gameNode(2), game.review, false, false);
+    const QStringList lines = text->plainText().split('\n');
+    ASSERT_EQ(lines.size(), 4);
+    EXPECT_EQ(lines[0], "1. e4 f6?");
+    EXPECT_TRUE(lines[1].startsWith("Mistake. e5 was best.")) << lines[1].toStdString();
+    EXPECT_EQ(lines[2], "2. d4 g5??");
+    QTest::mouseClick(text->viewport(), Qt::LeftButton, Qt::NoModifier, text->noteRect(2).center());
     EXPECT_EQ(selected, 1);
-
-    panel.setCurrentPly(2);
-    EXPECT_EQ(table->currentItem(), table->item(0, 1));
-    QTest::keyClick(table, Qt::Key_Down);
-    EXPECT_EQ(selected, 4);
+    QTest::mouseClick(text->viewport(), Qt::LeftButton, Qt::NoModifier, text->moveRect(tree.gameNode(4)).center());
+    EXPECT_EQ(node, tree.gameNode(4));
 
     auto* graph = panel.findChild<tempo::gui::EvalGraph*>();
     QTest::mouseClick(graph, Qt::LeftButton, Qt::NoModifier, QPoint(graph->width() * 3 / 4, 10));
     EXPECT_EQ(selected, 3);
+}
 
-    panel.setReview({}, false, true);
-    ASSERT_EQ(table->rowCount(), 2);
-    EXPECT_EQ(table->item(1, 1)->text(), "g5");
-    EXPECT_EQ(table->cellWidget(1, 0), nullptr);
-    EXPECT_EQ(table->columnSpan(1, 0), 1);
+// REQ-GUI-02a: a variation stands under the move that it replaces, and a variation of it in brackets.
+TEST(GuiMoveText, ShowsVariationsWhereTheyBelong) {
+    const auto game = reviewedGame({"e4", "e5", "Nf3"}, {}, {});
+    tempo::pgn::GameTree tree;
+    tree.setGame(tempo::core::standardRules().initialBoard(), game.records);
+    const auto play = [&](int from, const char* san) {
+        return tree.add(from, tempo::core::moveFromSan(san, tree.node(from).board).value());
+    };
+    const int c5 = play(tree.gameNode(1), "c5");
+    const int nf3 = play(c5, "Nf3");
+    play(nf3, "d6");
+    play(c5, "Nc3");
+    play(tree.lastGameNode(), "Nc6");
+
+    tempo::gui::MoveListPanel panel;
+    panel.resize(300, 500);
+    panel.show();
+    auto* text = panel.findChild<tempo::gui::MoveText*>();
+    panel.setGame(tree, tree.lastGameNode(), {}, false, false);
+    EXPECT_EQ(text->plainText(), "1. e4 e5\n1... c5 2. Nf3 (2. Nc3) 2... d6\n2. Nf3\n2... Nc6");
+    EXPECT_TRUE(text->backRect().isEmpty());
+
+    bool back = false;
+    QObject::connect(&panel, &tempo::gui::MoveListPanel::backToGameRequested, &panel, [&] { back = true; });
+    panel.setGame(tree, nf3, {}, false, false);
+    QTest::mouseClick(text->viewport(), Qt::LeftButton, Qt::NoModifier, text->backRect().center());
+    EXPECT_TRUE(back);
+    // The text stays inside the narrow panel.
+    for (int node = 1; node <= 7; ++node) {
+        EXPECT_FALSE(text->moveRect(node).isEmpty()) << node;
+        EXPECT_LE(text->moveRect(node).right(), text->viewport()->width()) << node;
+    }
 }
 
 // REQ-GUI-02e: the player finds the better moves, with the engine as the judge.
@@ -809,7 +839,7 @@ TEST(GuiMainWindow, MovesOfTheFreeBoardCanBeTakenBack) {
 #ifdef Q_OS_LINUX
     tempo::gui::MainWindow window;
     auto* board = window.findChild<tempo::gui::BoardStage*>()->board();
-    auto* moves = window.findChild<QDockWidget*>("move_list_dock")->findChild<QTableWidget*>();
+    auto* moves = window.findChild<tempo::gui::MoveText*>();
     QAction* takeBack = nullptr;
     for (QAction* action : window.findChildren<QAction*>()) {
         if (action->text() == "Take Back Move") {
@@ -826,8 +856,7 @@ TEST(GuiMainWindow, MovesOfTheFreeBoardCanBeTakenBack) {
         position.makeMove(move.value());
         emit board->moveRequested(move.value(), false);
     }
-    ASSERT_EQ(moves->rowCount(), 2);
-    EXPECT_EQ(moves->item(1, 0)->text(), "Nf3");
+    EXPECT_EQ(moves->plainText(), "1. e4 e5 2. Nf3");
 
     // The name of the opening follows the shown position.
     const auto* opening = window.findChild<tempo::gui::OpeningLabel*>();
@@ -853,15 +882,74 @@ TEST(GuiMainWindow, MovesOfTheFreeBoardCanBeTakenBack) {
     EXPECT_EQ(board->drawings().size(), 1U);
 
     takeBack->trigger();
-    EXPECT_EQ(moves->rowCount(), 1);
-    EXPECT_EQ(moves->item(0, 1)->text(), "e5");
+    EXPECT_EQ(moves->plainText(), "1. e4 e5");
     takeBack->trigger();
-    ASSERT_EQ(moves->rowCount(), 1);
-    EXPECT_EQ(moves->item(0, 1), nullptr);
+    EXPECT_EQ(moves->plainText(), "1. e4");
     takeBack->trigger();
-    EXPECT_EQ(moves->rowCount(), 0);
+    EXPECT_EQ(moves->plainText(), "");
     EXPECT_TRUE(opening->isHidden());
     EXPECT_FALSE(takeBack->isEnabled());
+#else
+    GTEST_SKIP() << "The window would read the settings of the person who runs the tests.";
+#endif
+}
+
+// REQ-GUI-02a, REQ-GUI-02b: other moves can be tried from any point, and the game stays as it is.
+TEST(GuiMainWindow, OtherMovesAreVariations) {
+#ifdef Q_OS_LINUX
+    tempo::gui::MainWindow window;
+    auto* board = window.findChild<tempo::gui::BoardStage*>()->board();
+    auto* moves = window.findChild<tempo::gui::MoveText*>();
+    const auto trigger = [&](const QString& text) {
+        for (QAction* action : window.findChildren<QAction*>()) {
+            if (action->text() == text) {
+                action->trigger();
+                return;
+            }
+        }
+        ADD_FAILURE() << "No action " << text.toStdString();
+    };
+    const auto play = [&](const std::vector<const char*>& before, const char* san) {
+        auto position = tempo::core::standardRules().initialBoard();
+        for (const char* move : before) {
+            position.makeMove(tempo::core::moveFromSan(move, position).value());
+        }
+        emit board->moveRequested(tempo::core::moveFromSan(san, position).value(), false);
+    };
+    play({}, "e4");
+    play({"e4"}, "e5");
+    play({"e4", "e5"}, "Nf3");
+    trigger("Previous");
+    trigger("Previous");
+    play({"e4"}, "c5");
+    play({"e4", "c5"}, "Nc3");
+    EXPECT_EQ(moves->plainText(), "1. e4 e5\n1... c5 2. Nc3\n2. Nf3");
+
+    // The same move again goes to the one that is there.
+    trigger("Previous");
+    play({"e4", "c5"}, "Nc3");
+    EXPECT_EQ(moves->plainText(), "1. e4 e5\n1... c5 2. Nc3\n2. Nf3");
+    const int tried = moves->currentNode();
+    emit moves->backClicked();
+    EXPECT_NE(moves->currentNode(), tried);
+    // The move of the game goes back into the game.
+    play({"e4"}, "e5");
+    trigger("Last");
+    play({"e4", "e5", "Nf3"}, "Nc6");
+    EXPECT_EQ(moves->plainText(), "1. e4 e5\n1... c5 2. Nc3\n2. Nf3 Nc6");
+
+    // A variation can become the game, and the old moves stay.
+    auto* panel = window.findChild<tempo::gui::MoveListPanel*>();
+    emit panel->promotionRequested(tried);
+    EXPECT_EQ(moves->plainText(), "1. e4 c5\n1... e5 2. Nf3 Nc6\n2. Nc3");
+
+    // Taking back in a variation takes only its last move.
+    emit moves->moveClicked(tried);
+    trigger("Previous");
+    play({"e4", "c5"}, "c3");
+    EXPECT_TRUE(moves->plainText().endsWith("\n2. c3")) << moves->plainText().toStdString();
+    trigger("Take Back Move");
+    EXPECT_EQ(moves->plainText(), "1. e4 c5\n1... e5 2. Nf3 Nc6\n2. Nc3");
 #else
     GTEST_SKIP() << "The window would read the settings of the person who runs the tests.";
 #endif
@@ -880,7 +968,7 @@ TEST(GuiMainWindow, EveryGameHasItsOwnTab) {
     window.resize(1200, 780);
     window.show();
     auto* board = window.findChild<tempo::gui::BoardStage*>()->board();
-    auto* moves = window.findChild<QDockWidget*>("move_list_dock")->findChild<QTableWidget*>();
+    auto* moves = window.findChild<tempo::gui::MoveText*>();
     auto* tabs = window.findChild<tempo::gui::GameTabBar*>();
     ASSERT_NE(tabs, nullptr);
     const auto trigger = [&](const QString& text) {
@@ -935,18 +1023,16 @@ TEST(GuiMainWindow, EveryGameHasItsOwnTab) {
     EXPECT_TRUE(tabs->isVisible());
     EXPECT_EQ(tabs->currentIndex(), 1);
     EXPECT_EQ(tabs->tabText(1), "vs Quick (2)");
-    EXPECT_EQ(moves->rowCount(), 0);
+    EXPECT_EQ(moves->plainText(), "");
     ASSERT_TRUE(QTest::qWaitFor([&] { return tabs->tabToolTip(0).endsWith("your turn"); }, 5000));
-    EXPECT_EQ(moves->rowCount(), 0);
+    EXPECT_EQ(moves->plainText(), "");
     EXPECT_FALSE(tabs->tabIcon(0).isNull());
 
     tabs->setCurrentIndex(0);
-    ASSERT_EQ(moves->rowCount(), 1);
-    EXPECT_EQ(moves->item(0, 0)->text(), "e4");
-    EXPECT_NE(moves->item(0, 1), nullptr);
+    EXPECT_TRUE(moves->plainText().startsWith("1. e4 ")) << moves->plainText().toStdString();
     trigger("Next Tab");
     EXPECT_EQ(tabs->currentIndex(), 1);
-    EXPECT_EQ(moves->rowCount(), 0);
+    EXPECT_EQ(moves->plainText(), "");
 
     // A free board is a tab as well, and what was turned there stays turned only there.
     trigger("New Free Board");
@@ -972,7 +1058,7 @@ TEST(GuiMainWindow, EveryGameHasItsOwnTab) {
     trigger("Close Tab");
     EXPECT_TRUE(asked);
     ASSERT_EQ(tabs->count(), 1);
-    EXPECT_EQ(moves->rowCount(), 1);
+    EXPECT_TRUE(moves->plainText().startsWith("1. e4 "));
     answer("Cancel");
     EXPECT_FALSE(window.close());
     EXPECT_TRUE(asked);
@@ -982,7 +1068,7 @@ TEST(GuiMainWindow, EveryGameHasItsOwnTab) {
     trigger("Close Tab");
     ASSERT_EQ(tabs->count(), 1);
     EXPECT_EQ(tabs->tabText(0), "Free board");
-    EXPECT_EQ(moves->rowCount(), 0);
+    EXPECT_EQ(moves->plainText(), "");
     EXPECT_TRUE(window.close());
     QFile::remove(tempo::gui::engineRegistryPath(*tempo::engine::openSettings()));
 #else

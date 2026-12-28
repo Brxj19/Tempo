@@ -99,10 +99,13 @@ void MainWindow::dropOutdatedReview() {
 void MainWindow::refreshReview() {
     const bool possible = !gameIsRunning() && !tournamentShown() && !engines_.empty();
     reviewAction_->setEnabled(possible && !tab_->reviewRunning && !tab_->state.snapshot.moves.empty());
-    moveListPanel_->setReview(tab_->review, tab_->reviewRunning, reviewAction_->isEnabled() && tab_->review.isEmpty());
-    moveListPanel_->setCurrentPly(tab_->ply);
+    moveListPanel_->setGameChangeable(!tab_->managed);
+    moveListPanel_->setGame(tab_->tree, tab_->node, tab_->review, tab_->reviewRunning,
+        reviewAction_->isEnabled() && tab_->review.isEmpty());
 
-    const auto& position = tab_->review.position(tab_->ply);
+    // The review knows only the positions of the game.
+    const std::optional<ReviewedPosition> position = tab_->tree.inGame(tab_->node)
+        ? tab_->review.position(tab_->tree.node(tab_->node).ply) : std::nullopt;
     boardStage_->evalBar()->setVisible(analysisActive_ || !tab_->review.isEmpty());
     if (analysisActive_ || tab_->review.isEmpty()) {
         return;
@@ -110,6 +113,9 @@ void MainWindow::refreshReview() {
     if (!position.has_value()) {
         boardStage_->evalBar()->clearScore();
         boardWidget_->showEngineMove(std::nullopt);
+        if (!tab_->tree.inGame(tab_->node) && !tab_->reviewRunning) {
+            engineOutputPanel_->setStatusMessage("Switch the analysis on to see what this variation is worth.");
+        }
         return;
     }
     boardStage_->evalBar()->setScore(position->scoreForWhite);

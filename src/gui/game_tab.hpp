@@ -12,6 +12,7 @@
 #include "gui/game_review.hpp"
 #include "gui/practice.hpp"
 #include "gui/types.hpp"
+#include "pgn/game_tree.hpp"
 #include "pgn/pgn.hpp"
 
 class QTextDocument;
@@ -28,10 +29,10 @@ struct GameTab {
     int id = 0;
     GameStartRequest request{};
     GameStateUpdate state{};
-    /// The positions after each move of the state.
-    std::vector<tempo::core::Board> history;
-    /// The move that is shown.
-    int ply = 0;
+    /// The game of the state with everything that was tried in it. syncTree() brings it up to date.
+    tempo::pgn::GameTree tree;
+    /// The position of the tree that is shown.
+    int node = tempo::pgn::GameTree::kStart;
     int knownMoveCount = 0;
     /// A game with a worker. Else the board can be used freely.
     bool managed = false;
@@ -41,6 +42,8 @@ struct GameTab {
     /// What the user drew in this game, by the number of moves and the position after them.
     std::map<std::pair<int, std::uint64_t>, std::vector<tempo::pgn::Drawing>> drawings;
     bool boardFlipped = false;
+    /// The user switched the engine off, so it doesn't start by itself any more.
+    bool analysisDeclined = false;
 
     GameReview review;
     quint64 reviewId = 0;
@@ -62,6 +65,11 @@ struct GameTab {
     QThread* reviewThread = nullptr;
     ReviewWorker* reviewWorker = nullptr;
 
+    void syncTree();
+    /// The last position of the game is shown.
+    [[nodiscard]] bool atGameEnd() const;
+    /// The moves are a record of a game that was played, so new ones are variations of it.
+    [[nodiscard]] bool isRecord() const;
     [[nodiscard]] bool isRunning() const;
     /// The side of the person who plays against an engine.
     [[nodiscard]] std::optional<tempo::core::Color> humanSide() const;

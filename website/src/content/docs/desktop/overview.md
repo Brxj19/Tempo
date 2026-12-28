@@ -55,6 +55,8 @@ New games, preferences, and tournaments use focused dialogs that fit within norm
 - After a review, press **Learn** beside a player to go through their mistakes. Tempo shows the position before each mistake and asks you to find a better move on the board. Any move that keeps the winning chances counts, not only the best one. **Hint** names the piece to move, and **Show Answer** gives the solution. Your game does not change.
 - Scores are in pawns, from White's side: +1.0 means that White is better by about one pawn, and #3 that White can force checkmate in 3 moves.
 - Start a tournament and watch it: the board follows a running game. Click another game in the tournament panel to see that one. **Game → Stop Tournament** ends it at once; games that were cut off are not counted.
+- In a finished or opened game, go to any move and play another one. Tempo keeps your moves as a variation in a box under the game, starts the engine, and says what they are worth. The game itself does not change. **Back to the game** returns to where you left it. Press **⋯** or right-click a move to delete a variation. In opened games and on the free board a variation can also become the main line. While a game against an engine runs, you can only look at earlier moves.
+- Variations in PGN files are shown and saved.
 - The name of the opening stands above the moves, with its code: `C50 Italian Game`. It follows the position on the board, also when the moves came in another order. The list of 3,865 names is from Lichess and works offline.
 - Export a completed game to PGN. The file also gets the name of the opening.
 - Use **Preferences** to choose piece set, board theme, time control defaults, and external asset folders.

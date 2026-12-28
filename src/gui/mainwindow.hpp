@@ -37,6 +37,9 @@ class ReviewWorker;
 class TournamentPanel;
 class TournamentWorker;
 
+/// The result of a position that ends the game by the rules.
+[[nodiscard]] tempo::match::GameResult mapBoardResult(tempo::core::GameResult result);
+
 class MainWindow : public QMainWindow {
     Q_OBJECT
 
@@ -134,8 +137,13 @@ private:
     void refreshView();
     void updatePlayerStrips(const tempo::core::Board& board);
     void updateClocks();
-    void rebuildHistory();
-    void navigateToPly(int ply);
+    /// Goes to a position of the game or of a variation.
+    void showNode(int node);
+    /// New moves at the shown position are variations, and the game stays as it is.
+    [[nodiscard]] bool canExplore() const;
+    void explore(const tempo::core::Move& move);
+    void removeVariation(int node);
+    void makeMainLine(int node);
     void updateStatus(const QString& message = {});
     void showError(const QString& message);
     void openPgn();
@@ -143,12 +151,11 @@ private:
     void exportPgn();
     [[nodiscard]] std::string currentGameAsPgn() const;
     void rememberDrawings();
-    /// The drawings at a move of the shown game.
-    [[nodiscard]] std::vector<tempo::pgn::Drawing> drawingsAt(int ply) const;
+    /// The drawings at a position of the shown game.
+    [[nodiscard]] std::vector<tempo::pgn::Drawing> drawingsAt(int node) const;
     void copyEpd();
     [[nodiscard]] tempo::core::Board displayedBoard() const;
     [[nodiscard]] std::vector<tempo::core::Move> displayedHistory() const;
-    [[nodiscard]] bool latestPlySelected() const;
 
     std::unique_ptr<QSettings> settings_;
     GuiPreferences preferences_;

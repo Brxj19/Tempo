@@ -26,7 +26,7 @@ void MainWindow::startPractice(tempo::core::Color side) {
 }
 
 void MainWindow::showPractice() {
-    tab_->ply = tab_->practice->ply();
+    tab_->node = tab_->tree.gameNode(tab_->practice->ply());
     refreshView();
     boardWidget_->setFocus();
 }

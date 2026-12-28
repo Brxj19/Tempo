@@ -116,6 +116,7 @@ Tempo/
 │   │   └── stats.hpp / stats.cpp
 │   ├── pgn/
 │   │   ├── pgn.hpp / pgn.cpp
+│   │   ├── game_tree.hpp / game_tree.cpp
 │   │   ├── opening_names.hpp / opening_names.cpp / opening_names.inc
 │   │   └── reader.hpp / reader.cpp
 │   ├── gui/
@@ -505,7 +506,8 @@ Persist user-facing configuration as JSON or `QSettings`:
 |---|---|
 | `BoardWidget` | Render board, pieces, coordinates, highlights, the user's drawings and the engine's arrow, drag/click input. The window keeps the drawings of each position; `pgn/drawing` stores them as `%csl` and `%cal`. |
 | `PieceMotion` | How each piece gets from one position to the next: easing, duration, captures, castling, promotion. |
-| `MoveListPanel` | SAN move list and navigation. After a review: scores, notes under bad moves, graph, accuracy. |
+| `MoveListPanel`, `MoveText` | The moves as running text and the navigation. Variations stand in boxes under the move that they replace, variations of those in brackets. After a review: notes under bad moves, graph, accuracy, and the score of a move when the mouse rests on it. |
+| `pgn/GameTree` | A game with everything that was tried in it. The first children are the game, up to `gameLength()`. `GameTab::syncTree()` follows the game of the worker, which knows nothing about variations. Moves that were tried after the last move of the game are written to PGN as a variation that repeats that move, because PGN has no other place for them. |
 | `GameTab`, `GameTabBar` | Everything that belongs to one game: players, moves, drawings, review, transcript, and its own `GameWorker` and `ReviewWorker` threads. `MainWindow` shows one tab; the others go on. What a worker sends is matched to its tab by number, because the tab can be closed by then. A new game takes a new tab unless the shown board is still empty. There is one tournament at a time, in its own tab, and one analysis, which belongs to the shown tab. The bar is hidden with a single tab. |
 | `BoardStage` | Lay out the board with a player strip above and below it and the evaluation bar beside it. |
 | `PlayerStrip` | Player name, captured material, live clock and low time warning. |

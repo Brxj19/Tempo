@@ -69,6 +69,8 @@ constexpr int kMinimumSideWidth = 280;
 constexpr int kLargestSideWidth = 340;
 constexpr int kClockIntervalMs = 100;
 
+}  // namespace
+
 tempo::match::GameResult mapBoardResult(tempo::core::GameResult result) {
     using CoreResult = tempo::core::GameResult;
     using MatchOutcome = tempo::match::GameOutcome;
@@ -96,8 +98,6 @@ tempo::match::GameResult mapBoardResult(tempo::core::GameResult result) {
 
     return {};
 }
-
-}  // namespace
 
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent),
@@ -289,7 +289,10 @@ void MainWindow::createActions() {
         refreshView();
     });
     connect(startAnalysisAction_, &QAction::triggered, this, &MainWindow::startAnalysis);
-    connect(stopAnalysisAction_, &QAction::triggered, this, &MainWindow::stopAnalysis);
+    connect(stopAnalysisAction_, &QAction::triggered, this, [this]() {
+        tab_->analysisDeclined = true;
+        stopAnalysis();
+    });
     connect(reviewAction_, &QAction::triggered, this, &MainWindow::startReview);
     connect(resignAction_, &QAction::triggered, this, &MainWindow::resignCurrentSide);
     connect(exportPgnAction_, &QAction::triggered, this, &MainWindow::exportPgn);
@@ -347,11 +350,11 @@ void MainWindow::createActions() {
         updateStatus("Layout reset");
     });
     connect(shortcutsAction_, &QAction::triggered, this, &MainWindow::showShortcutsOverlay);
-    connect(firstMoveAction_, &QAction::triggered, this, [this]() { navigateToPly(0); });
-    connect(previousMoveAction_, &QAction::triggered, this, [this]() { navigateToPly(tab_->ply - 1); });
-    connect(nextMoveAction_, &QAction::triggered, this, [this]() { navigateToPly(tab_->ply + 1); });
+    connect(firstMoveAction_, &QAction::triggered, this, [this]() { showNode(tempo::pgn::GameTree::kStart); });
+    connect(previousMoveAction_, &QAction::triggered, this, [this]() { showNode(tab_->tree.node(tab_->node).parent); });
+    connect(nextMoveAction_, &QAction::triggered, this, [this]() { showNode(tab_->tree.next(tab_->node).value_or(tab_->node)); });
     connect(lastMoveAction_, &QAction::triggered, this, [this]() {
-        navigateToPly(static_cast<int>(tab_->state.snapshot.moves.size()));
+        showNode(tab_->tree.lineEnd(tab_->node));
     });
 }
 
@@ -497,7 +500,15 @@ void MainWindow::createDocks() {
         viewMenu_->addAction(tournamentDock->toggleViewAction());
     }
 
-    connect(moveListPanel_, &MoveListPanel::plySelected, this, &MainWindow::navigateToPly);
+    connect(moveListPanel_, &MoveListPanel::plySelected, this, [this](int ply) {
+        showNode(tab_->tree.gameNode(ply));
+    });
+    connect(moveListPanel_, &MoveListPanel::nodeSelected, this, &MainWindow::showNode);
+    connect(moveListPanel_, &MoveListPanel::backToGameRequested, this, [this]() {
+        showNode(tab_->tree.gameNodeBefore(tab_->node));
+    });
+    connect(moveListPanel_, &MoveListPanel::removalRequested, this, &MainWindow::removeVariation);
+    connect(moveListPanel_, &MoveListPanel::promotionRequested, this, &MainWindow::makeMainLine);
     connect(moveListPanel_, &MoveListPanel::reviewRequested, this, &MainWindow::startReview);
     connect(moveListPanel_, &MoveListPanel::reviewStopped, this, &MainWindow::stopReview);
     connect(moveListPanel_, &MoveListPanel::practiceRequested, this, &MainWindow::startPractice);
@@ -514,7 +525,7 @@ void MainWindow::createDocks() {
         tab_->practice->next();
         showPractice();
     });
-    connect(practiceCard, &PracticeCard::closeRequested, this, [this]() { navigateToPly(tab_->ply); });
+    connect(practiceCard, &PracticeCard::closeRequested, this, [this]() { showNode(tab_->node); });
     connect(moveListPanel_, &MoveListPanel::newGameRequested, this, &MainWindow::launchNewGameDialog);
     connect(tournamentPanel_, &TournamentPanel::completedGameSelected, this, &MainWindow::showCompletedTournamentGame);
     connect(tournamentPanel_, &TournamentPanel::runningGameSelected, this, &MainWindow::followTournamentGame);
@@ -580,7 +591,11 @@ void MainWindow::createWorkers() {
             tryPracticeMove(move);
             return;
         }
-        if (!latestPlySelected()) {
+        if (canExplore()) {
+            explore(move);
+            return;
+        }
+        if (!tab_->atGameEnd()) {
             showError("Go to the latest move to continue the game");
             return;
         }
@@ -791,7 +806,9 @@ void MainWindow::emptyTab() {
     }
     tab_->managed = false;
     tab_->state = {};
-    tab_->ply = 0;
+    tab_->tree = {};
+    tab_->node = tempo::pgn::GameTree::kStart;
+    tab_->analysisDeclined = false;
     tab_->knownMoveCount = 0;
     tab_->importedGame.reset();
     tab_->drawings.clear();
@@ -956,13 +973,17 @@ void MainWindow::stopGame() {
 }
 
 void MainWindow::takeBack() {
+    if (!tab_->tree.inGame(tab_->node)) {
+        removeVariation(tab_->node);
+        return;
+    }
     if (tab_->managed) {
         if (tab_->state.canTakeBack) {
             QMetaObject::invokeMethod(tab_->gameWorker, "takeBack", Qt::QueuedConnection);
         }
         return;
     }
-    if (tournamentShown() || tab_->state.snapshot.moves.empty()) {
+    if (tournamentShown() || tab_->isRecord() || tab_->state.snapshot.moves.empty()) {
         return;
     }
 
@@ -1090,11 +1111,12 @@ void MainWindow::handleGameState(GameTab& tab, const tempo::gui::GameStateUpdate
     using tempo::match::GameOutcome;
     const int previousMoveCount = tab.knownMoveCount;
     const bool wasOngoing = tab.state.snapshot.result.outcome == GameOutcome::Ongoing;
-    const bool wasAtLatestPly = tab.ply == previousMoveCount;
+    const bool wasAtGameEnd = tab.atGameEnd();
     tab.state = update;
     tab.knownMoveCount = static_cast<int>(tab.state.snapshot.moves.size());
-    if (wasAtLatestPly) {
-        tab.ply = tab.knownMoveCount;
+    tab.syncTree();
+    if (wasAtGameEnd) {
+        tab.node = tab.tree.lastGameNode();
     }
 
     const bool shown = &tab == tab_;
@@ -1154,29 +1176,26 @@ void MainWindow::appendEngineTranscript(GameTab& tab, const QString& line) {
 }
 
 void MainWindow::refreshView() {
-    rebuildHistory();
+    tab_->syncTree();
     dropOutdatedReview();
-    if (tab_->history.empty()) {
-        return;
-    }
 
     const tempo::core::Board board = displayedBoard();
     const bool hotseatInteractive =
         tab_->managed &&
         tab_->isHotseat() &&
-        latestPlySelected() &&
+        tab_->atGameEnd() &&
         tab_->state.snapshot.result.outcome == tempo::match::GameOutcome::Ongoing;
     const bool boardInteractive =
-        hotseatInteractive ||
-        (latestPlySelected() && tab_->state.interactive);
+        hotseatInteractive || canExplore() ||
+        (tab_->atGameEnd() && tab_->state.interactive);
     boardWidget_->setBoard(board);
-    boardWidget_->setDrawings(drawingsAt(tab_->ply));
+    boardWidget_->setDrawings(drawingsAt(tab_->node));
     boardWidget_->setInteractionMode(BoardWidget::InteractionMode::Play);
     boardWidget_->setInteractive(boardInteractive);
     boardWidget_->setBoardFlipped(tab_->boardFlipped);
 
     if (boardInteractive) {
-        if (hotseatInteractive) {
+        if (hotseatInteractive || canExplore()) {
             boardWidget_->setLegalMoves(board.legalMoves());
         } else {
             boardWidget_->setLegalMoves(tab_->state.legalMoves);
@@ -1185,15 +1204,12 @@ void MainWindow::refreshView() {
         boardWidget_->setLegalMoves({});
     }
 
-    if (tab_->ply > 0 && tab_->ply <= static_cast<int>(tab_->state.snapshot.moves.size())) {
-        boardWidget_->setLastMove(tab_->state.snapshot.moves[static_cast<std::size_t>(tab_->ply - 1)].move);
+    if (tab_->node != tempo::pgn::GameTree::kStart) {
+        boardWidget_->setLastMove(tab_->tree.node(tab_->node).move);
     } else {
         boardWidget_->setLastMove(std::nullopt);
     }
     updatePlayerStrips(board);
-
-    moveListPanel_->setMoves(tab_->state.snapshot.moves);
-    moveListPanel_->setOpening(tempo::pgn::openingNameOf(tab_->history, static_cast<std::size_t>(tab_->ply)));
 
     if (analysisActive_) {
         modeLabel_->setText("Analysis");
@@ -1212,17 +1228,19 @@ void MainWindow::refreshView() {
 
     boardStage_->evalBar()->setFlipped(tab_->boardFlipped);
     takeBackAction_->setEnabled(
-        tab_->managed ? tab_->state.canTakeBack
-                           : !tournamentShown() && !tab_->state.snapshot.moves.empty());
+        !tab_->tree.inGame(tab_->node) ||
+        (tab_->managed ? tab_->state.canTakeBack
+                       : !tournamentShown() && !tab_->isRecord() && !tab_->state.snapshot.moves.empty()));
     stopGameAction_->setEnabled(gameIsRunning());
     stopTournamentAction_->setEnabled(tournamentShown() && !latestTournamentSnapshot_.finished);
     startAnalysisAction_->setVisible(!analysisActive_);
     stopAnalysisAction_->setVisible(analysisActive_);
-    const int moveCount = static_cast<int>(tab_->state.snapshot.moves.size());
-    firstMoveAction_->setEnabled(tab_->ply > 0);
-    previousMoveAction_->setEnabled(tab_->ply > 0);
-    nextMoveAction_->setEnabled(tab_->ply < moveCount);
-    lastMoveAction_->setEnabled(tab_->ply < moveCount);
+    const bool atStart = tab_->node == tempo::pgn::GameTree::kStart;
+    const bool atEnd = !tab_->tree.next(tab_->node).has_value();
+    firstMoveAction_->setEnabled(!atStart);
+    previousMoveAction_->setEnabled(!atStart);
+    nextMoveAction_->setEnabled(!atEnd);
+    lastMoveAction_->setEnabled(!atEnd);
 
     engineOutputPanel_->setAnalysisAvailable(!engines_.empty() && !gameIsRunning() && !tournamentShown());
     if (analysisActive_) {
@@ -1296,31 +1314,6 @@ void MainWindow::updateClocks() {
     show(tab_->boardFlipped ? bottom : top, Color::Black, tab_->blackLowTimeAlerted);
 }
 
-void MainWindow::rebuildHistory() {
-    tab_->history.clear();
-    tab_->history.push_back(tab_->request.startPosition.board);
-    tempo::core::Board board = tab_->request.startPosition.board;
-    for (const auto& record : tab_->state.snapshot.moves) {
-        board.makeMove(record.move);
-        tab_->history.push_back(board);
-    }
-    tab_->ply = std::clamp(tab_->ply, 0, static_cast<int>(tab_->history.size()) - 1);
-}
-
-void MainWindow::navigateToPly(int ply) {
-    endPractice(*tab_);
-    const int previousPly = tab_->ply;
-    tab_->ply = std::clamp(ply, 0, static_cast<int>(tab_->state.snapshot.moves.size()));
-    refreshView();
-    if (tab_->ply > previousPly && tab_->ply > 0 &&
-        tab_->ply <= static_cast<int>(tab_->state.snapshot.moves.size())) {
-        const tempo::match::MoveRecord& record =
-            tab_->state.snapshot.moves[static_cast<std::size_t>(tab_->ply - 1)];
-        soundPlayer_.play(moveCue(record.move, displayedBoard()));
-    }
-    pushAnalysisPosition();
-}
-
 void MainWindow::showError(const QString& message) {
     soundPlayer_.play(SoundCue::Error);
     updateStatus(message);
@@ -1351,7 +1344,7 @@ void MainWindow::updateStatus(const QString& message) {
 }
 
 void MainWindow::rememberDrawings() {
-    const auto key = std::make_pair(tab_->ply, displayedBoard().zobrist());
+    const auto key = std::make_pair(tab_->tree.node(tab_->node).ply, displayedBoard().zobrist());
     if (boardWidget_->drawings().empty()) {
         tab_->drawings.erase(key);
         return;
@@ -1364,8 +1357,9 @@ void MainWindow::rememberDrawings() {
     }
 }
 
-std::vector<tempo::pgn::Drawing> MainWindow::drawingsAt(int ply) const {
-    const auto found = tab_->drawings.find({ply, tab_->history[static_cast<std::size_t>(ply)].zobrist()});
+std::vector<tempo::pgn::Drawing> MainWindow::drawingsAt(int node) const {
+    const tempo::pgn::GameTree::Node& position = tab_->tree.node(node);
+    const auto found = tab_->drawings.find({position.ply, position.board.zobrist()});
     return found == tab_->drawings.end() ? std::vector<tempo::pgn::Drawing>{} : found->second;
 }
 
@@ -1373,23 +1367,14 @@ tempo::core::Board MainWindow::displayedBoard() const {
     if (tab_->practice.has_value()) {
         return tab_->practice->board();
     }
-    if (tab_->history.empty()) {
-        return tab_->request.startPosition.board;
-    }
-    return tab_->history[static_cast<std::size_t>(tab_->ply)];
+    return tab_->tree.node(tab_->node).board;
 }
 
 std::vector<tempo::core::Move> MainWindow::displayedHistory() const {
     std::vector<tempo::core::Move> history = tab_->request.startPosition.history;
-    history.reserve(history.size() + static_cast<std::size_t>(tab_->ply));
-    for (int index = 0; index < tab_->ply; ++index) {
-        history.push_back(tab_->state.snapshot.moves[static_cast<std::size_t>(index)].move);
-    }
+    const std::vector<tempo::core::Move> moves = tab_->tree.movesTo(tab_->node);
+    history.insert(history.end(), moves.begin(), moves.end());
     return history;
-}
-
-bool MainWindow::latestPlySelected() const {
-    return tab_->ply == static_cast<int>(tab_->state.snapshot.moves.size());
 }
 
 }  // namespace tempo::gui

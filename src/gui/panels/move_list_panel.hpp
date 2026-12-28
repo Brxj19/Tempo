@@ -1,24 +1,22 @@
 #pragma once
 
-#include <optional>
-#include <vector>
+#include <map>
 
 #include <QList>
 #include <QWidget>
 
 #include "gui/game_review.hpp"
-#include "match/game.hpp"
-#include "pgn/opening_names.hpp"
+#include "pgn/game_tree.hpp"
 
 class QAction;
 class QHBoxLayout;
 class QLabel;
 class QPushButton;
-class QTableWidget;
 
 namespace tempo::gui {
 
 class EvalGraph;
+class MoveText;
 class OpeningLabel;
 class Practice;
 class PracticeCard;
@@ -33,18 +31,24 @@ public:
 
     /// The buttons under the list that step through the game.
     void setNavigationActions(const QList<QAction*>& actions);
-    void setMoves(const std::vector<tempo::match::MoveRecord>& moves);
-    /// The name of the shown position's opening, above the moves.
-    void setOpening(const std::optional<tempo::pgn::OpeningName>& opening);
-    void setCurrentPly(int ply);
+    /// `node` is the shown position. A review marks the bad moves; an empty one has no marks.
+    /// `offer` shows the button that asks for a review.
+    void setGame(const tempo::pgn::GameTree& game, int node, const GameReview& review, bool running, bool offer);
+    /// Whether a variation can take the place of the game.
+    void setGameChangeable(bool changeable);
     /// The question about a mistake in place of the moves, or nothing to show the moves again.
     void setPractice(const Practice* practice);
     [[nodiscard]] PracticeCard* practiceCard() const;
-    /// An empty review takes the marks away. `offer` shows the button that asks for one.
-    void setReview(const GameReview& review, bool running, bool offer);
 
 signals:
+    /// A position of the game, by its number of moves.
     void plySelected(int ply);
+    void nodeSelected(int node);
+    void backToGameRequested();
+    /// Take this move away with everything after it.
+    void removalRequested(int node);
+    /// Make the line through this move the game.
+    void promotionRequested(int node);
     void newGameRequested();
     void reviewRequested();
     void reviewStopped();
@@ -54,20 +58,16 @@ protected:
     void changeEvent(QEvent* event) override;
 
 private:
-    /// A line of the table: two moves, or the note about one.
-    struct Row {
-        int ply = 0;
-        bool note = false;
-    };
-    void updateRows();
-    void fillRow(int index);
     void updateReviewWidgets(bool running, bool offer);
     void updateEmptyState(bool empty);
     [[nodiscard]] QString playerSummary(tempo::core::Color color) const;
 
-    std::vector<QString> sans_;
-    std::vector<Row> rows_;
+    void showMenu(int node, const QPoint& position);
+
     GameReview review_;
+    /// The first move of each variation by its moves, for the menu.
+    std::map<int, int> variationStarts_;
+    bool changeable_ = false;
     QWidget* reviewWidget_ = nullptr;
     EvalGraph* graph_ = nullptr;
     PracticeCard* practiceCard_ = nullptr;
@@ -82,7 +82,7 @@ private:
     QLabel* emptyLabel_ = nullptr;
     QPushButton* emptyActionButton_ = nullptr;
     OpeningLabel* openingLabel_ = nullptr;
-    QTableWidget* table_ = nullptr;
+    MoveText* moveText_ = nullptr;
     QHBoxLayout* navigationLayout_ = nullptr;
 };
 
