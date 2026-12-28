@@ -50,6 +50,7 @@
 #include "gui/icons.hpp"
 #include "gui/panels/engine_output_panel.hpp"
 #include "gui/panels/move_list_panel.hpp"
+#include "gui/panels/practice_card.hpp"
 #include "gui/panels/tournament_panel.hpp"
 #include "gui/review_worker.hpp"
 #include "gui/style_manager.hpp"
@@ -450,6 +451,21 @@ void MainWindow::createDocks() {
     connect(moveListPanel_, &MoveListPanel::plySelected, this, &MainWindow::navigateToPly);
     connect(moveListPanel_, &MoveListPanel::reviewRequested, this, &MainWindow::startReview);
     connect(moveListPanel_, &MoveListPanel::reviewStopped, this, &MainWindow::stopReview);
+    connect(moveListPanel_, &MoveListPanel::practiceRequested, this, &MainWindow::startPractice);
+    PracticeCard* practiceCard = moveListPanel_->practiceCard();
+    connect(practiceCard, &PracticeCard::hintRequested, this, [this]() {
+        practice_->giveHint();
+        showPractice();
+    });
+    connect(practiceCard, &PracticeCard::answerRequested, this, [this]() {
+        practice_->showAnswer();
+        showPractice();
+    });
+    connect(practiceCard, &PracticeCard::nextRequested, this, [this]() {
+        practice_->next();
+        showPractice();
+    });
+    connect(practiceCard, &PracticeCard::closeRequested, this, [this]() { navigateToPly(currentPly_); });
     connect(moveListPanel_, &MoveListPanel::newGameRequested, this, &MainWindow::launchNewGameDialog);
     connect(tournamentPanel_, &TournamentPanel::completedGameSelected, this, &MainWindow::showCompletedTournamentGame);
     connect(tournamentPanel_, &TournamentPanel::runningGameSelected, this, &MainWindow::followTournamentGame);
@@ -529,10 +545,16 @@ void MainWindow::createWorkers() {
     connect(reviewThread_, &QThread::finished, reviewWorker_, &QObject::deleteLater);
     connect(reviewWorker_, &ReviewWorker::positionReviewed, this, &MainWindow::addReviewedPosition, Qt::QueuedConnection);
     connect(reviewWorker_, &ReviewWorker::failed, this, [this](quint64 reviewId, const QString& message) {
-        if (reviewRunning_ && reviewId == reviewId_) {
-            stopReview();
-            showError(message);
+        if (reviewId != reviewId_) {
+            return;
         }
+        if (practice_.has_value()) {
+            endPractice();
+            refreshView();
+        } else if (reviewRunning_) {
+            stopReview();
+        }
+        showError(message);
     }, Qt::QueuedConnection);
     reviewThread_->start();
 
@@ -542,6 +564,10 @@ void MainWindow::createWorkers() {
     clockTimer_->start();
 
     connect(boardWidget_, &BoardWidget::moveRequested, this, [this](const tempo::core::Move& move, bool) {
+        if (practice_.has_value()) {
+            tryPracticeMove(move);
+            return;
+        }
         if (!latestPlySelected()) {
             showError("Go to the latest move to continue the game");
             return;
@@ -741,6 +767,7 @@ void MainWindow::launchNewGameDialog() {
 }
 
 void MainWindow::leaveCurrentGame() {
+    endPractice();
     reviewId_ = reviewWorker_->beginNext();
     reviewRunning_ = false;
     review_ = {};
@@ -966,6 +993,8 @@ void MainWindow::startAnalysis() {
             this, "Analysis", "An engine can't help during a game. Finish the game or stop it first.");
         return;
     }
+
+    endPractice();
 
     // The engine and the number of lines of the last time. Both can be changed in the engine panel.
     const int engine = std::max(0, static_cast<int>(engineNames().indexOf(preferences_.analysisEngine)));
@@ -1211,6 +1240,7 @@ void MainWindow::refreshView() {
     resignAction_->setEnabled(gameIsRunning() && personPlays);
 
     refreshReview();
+    refreshPractice();
     updateStatus();
 }
 
@@ -1258,6 +1288,7 @@ void MainWindow::rebuildHistory() {
 }
 
 void MainWindow::navigateToPly(int ply) {
+    endPractice();
     const int previousPly = currentPly_;
     currentPly_ = std::clamp(ply, 0, static_cast<int>(latestGameState_.snapshot.moves.size()));
     refreshView();
@@ -1326,6 +1357,9 @@ std::vector<tempo::pgn::Drawing> MainWindow::drawingsAt(int ply) const {
 }
 
 tempo::core::Board MainWindow::displayedBoard() const {
+    if (practice_.has_value()) {
+        return practice_->board();
+    }
     if (history_.empty()) {
         return currentRequest_.startPosition.board;
     }

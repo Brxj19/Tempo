@@ -69,6 +69,12 @@ private:
     std::vector<std::optional<ReviewedPosition>> positions_;
 };
 
+/// The verdict on a move that changed the score from the first to the second.
+[[nodiscard]] MoveVerdict verdictFor(
+    const tempo::engine::SearchScore& before,
+    const tempo::engine::SearchScore& after,
+    tempo::core::Color mover);
+
 /// "?!", "?" or "??".
 [[nodiscard]] QString verdictMark(MoveVerdict verdict);
 

@@ -124,7 +124,10 @@ add_library(tempo_gui_lib STATIC
   src/gui/game_review.cpp
   src/gui/game_review.hpp
   src/gui/mainwindow_pgn.cpp
+  src/gui/mainwindow_practice.cpp
   src/gui/mainwindow_review.cpp
+  src/gui/practice.cpp
+  src/gui/practice.hpp
   src/gui/review_worker.cpp
   src/gui/review_worker.hpp
   src/gui/mainwindow_tournament.cpp
@@ -160,6 +163,8 @@ add_library(tempo_gui_lib STATIC
   src/gui/panels/eval_graph.hpp
   src/gui/panels/move_list_panel.cpp
   src/gui/panels/move_list_panel.hpp
+  src/gui/panels/practice_card.cpp
+  src/gui/panels/practice_card.hpp
   src/gui/panels/tournament_panel.cpp
   src/gui/panels/tournament_panel.hpp
   src/gui/dialogs/engine_manager_dialog.cpp

@@ -77,6 +77,8 @@ Use this checklist when manually verifying the Qt Widgets GUI after engine integ
 
 - Open a PGN with a blunder and press Review Game. Confirm the progress counts up and Stop takes the marks away.
 - Let it finish. Confirm bad moves are marked, the graph has a dot for each, and a click on a note shows the position with a blue arrow.
+- Press Learn beside a player. Confirm that the evaluation bar and the moves are hidden, the move from the game is red, and the board is turned to that player.
+- Try a bad move, a good move, Hint, Show Answer and Skip. Press Close and confirm that the moves of the game are unchanged.
 - Take back a move and confirm that the review goes.
 
 ## Teardown

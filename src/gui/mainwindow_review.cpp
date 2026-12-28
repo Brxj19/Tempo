@@ -22,6 +22,7 @@ void MainWindow::startReview() {
     }
     // Two engines at once would only slow each other down.
     stopAnalysis();
+    endPractice();
 
     std::vector<tempo::core::Move> moves;
     for (const tempo::match::MoveRecord& record : latestGameState_.snapshot.moves) {
@@ -32,13 +33,17 @@ void MainWindow::startReview() {
     reviewId_ = reviewWorker_->beginNext();
     tempo::gui::ReviewRequest request;
     request.id = reviewId_;
-    request.engine = engines_[static_cast<std::size_t>(
-        std::max(0, static_cast<int>(engineNames().indexOf(preferences_.analysisEngine))))];
+    request.engine = reviewEngine();
     request.review = review_;
     request.startHistory = currentRequest_.startPosition.history;
     QMetaObject::invokeMethod(
         reviewWorker_, "review", Qt::QueuedConnection, Q_ARG(tempo::gui::ReviewRequest, request));
     refreshView();
+}
+
+const tempo::engine::EngineDefinition& MainWindow::reviewEngine() const {
+    const int chosen = static_cast<int>(engineNames().indexOf(preferences_.analysisEngine));
+    return engines_[static_cast<std::size_t>(std::max(0, chosen))];
 }
 
 void MainWindow::stopReview() {
@@ -49,7 +54,16 @@ void MainWindow::stopReview() {
 }
 
 void MainWindow::addReviewedPosition(quint64 reviewId, int ply, const tempo::gui::ReviewedPosition& position) {
-    if (!reviewRunning_ || reviewId != reviewId_) {
+    if (reviewId != reviewId_) {
+        return;
+    }
+    if (practice_.has_value()) {
+        practice_->judge(position.scoreForWhite);
+        soundPlayer_.play(practice_->step() == Practice::Step::Solved ? SoundCue::Move : SoundCue::Error);
+        refreshView();
+        return;
+    }
+    if (!reviewRunning_) {
         return;
     }
     review_.setPosition(ply, position);
@@ -69,6 +83,7 @@ void MainWindow::dropOutdatedReview() {
         (same && review_.boards().front().toFen() == currentRequest_.startPosition.board.toFen())) {
         return;
     }
+    endPractice();
     reviewId_ = reviewWorker_->beginNext();
     reviewRunning_ = false;
     review_ = {};

@@ -509,6 +509,7 @@ Persist user-facing configuration as JSON or `QSettings`:
 | `EvalBar` | Evaluation from White's side as an upright bar. |
 | `EngineOutputPanel` | Analysis: switch, big score, verdict in words, best move, threat; depth, nodes, NPS and MultiPV lines behind Details. Engine games: the lines of both engines. |
 | `EvalGraph` | The score through a reviewed game, with a dot for each bad move. Part of `MoveListPanel`. |
+| `Practice`, `PracticeCard` | Asks for a better move in the place of each mistake of one side. `ReviewWorker` judges a move that is not the best one, with the limits of `GameReview`. The game itself never changes. |
 | `GameReview`, `ReviewWorker` | An engine looks at every position for a short time; moves are judged by the winning chances that they give away. |
 | `TournamentPanel` | Crosstable, standings, running games, SPRT status. |
 | `EngineManagerDialog` | Add/edit/test/remove engines. |

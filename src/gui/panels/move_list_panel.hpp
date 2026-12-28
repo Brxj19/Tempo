@@ -17,6 +17,8 @@ class QTableWidget;
 namespace tempo::gui {
 
 class EvalGraph;
+class Practice;
+class PracticeCard;
 
 /// The moves of the game. After a review it also has their scores, a note under each bad move, a graph
 /// and how well both sides played.
@@ -31,6 +33,9 @@ public:
     void setMoves(const std::vector<tempo::match::MoveRecord>& moves);
     void setCurrentPly(int ply);
     /// An empty review takes the marks away. `offer` shows the button that asks for one.
+    /// The question about a mistake in place of the moves, or nothing to show the moves again.
+    void setPractice(const Practice* practice);
+    [[nodiscard]] PracticeCard* practiceCard() const;
     void setReview(const GameReview& review, bool running, bool offer);
 
 signals:
@@ -38,6 +43,7 @@ signals:
     void newGameRequested();
     void reviewRequested();
     void reviewStopped();
+    void practiceRequested(tempo::core::Color side);
 
 protected:
     void changeEvent(QEvent* event) override;
@@ -59,6 +65,9 @@ private:
     GameReview review_;
     QWidget* reviewWidget_ = nullptr;
     EvalGraph* graph_ = nullptr;
+    PracticeCard* practiceCard_ = nullptr;
+    QPushButton* whitePractice_ = nullptr;
+    QPushButton* blackPractice_ = nullptr;
     QLabel* whiteSummary_ = nullptr;
     QLabel* blackSummary_ = nullptr;
     QPushButton* reviewButton_ = nullptr;
