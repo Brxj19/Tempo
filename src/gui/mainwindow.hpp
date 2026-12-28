@@ -9,6 +9,7 @@
 
 #include "core/board.hpp"
 #include "engine/option.hpp"
+#include "gui/game_review.hpp"
 #include "gui/settings.hpp"
 #include "gui/sound_player.hpp"
 #include "gui/types.hpp"
@@ -31,6 +32,7 @@ class BoardWidget;
 class EngineOutputPanel;
 class GameWorker;
 class MoveListPanel;
+class ReviewWorker;
 class TournamentPanel;
 class TournamentWorker;
 
@@ -83,6 +85,14 @@ private:
     void changeAnalysis(int engine, int lines);
     /// Analyses the shown position, or what the other side threatens in it.
     void pushAnalysisPosition(bool threat = false);
+    /// Lets an engine check every move of the shown game.
+    void startReview();
+    /// Ends the review and takes its marks away.
+    void stopReview();
+    void addReviewedPosition(quint64 reviewId, int ply, const tempo::gui::ReviewedPosition& position);
+    /// A review belongs to its moves. When they change, it goes.
+    void dropOutdatedReview();
+    void refreshReview();
     void handleGameState(const tempo::gui::GameStateUpdate& update);
     void handleTournamentSnapshot(quint64 tournamentId, const tempo::tournament::TournamentSnapshot& snapshot);
     void handleLiveTournamentGame(quint64 tournamentId, const tempo::tournament::LiveGame& game);
@@ -132,6 +142,9 @@ private:
     quint64 analysisSearchId_ = 0;
     bool analysisActive_ = false;
     bool threatShown_ = false;
+    GameReview review_;
+    quint64 reviewId_ = 0;
+    bool reviewRunning_ = false;
     bool currentBoardFlipped_ = false;
     bool tournamentMode_ = false;
     bool managedGameActive_ = false;
@@ -153,6 +166,8 @@ private:
     TournamentWorker* tournamentWorker_ = nullptr;
     QThread* analysisThread_ = nullptr;
     AnalysisWorker* analysisWorker_ = nullptr;
+    QThread* reviewThread_ = nullptr;
+    ReviewWorker* reviewWorker_ = nullptr;
 
     BoardStage* boardStage_ = nullptr;
     BoardWidget* boardWidget_ = nullptr;
@@ -179,6 +194,7 @@ private:
     QAction* engineManagerAction_ = nullptr;
     QAction* startAnalysisAction_ = nullptr;
     QAction* stopAnalysisAction_ = nullptr;
+    QAction* reviewAction_ = nullptr;
     QAction* resignAction_ = nullptr;
     QAction* flipBoardAction_ = nullptr;
     QAction* resetLayoutAction_ = nullptr;

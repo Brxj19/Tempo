@@ -51,6 +51,7 @@
 #include "gui/panels/engine_output_panel.hpp"
 #include "gui/panels/move_list_panel.hpp"
 #include "gui/panels/tournament_panel.hpp"
+#include "gui/review_worker.hpp"
 #include "gui/style_manager.hpp"
 #include "gui/tournament_worker.hpp"
 #include "gui/types.hpp"
@@ -137,10 +138,11 @@ MainWindow::~MainWindow() {
     analysisWorker_->beginNextSearch();
     gameWorker_->beginNextGame();
     tournamentWorker_->beginNext();
-    for (QThread* thread : {analysisThread_, gameThread_, tournamentThread_}) {
+    reviewWorker_->beginNext();
+    for (QThread* thread : {analysisThread_, gameThread_, tournamentThread_, reviewThread_}) {
         thread->quit();
     }
-    for (QThread* thread : {analysisThread_, gameThread_, tournamentThread_}) {
+    for (QThread* thread : {analysisThread_, gameThread_, tournamentThread_, reviewThread_}) {
         thread->wait();
     }
 }
@@ -165,6 +167,7 @@ void MainWindow::createActions() {
     engineManagerAction_ = new QAction("Engine Manager...", this);
     startAnalysisAction_ = new QAction("Start Analysis", this);
     stopAnalysisAction_ = new QAction("Stop Analysis", this);
+    reviewAction_ = new QAction("Review Game", this);
     resignAction_ = new QAction("Resign", this);
     flipBoardAction_ = new QAction("Flip Board", this);
     flipBoardAction_->setCheckable(true);
@@ -194,11 +197,13 @@ void MainWindow::createActions() {
     nextMoveAction_->setShortcut(QKeySequence(Qt::Key_Right));
     lastMoveAction_->setShortcut(QKeySequence(Qt::Key_End));
 
+    reviewAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_R));
+
     const QList<QAction*> allActions = {
         newGameAction_, newTournamentAction_, stopTournamentAction_, openPgnAction_, exportPgnAction_,
         takeBackAction_, stopGameAction_,
         copyFenAction_, copyEpdAction_, positionEditorAction_, preferencesAction_,
-        engineManagerAction_, startAnalysisAction_, stopAnalysisAction_, resignAction_, flipBoardAction_,
+        engineManagerAction_, startAnalysisAction_, stopAnalysisAction_, reviewAction_, resignAction_, flipBoardAction_,
         resetLayoutAction_, shortcutsAction_, firstMoveAction_, previousMoveAction_,
         nextMoveAction_, lastMoveAction_
     };
@@ -243,6 +248,7 @@ void MainWindow::createActions() {
     });
     connect(startAnalysisAction_, &QAction::triggered, this, &MainWindow::startAnalysis);
     connect(stopAnalysisAction_, &QAction::triggered, this, &MainWindow::stopAnalysis);
+    connect(reviewAction_, &QAction::triggered, this, &MainWindow::startReview);
     connect(resignAction_, &QAction::triggered, this, &MainWindow::resignCurrentSide);
     connect(exportPgnAction_, &QAction::triggered, this, &MainWindow::exportPgn);
     connect(copyFenAction_, &QAction::triggered, this, [this]() {
@@ -321,6 +327,8 @@ void MainWindow::createMenus() {
     gameMenu->addAction(stopGameAction_);
     gameMenu->addSeparator();
     gameMenu->addAction(stopTournamentAction_);
+    gameMenu->addSeparator();
+    gameMenu->addAction(reviewAction_);
 
     auto* enginesMenu = menuBar()->addMenu("&Engines");
     enginesMenu->addAction(engineManagerAction_);
@@ -440,6 +448,8 @@ void MainWindow::createDocks() {
     }
 
     connect(moveListPanel_, &MoveListPanel::plySelected, this, &MainWindow::navigateToPly);
+    connect(moveListPanel_, &MoveListPanel::reviewRequested, this, &MainWindow::startReview);
+    connect(moveListPanel_, &MoveListPanel::reviewStopped, this, &MainWindow::stopReview);
     connect(moveListPanel_, &MoveListPanel::newGameRequested, this, &MainWindow::launchNewGameDialog);
     connect(tournamentPanel_, &TournamentPanel::completedGameSelected, this, &MainWindow::showCompletedTournamentGame);
     connect(tournamentPanel_, &TournamentPanel::runningGameSelected, this, &MainWindow::followTournamentGame);
@@ -512,6 +522,19 @@ void MainWindow::createWorkers() {
         showError(message);
     }, Qt::QueuedConnection);
     analysisThread_->start();
+
+    reviewThread_ = new QThread(this);
+    reviewWorker_ = new ReviewWorker;
+    reviewWorker_->moveToThread(reviewThread_);
+    connect(reviewThread_, &QThread::finished, reviewWorker_, &QObject::deleteLater);
+    connect(reviewWorker_, &ReviewWorker::positionReviewed, this, &MainWindow::addReviewedPosition, Qt::QueuedConnection);
+    connect(reviewWorker_, &ReviewWorker::failed, this, [this](quint64 reviewId, const QString& message) {
+        if (reviewRunning_ && reviewId == reviewId_) {
+            stopReview();
+            showError(message);
+        }
+    }, Qt::QueuedConnection);
+    reviewThread_->start();
 
     clockTimer_ = new QTimer(this);
     clockTimer_->setInterval(kClockIntervalMs);
@@ -649,7 +672,7 @@ void MainWindow::showShortcutsOverlay() {
     auto* form = new QFormLayout;
     const QList<QAction*> actions = {
         newGameAction_, newTournamentAction_, startAnalysisAction_, stopAnalysisAction_,
-        positionEditorAction_, preferencesAction_, flipBoardAction_, firstMoveAction_,
+        reviewAction_, positionEditorAction_, preferencesAction_, flipBoardAction_, firstMoveAction_,
         previousMoveAction_, nextMoveAction_, lastMoveAction_, exportPgnAction_,
         copyFenAction_, copyEpdAction_, resetLayoutAction_
     };
@@ -718,6 +741,9 @@ void MainWindow::launchNewGameDialog() {
 }
 
 void MainWindow::leaveCurrentGame() {
+    reviewId_ = reviewWorker_->beginNext();
+    reviewRunning_ = false;
+    review_ = {};
     stopAnalysis();
     gameId_ = gameWorker_->beginNextGame();
     tournamentWorker_->beginNext();
@@ -1075,11 +1101,11 @@ void MainWindow::showGameEnd() {
         QString::fromStdString(latestGameState_.snapshot.result.reason),
         QMessageBox::Close,
         this);
-    QPushButton* analyse = engines_.empty() ? nullptr : box.addButton("Analyse", QMessageBox::ActionRole);
+    QPushButton* review = engines_.empty() ? nullptr : box.addButton("Review Game", QMessageBox::ActionRole);
     box.setDefaultButton(QMessageBox::Close);
     box.exec();
-    if (analyse != nullptr && box.clickedButton() == analyse) {
-        startAnalysis();
+    if (review != nullptr && box.clickedButton() == review) {
+        startReview();
     }
 }
 
@@ -1096,6 +1122,7 @@ void MainWindow::appendEngineTranscript(const QString& line) {
 
 void MainWindow::refreshView() {
     rebuildHistory();
+    dropOutdatedReview();
     if (history_.empty()) {
         return;
     }
@@ -1133,7 +1160,6 @@ void MainWindow::refreshView() {
     updatePlayerStrips(board);
 
     moveListPanel_->setMoves(latestGameState_.snapshot.moves);
-    moveListPanel_->setCurrentPly(currentPly_);
 
     if (analysisActive_) {
         modeLabel_->setText("Analysis");
@@ -1151,7 +1177,6 @@ void MainWindow::refreshView() {
     }
 
     boardStage_->evalBar()->setFlipped(currentBoardFlipped_);
-    boardStage_->evalBar()->setVisible(analysisActive_);
     takeBackAction_->setEnabled(
         managedGameActive_ ? latestGameState_.canTakeBack
                            : !tournamentMode_ && !latestGameState_.snapshot.moves.empty());
@@ -1185,6 +1210,7 @@ void MainWindow::refreshView() {
     const bool personPlays = currentGameHasSingleHuman() || currentGameIsHotseat();
     resignAction_->setEnabled(gameIsRunning() && personPlays);
 
+    refreshReview();
     updateStatus();
 }
 

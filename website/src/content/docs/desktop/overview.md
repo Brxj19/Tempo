@@ -50,6 +50,7 @@ New games, preferences, and tournaments use focused dialogs that fit within norm
 - Press **Analyse** or the switch in the engine panel. Tempo says who is better and what to play, and shows the best move as a blue arrow. The engine follows you through the moves until you switch it off.
 - Press **Threat** to see, with a red arrow, what the other side would do if it could move now.
 - Press **Details** to choose another engine or more lines, and to see the depth, the speed and every line. Tempo remembers this choice.
+- Press **Review Game** under the moves of a finished game, or **Game → Review Game**. The engine checks every move for a quarter of a second, and Tempo marks inaccuracies (?!), mistakes (?) and blunders (??) with a note about what was better. Click a note to see it on the board, or the graph to go to that moment. Both players get an accuracy from 0 to 100%.
 - Scores are in pawns, from White's side: +1.0 means that White is better by about one pawn, and #3 that White can force checkmate in 3 moves.
 - Start a tournament and watch it: the board follows a running game. Click another game in the tournament panel to see that one. **Game → Stop Tournament** ends it at once; games that were cut off are not counted.
 - Export a completed game to PGN.

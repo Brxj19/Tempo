@@ -73,6 +73,12 @@ Use this checklist when manually verifying the Qt Widgets GUI after engine integ
 - Draw a circle and an arrow with the right mouse button, step away and back, and confirm they are still there.
 - Stop Analysis and confirm no `tempo_mock_engine` process remains.
 
+## Game review
+
+- Open a PGN with a blunder and press Review Game. Confirm the progress counts up and Stop takes the marks away.
+- Let it finish. Confirm bad moves are marked, the graph has a dot for each, and a click on a note shows the position with a blue arrow.
+- Take back a move and confirm that the review goes.
+
 ## Teardown
 
 - Switch from Analysis back to a new game and confirm the previous analysis engine is gone.

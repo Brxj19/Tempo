@@ -9,6 +9,7 @@
 #include <QLabel>
 #include <QMouseEvent>
 #include <QLineEdit>
+#include <QPushButton>
 #include <QSettings>
 #include <QTableWidget>
 #include <QThread>
@@ -23,6 +24,7 @@
 #include "engine/settings_store.hpp"
 #include "gui/analysis_text.hpp"
 #include "gui/analysis_worker.hpp"
+#include "gui/game_review.hpp"
 #include "gui/game_worker.hpp"
 #include "gui/board/board_stage.hpp"
 #include "gui/board/board_widget.hpp"
@@ -35,7 +37,10 @@
 #include "gui/icons.hpp"
 #include "gui/mainwindow.hpp"
 #include "gui/panels/engine_output_panel.hpp"
+#include "gui/panels/eval_graph.hpp"
+#include "gui/panels/move_list_panel.hpp"
 #include "gui/panels/tournament_panel.hpp"
+#include "gui/review_worker.hpp"
 #include "gui/sound_player.hpp"
 #include "gui/toggle_switch.hpp"
 
@@ -613,6 +618,136 @@ TEST(GuiBoard, DrawingsSnapToMovesAndBelongToTheUser) {
     QTest::keyClick(&board, Qt::Key_Escape);
     QTest::mouseClick(&board, Qt::LeftButton, Qt::NoModifier, center(Square::E5));
     EXPECT_TRUE(board.drawings().empty());
+}
+
+struct ReviewedGame {
+    tempo::gui::GameReview review;
+    std::vector<tempo::match::MoveRecord> records;
+};
+
+/// A game with a score, and the best move, for each of its positions.
+ReviewedGame reviewedGame(const std::vector<const char*>& sans, const std::vector<int>& scores, const std::vector<const char*>& best) {
+    ReviewedGame game;
+    auto board = tempo::core::standardRules().initialBoard();
+    std::vector<tempo::core::Move> moves;
+    for (const char* san : sans) {
+        moves.push_back(tempo::core::moveFromSan(san, board).value());
+        game.records.push_back({board.sideToMove(), moves.back(), san, {}, {}});
+        board.makeMove(moves.back());
+    }
+    game.review = tempo::gui::GameReview(tempo::core::standardRules().initialBoard(), moves);
+    for (std::size_t ply = 0; ply < scores.size(); ++ply) {
+        game.review.setPosition(static_cast<int>(ply), {
+            {SearchScoreKind::Centipawns, scores[ply]},
+            {tempo::core::moveFromSan(best[ply], game.review.boards()[ply]).value()}});
+    }
+    return game;
+}
+
+// REQ-GUI-02e: a move is judged by the winning chances that it gives away.
+TEST(GuiReview, MovesAreJudgedByLostWinningChances) {
+    using tempo::gui::MoveVerdict;
+    auto game = reviewedGame(
+        {"e4", "f6", "d4", "g5"}, {30, 30, 150, 160, 900}, {"e4", "e5", "d4", "e6", "Qh5"});
+    EXPECT_TRUE(game.review.isComplete());
+    EXPECT_EQ(game.review.verdict(1), MoveVerdict::Fine);
+    EXPECT_EQ(game.review.verdict(2), MoveVerdict::Mistake);
+    EXPECT_EQ(game.review.verdict(3), MoveVerdict::Fine);
+    EXPECT_EQ(game.review.verdict(4), MoveVerdict::Blunder);
+    EXPECT_EQ(game.review.note(2), "Mistake. e5 was best.");
+    EXPECT_EQ(game.review.betterLine(2), "1... e5");
+    EXPECT_TRUE(game.review.note(1).isEmpty());
+
+    const auto white = game.review.player(Color::White);
+    const auto black = game.review.player(Color::Black);
+    EXPECT_EQ(black.mistakes, 1);
+    EXPECT_EQ(black.blunders, 1);
+    EXPECT_NEAR(*white.accuracy, 100.0, 0.1);
+    EXPECT_LT(*black.accuracy, 60.0);
+
+    // The same three pawns hardly matter when one side wins anyway.
+    game = reviewedGame({"e4", "f6"}, {900, 900, 1200}, {"e4", "e5", "d4"});
+    EXPECT_EQ(game.review.verdict(2), MoveVerdict::Fine);
+
+    // Nothing is said about a move until both of its positions are known.
+    game = reviewedGame({"e4", "f6"}, {30, 30}, {"e4", "e5"});
+    EXPECT_EQ(game.review.verdict(2), MoveVerdict::Fine);
+    EXPECT_FALSE(game.review.player(Color::Black).accuracy.has_value());
+    EXPECT_EQ(tempo::gui::GameReview().verdict(1), MoveVerdict::Fine);
+}
+
+// REQ-GUI-02a, REQ-GUI-02e
+TEST(GuiReview, TheMoveListHasNotesThatDoNotDisturbTheMoves) {
+    const auto game = reviewedGame({"e4", "f6", "d4", "g5"}, {30, 30, 150, 160, 900}, {"e4", "e5", "d4", "e6", "Qh5"});
+    tempo::gui::MoveListPanel panel;
+    panel.resize(420, 500);
+    panel.show();
+    int selected = -1;
+    QObject::connect(&panel, &tempo::gui::MoveListPanel::plySelected, &panel, [&](int ply) { selected = ply; });
+    auto* table = panel.findChild<QTableWidget*>();
+    panel.setMoves(game.records);
+    ASSERT_EQ(table->rowCount(), 2);
+
+    panel.setReview(game.review, false, false);
+    ASSERT_EQ(table->rowCount(), 4);
+    EXPECT_EQ(table->item(0, 1)->text(), "f6?");
+    EXPECT_EQ(table->item(2, 1)->text(), "g5??");
+    auto* note = qobject_cast<QPushButton*>(table->cellWidget(1, 0));
+    ASSERT_NE(note, nullptr);
+    EXPECT_TRUE(note->text().startsWith("Mistake. e5 was best."));
+    note->click();
+    EXPECT_EQ(selected, 1);
+
+    panel.setCurrentPly(2);
+    EXPECT_EQ(table->currentItem(), table->item(0, 1));
+    QTest::keyClick(table, Qt::Key_Down);
+    EXPECT_EQ(selected, 4);
+
+    auto* graph = panel.findChild<tempo::gui::EvalGraph*>();
+    QTest::mouseClick(graph, Qt::LeftButton, Qt::NoModifier, QPoint(graph->width() * 3 / 4, 10));
+    EXPECT_EQ(selected, 3);
+
+    panel.setReview({}, false, true);
+    ASSERT_EQ(table->rowCount(), 2);
+    EXPECT_EQ(table->item(1, 1)->text(), "g5");
+    EXPECT_EQ(table->cellWidget(1, 0), nullptr);
+    EXPECT_EQ(table->columnSpan(1, 0), 1);
+}
+
+// REQ-GUI-02e, NFR-04
+TEST(GuiReviewWorker, ChecksEveryPositionAndCanBeStopped) {
+    tempo::gui::registerGuiMetaTypes();
+    const auto game = reviewedGame({"f3", "e5", "g4", "Qh4#"}, {}, {});
+    WorkerThread<tempo::gui::ReviewWorker> thread;
+    QObject receiver;
+    tempo::gui::GameReview result = game.review;
+    QString problem;
+    QObject::connect(thread.worker, &tempo::gui::ReviewWorker::positionReviewed, &receiver,
+        [&](quint64, int ply, const tempo::gui::ReviewedPosition& position) { result.setPosition(ply, position); });
+    QObject::connect(thread.worker, &tempo::gui::ReviewWorker::failed, &receiver,
+        [&](quint64, const QString& message) { problem = message; });
+    const auto start = [&](const tempo::engine::EngineDefinition& engine) {
+        tempo::gui::ReviewRequest request{thread.worker->beginNext(), engine, game.review, {}};
+        QMetaObject::invokeMethod(
+            thread.worker, "review", Qt::QueuedConnection, Q_ARG(tempo::gui::ReviewRequest, request));
+    };
+    auto engine = thinkingEngine();
+    engine.arguments = {"uci", "deterministic"};
+    start(engine);
+    ASSERT_TRUE(QTest::qWaitFor([&] { return result.isComplete(); }, 5000)) << problem.toStdString();
+    EXPECT_EQ(result.position(4)->scoreForWhite.kind, SearchScoreKind::Mate);
+    EXPECT_LT(result.position(4)->scoreForWhite.value, 0);
+    EXPECT_TRUE(result.position(4)->bestLine.empty());
+    EXPECT_FALSE(result.position(0)->bestLine.empty());
+
+    start(engineNamed("Missing"));
+    EXPECT_TRUE(QTest::qWaitFor([&] { return !problem.isEmpty(); }, 5000));
+
+    // This engine never answers by itself.
+    result = game.review;
+    start(thinkingEngine());
+    ASSERT_TRUE(QTest::qWaitFor([&] { return result.checkedPositions() > 0; }, 5000));
+    thread.worker->beginNext();
 }
 
 // REQ-GUI-02a, REQ-GUI-02b
