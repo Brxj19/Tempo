@@ -5,6 +5,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QSignalBlocker>
+#include <QToolButton>
 
 #include "gui/style_manager.hpp"
 
@@ -39,7 +40,6 @@ GameTabBar::GameTabBar(QWidget* parent) : QTabBar(parent) {
     setObjectName(QStringLiteral("game_tab_bar"));
     setAccessibleName(QStringLiteral("Open games"));
     setAutoHide(true);
-    setTabsClosable(true);
     setMovable(true);
     setExpanding(false);
     setDrawBase(false);
@@ -53,12 +53,20 @@ GameTabBar::GameTabBar(QWidget* parent) : QTabBar(parent) {
             emit gameChosen(gameAt(index));
         }
     });
-    connect(this, &QTabBar::tabCloseRequested, this, [this](int index) { emit closeRequested(gameAt(index)); });
 }
 
 void GameTabBar::addGame(int id) {
     const QSignalBlocker blocker(this);
-    setTabData(addTab({}), id);
+    const int index = addTab({});
+    setTabData(index, id);
+    // Qt's own close buttons change sides with the style: left on a Mac, right elsewhere.
+    auto* close = new QToolButton(this);
+    close->setObjectName(QStringLiteral("tab_close_button"));
+    close->setAccessibleName(QStringLiteral("Close this game"));
+    close->setFocusPolicy(Qt::NoFocus);
+    close->setCursor(Qt::ArrowCursor);
+    connect(close, &QToolButton::clicked, this, [this, id] { emit closeRequested(id); });
+    setTabButton(index, QTabBar::RightSide, close);
 }
 
 void GameTabBar::removeGame(int id) {
@@ -98,8 +106,9 @@ int GameTabBar::indexOfGame(int id) const {
 }
 
 void GameTabBar::mouseReleaseEvent(QMouseEvent* event) {
-    if (event->button() == Qt::MiddleButton && tabAt(event->position().toPoint()) >= 0) {
-        emit tabCloseRequested(tabAt(event->position().toPoint()));
+    const int index = tabAt(event->position().toPoint());
+    if (event->button() == Qt::MiddleButton && index >= 0) {
+        emit closeRequested(gameAt(index));
         return;
     }
     QTabBar::mouseReleaseEvent(event);

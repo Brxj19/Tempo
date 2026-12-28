@@ -10,6 +10,7 @@
 #include <QMouseEvent>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QProxyStyle>
 #include <QPushButton>
 #include <QStatusBar>
 #include <QSettings>
@@ -1509,6 +1510,62 @@ TEST(GuiDatabase, AReportNeverMakesTheWindowWider) {
     EXPECT_TRUE(details->isVisible());
     answerNextDialog(dialog, "OK");
     details->click();
+}
+
+// The Mac style puts close buttons on the left. All tabs have them on the right, also those made before Tempo's style.
+TEST(GuiGameTabBar, EveryTabHasItsCloseButtonOnTheRight) {
+    class MacLikeStyle : public QProxyStyle {
+    public:
+        MacLikeStyle() : QProxyStyle("Fusion") {}
+        int styleHint(StyleHint hint, const QStyleOption* option, const QWidget* widget, QStyleHintReturn* data) const override {
+            return hint == SH_TabBar_CloseButtonPosition ? QTabBar::LeftSide
+                                                         : QProxyStyle::styleHint(hint, option, widget, data);
+        }
+    };
+    MacLikeStyle macLike;
+    tempo::gui::GameTabBar tabs;
+    tabs.setStyle(&macLike);
+    tabs.addGame(7);
+    tabs.setStyle(QApplication::style());
+    tabs.addGame(8);
+    std::vector<int> closed;
+    QObject::connect(&tabs, &tempo::gui::GameTabBar::closeRequested, [&](int id) { closed.push_back(id); });
+    for (int index = 0; index < 2; ++index) {
+        EXPECT_EQ(tabs.tabButton(index, QTabBar::LeftSide), nullptr);
+        auto* close = qobject_cast<QAbstractButton*>(tabs.tabButton(index, QTabBar::RightSide));
+        ASSERT_NE(close, nullptr);
+        close->click();
+    }
+    EXPECT_EQ(closed, (std::vector<int>{7, 8}));
+}
+
+// Captured pieces of the window's own colour get an edge, the others look as on the board.
+TEST(GuiPlayerStrip, CapturedPiecesStandOutInBothThemes) {
+    using tempo::core::Color;
+    const QVariant before = qApp->property("tempo/effectiveTheme");
+    for (const char* theme : {"dark", "light"}) {
+        qApp->setProperty("tempo/effectiveTheme", theme);
+        const QColor background = tempo::gui::currentStyleTokens().backgroundBase;
+        for (const Color won : {Color::White, Color::Black}) {
+            tempo::gui::PlayerStrip strip;
+            strip.resize(200, 36);
+            QPalette palette = strip.palette();
+            palette.setColor(QPalette::Window, background);
+            strip.setPalette(palette);
+            strip.setPieceSet("maestro", QStringLiteral(TEMPO_TEST_SOURCE_DIR "/assets"));
+            strip.setPlayer("", tempo::core::oppositeColor(won));
+            strip.setMaterial({{{tempo::core::PieceType::Rook, won}}, 0});
+            const QImage image = strip.grab().toImage();
+            int clearPixels = 0;
+            for (int y = 0; y < image.height(); ++y) {
+                for (int x = 30; x < image.width(); ++x) {
+                    clearPixels += std::abs(image.pixelColor(x, y).lightness() - background.lightness()) > 100;
+                }
+            }
+            EXPECT_GT(clearPixels, 60) << theme << " window, " << (won == Color::White ? "white" : "black") << " rook";
+        }
+    }
+    qApp->setProperty("tempo/effectiveTheme", before);
 }
 
 // REQ-GUI-03a, REQ-GUI-03f: several games go on at once, each in its own tab.
