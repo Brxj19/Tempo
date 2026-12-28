@@ -347,14 +347,16 @@ TEST(GuiMainWindow, TournamentPanelWaitsForATournament) {
 
     const auto* stage = window.findChild<tempo::gui::BoardStage*>();
     ASSERT_NE(stage, nullptr);
-    // No wide empty margins beside the board, once the window has settled.
-    const auto margin = [&] { return stage->width() - stage->board()->boardRect().width(); };
-    EXPECT_TRUE(QTest::qWaitFor([&] { return margin() < 80; }, 2000)) << margin();
-    // Also after the window changed its size.
-    window.resize(960, 700);
+    // The panels stay narrow, and the board is as large as the height of the window allows, once it has settled.
     const auto boardWidth = [&] { return stage->board()->boardRect().width(); };
-    EXPECT_TRUE(QTest::qWaitFor([&] { return boardWidth() > 440; }, 2000)) << boardWidth();
-    EXPECT_LT(margin(), 80);
+    EXPECT_TRUE(QTest::qWaitFor([&] { return moves->width() >= 280 && moves->width() <= 340 && boardWidth() > 500; }, 2000))
+        << moves->width() << ", " << boardWidth();
+    // Also after the window changed its size.
+    window.resize(1600, 700);
+    EXPECT_TRUE(QTest::qWaitFor([&] { return stage->width() > 1200 && moves->width() == 340; }, 2000))
+        << moves->width() << ", " << boardWidth();
+    window.resize(960, 700);
+    EXPECT_TRUE(QTest::qWaitFor([&] { return stage->width() < 700 && boardWidth() > 440; }, 2000)) << boardWidth();
 
     // A width that the user chose stays.
     QTest::qWait(20);
@@ -884,6 +886,43 @@ TEST(GuiEngineArguments, SpacesAndQuotesSurviveTheTextField) {
     EXPECT_EQ(tempo::gui::argumentsToText({"uci", "fast"}), "uci fast");
     EXPECT_EQ(
         tempo::gui::argumentsFromText("  --log  \"/tmp/my log\" "), (std::vector<std::string>{"--log", "/tmp/my log"}));
+}
+
+// REQ-ASSET-01e: a check was silent, because the standard set had an empty file for it.
+TEST(GuiSound, EveryCueCanBeHeard) {
+    using tempo::gui::SoundCue;
+    const auto contents = [](const QString& path) {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    };
+    const QString root = QStringLiteral(TEMPO_TEST_SOURCE_DIR "/assets");
+    for (const QString set : {"standard", "piano", "robot", "instrument"}) {
+        tempo::gui::SoundPlayer player;
+        player.setAssetRoot(root);
+        player.setSoundSet(set);
+        for (const SoundCue cue : {SoundCue::GameStart, SoundCue::Move, SoundCue::Capture, SoundCue::Check,
+                 SoundCue::LowTime, SoundCue::GameEnd, SoundCue::GameDraw, SoundCue::Error}) {
+            const QString path = player.clipFor(cue);
+            ASSERT_FALSE(path.isEmpty()) << set.toStdString() << " " << static_cast<int>(cue);
+            for (const char* type : {".mp3", ".ogg"}) {
+                const QString clip = path.chopped(4) + type;
+                EXPECT_NE(contents(clip), contents(root + "/sound/Silence" + type)) << clip.toStdString();
+            }
+        }
+    }
+}
+
+TEST(GuiSound, ACheckIsHeardBeforeACapture) {
+    auto position = tempo::core::standardRules().initialBoard();
+    std::vector<tempo::gui::SoundCue> cues;
+    for (const char* san : {"e4", "e5", "Qh5", "Nc6", "Qxf7+"}) {
+        const auto move = tempo::core::moveFromSan(san, position);
+        ASSERT_TRUE(move.hasValue());
+        position.makeMove(move.value());
+        cues.push_back(tempo::gui::moveCue(move.value(), position));
+    }
+    EXPECT_EQ(cues.front(), tempo::gui::SoundCue::Move);
+    EXPECT_EQ(cues.back(), tempo::gui::SoundCue::Check);
 }
 
 TEST(GuiSound, UsesAPlayerThatIsInstalled) {

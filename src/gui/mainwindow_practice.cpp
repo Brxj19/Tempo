@@ -42,8 +42,10 @@ void MainWindow::endPractice() {
 }
 
 void MainWindow::tryPracticeMove(const tempo::core::Move& move) {
+    tempo::core::Board after = practice_->board();
+    after.makeMove(move);
     practice_->tryMove(move);
-    soundPlayer_.play(tempo::core::isCaptureMove(move) ? SoundCue::Capture : SoundCue::Move);
+    soundPlayer_.play(moveCue(move, after));
     if (practice_->step() == Practice::Step::Checking) {
         // A game of one position: the one that the move leads to.
         tempo::gui::ReviewRequest request;
