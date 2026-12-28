@@ -9,8 +9,7 @@
 
 #include "core/board.hpp"
 #include "engine/option.hpp"
-#include "gui/game_review.hpp"
-#include "gui/practice.hpp"
+#include "gui/game_tab.hpp"
 #include "gui/settings.hpp"
 #include "gui/sound_player.hpp"
 #include "gui/types.hpp"
@@ -31,6 +30,7 @@ class AnalysisWorker;
 class BoardStage;
 class BoardWidget;
 class EngineOutputPanel;
+class GameTabBar;
 class GameWorker;
 class MoveListPanel;
 class ReviewWorker;
@@ -68,8 +68,25 @@ private:
     void saveEngineRegistry();
     void launchNewGameDialog();
     void launchNewTournamentDialog();
-    /// Ends the game, the tournament or the analysis that runs.
-    void leaveCurrentGame();
+    GameTab& addTab();
+    /// Nothing when the tab was closed.
+    [[nodiscard]] GameTab* findTab(int id) const;
+    /// Shows a new tab, unless nothing happened yet in the shown one.
+    void openTabForNewGame();
+    void openFreeBoard();
+    void showTab(GameTab& tab);
+    void showNeighbourTab(int step);
+    /// Asks first when a game runs there. The last tab turns into a free board.
+    void closeTab(int id);
+    void refreshTabBar();
+    /// The workers of a tab, started when they are first needed.
+    GameWorker& gameWorkerOf(GameTab& tab);
+    ReviewWorker& reviewWorkerOf(GameTab& tab);
+    static void stopWorkers(GameTab& tab);
+    [[nodiscard]] int runningGames() const;
+    /// Ends the game, the tournament or the analysis that runs in the shown tab.
+    void emptyTab();
+    void turnBoard(bool flipped);
     void startGame(const tempo::gui::GameStartRequest& request);
     void enterIdleBoardDemo(const tempo::core::Board& board);
     void applyDemoMove(const tempo::core::Move& move);
@@ -77,7 +94,7 @@ private:
     void resignCurrentSide();
     void stopGame();
     void takeBack();
-    void showGameEnd();
+    void showGameEnd(int tabId);
     [[nodiscard]] bool gameIsRunning() const;
     [[nodiscard]] bool confirm(const QString& title, const QString& question, const QString& action);
     [[nodiscard]] QStringList engineNames() const;
@@ -90,7 +107,8 @@ private:
     void startReview();
     /// Ends the review and takes its marks away.
     void stopReview();
-    void addReviewedPosition(quint64 reviewId, int ply, const tempo::gui::ReviewedPosition& position);
+    void clearReview(GameTab& tab);
+    void addReviewedPosition(GameTab& tab, int ply, const tempo::gui::ReviewedPosition& position);
     /// A review belongs to its moves. When they change, it goes.
     void dropOutdatedReview();
     void refreshReview();
@@ -98,17 +116,21 @@ private:
     /// Asks for better moves in the place of the mistakes of one side.
     void startPractice(tempo::core::Color side);
     void showPractice();
-    void endPractice();
+    void endPractice(GameTab& tab);
     void tryPracticeMove(const tempo::core::Move& move);
     void refreshPractice();
-    void handleGameState(const tempo::gui::GameStateUpdate& update);
+    void handleGameState(GameTab& tab, const tempo::gui::GameStateUpdate& update);
     void handleTournamentSnapshot(quint64 tournamentId, const tempo::tournament::TournamentSnapshot& snapshot);
     void handleLiveTournamentGame(quint64 tournamentId, const tempo::tournament::LiveGame& game);
     void showCompletedTournamentGame(int index);
     void followTournamentGame(int gameId);
     void showLiveTournamentGame();
+    void leaveTournament();
+    [[nodiscard]] bool tournamentShown() const;
+    [[nodiscard]] bool tournamentRuns() const;
+    void refreshTournamentView();
     void showTournamentPlayers(const tempo::tournament::GameSpec& spec);
-    void appendEngineTranscript(const QString& line);
+    void appendEngineTranscript(GameTab& tab, const QString& line);
     void refreshView();
     void updatePlayerStrips(const tempo::core::Board& board);
     void updateClocks();
@@ -126,42 +148,26 @@ private:
     void copyEpd();
     [[nodiscard]] tempo::core::Board displayedBoard() const;
     [[nodiscard]] std::vector<tempo::core::Move> displayedHistory() const;
-    [[nodiscard]] bool currentGameHasSingleHuman(tempo::core::Color* humanSide = nullptr) const;
-    [[nodiscard]] bool currentGameIsHotseat() const;
     [[nodiscard]] bool latestPlySelected() const;
 
     std::unique_ptr<QSettings> settings_;
     GuiPreferences preferences_;
     std::vector<tempo::engine::EngineDefinition> engines_;
-    tempo::gui::GameStartRequest currentRequest_{};
-    tempo::gui::GameStateUpdate latestGameState_{};
+    std::vector<std::unique_ptr<GameTab>> tabs_;
+    /// The tab that is shown.
+    GameTab* tab_ = nullptr;
+    /// The tab with the tournament, if there is one.
+    GameTab* tournamentTab_ = nullptr;
+    int lastTabId_ = 0;
     tempo::tournament::TournamentSnapshot latestTournamentSnapshot_{};
-    std::vector<tempo::core::Board> history_;
-    int currentPly_ = 0;
     int selectedTournamentGameIndex_ = -1;
     /// The newest positions of the games that run, by game number.
     std::map<int, tempo::tournament::LiveGame> liveTournamentGames_;
     int followedGameId_ = -1;
-    quint64 gameId_ = 0;
     quint64 tournamentId_ = 0;
-    std::optional<tempo::pgn::ImportedGame> importedGame_;
-    /// What the user drew in this game, by the number of moves and the position after them.
-    std::map<std::pair<int, std::uint64_t>, std::vector<tempo::pgn::Drawing>> drawings_;
     quint64 analysisSearchId_ = 0;
     bool analysisActive_ = false;
     bool threatShown_ = false;
-    GameReview review_;
-    quint64 reviewId_ = 0;
-    bool reviewRunning_ = false;
-    std::optional<Practice> practice_;
-    bool flippedBeforePractice_ = false;
-    bool currentBoardFlipped_ = false;
-    bool tournamentMode_ = false;
-    bool managedGameActive_ = false;
-    int lastObservedMoveCount_ = 0;
-    bool whiteLowTimeAlerted_ = false;
-    bool blackLowTimeAlerted_ = false;
-    bool gameEndPromptShown_ = false;
     bool resetSidePanelsOnShow_ = false;
     /// The user dragged the edge between the board and the panels, so their width stays as it is.
     bool sideWidthChosen_ = false;
@@ -170,15 +176,12 @@ private:
     QByteArray defaultLayout_;
 
     QTimer* clockTimer_ = nullptr;
-    QThread* gameThread_ = nullptr;
-    GameWorker* gameWorker_ = nullptr;
     QThread* tournamentThread_ = nullptr;
     TournamentWorker* tournamentWorker_ = nullptr;
     QThread* analysisThread_ = nullptr;
     AnalysisWorker* analysisWorker_ = nullptr;
-    QThread* reviewThread_ = nullptr;
-    ReviewWorker* reviewWorker_ = nullptr;
 
+    GameTabBar* tabBar_ = nullptr;
     BoardStage* boardStage_ = nullptr;
     BoardWidget* boardWidget_ = nullptr;
     MoveListPanel* moveListPanel_ = nullptr;
@@ -213,6 +216,10 @@ private:
     QAction* previousMoveAction_ = nullptr;
     QAction* nextMoveAction_ = nullptr;
     QAction* lastMoveAction_ = nullptr;
+    QAction* newBoardAction_ = nullptr;
+    QAction* closeTabAction_ = nullptr;
+    QAction* nextTabAction_ = nullptr;
+    QAction* previousTabAction_ = nullptr;
     QMenu* viewMenu_ = nullptr;
     SoundPlayer soundPlayer_;
 };

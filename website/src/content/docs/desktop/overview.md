@@ -46,6 +46,7 @@ New games, preferences, and tournaments use focused dialogs that fit within norm
 ## Common workflows
 
 - Start a hotseat game from **File → New Game** or the toolbar.
+- Play several games at once: each **New Game** gets its own tab above the board, and all the games and clocks go on. A blue dot shows where it is your turn, an orange one where a game has ended. Closing a tab asks first when its game still runs.
 - Register engines from **Engines → Engine Manager**.
 - Press **Analyse** or the switch in the engine panel. Tempo says who is better and what to play, and shows the best move as a blue arrow. The engine follows you through the moves until you switch it off.
 - Press **Threat** to see, with a red arrow, what the other side would do if it could move now.

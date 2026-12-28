@@ -25,9 +25,18 @@ void MainWindow::launchNewTournamentDialog() {
         return;
     }
 
+    // There is one tournament at a time, and it keeps its tab.
+    if (tournamentTab_ != nullptr) {
+        if (tournamentRuns() &&
+            !confirm("New Tournament", "A tournament is still running. Do you want to end it?", "End Tournament")) {
+            return;
+        }
+        showTab(*tournamentTab_);
+    } else {
+        openTabForNewGame();
+    }
     enterIdleBoardDemo(tempo::core::standardRules().initialBoard());
-    tournamentMode_ = true;
-    transcriptPanel_->clear();
+    tournamentTab_ = tab_;
 
     tempo::gui::TournamentStartRequest request;
     request.id = tournamentWorker_->beginNext();
@@ -45,10 +54,35 @@ void MainWindow::launchNewTournamentDialog() {
     updateStatus("Tournament started");
 }
 
+void MainWindow::leaveTournament() {
+    tournamentWorker_->beginNext();
+    tournamentTab_ = nullptr;
+    latestTournamentSnapshot_ = {};
+    tournamentPanel_->setSnapshot(latestTournamentSnapshot_);
+    tournamentDock_->hide();
+    liveTournamentGames_.clear();
+    followedGameId_ = -1;
+    selectedTournamentGameIndex_ = -1;
+}
+
+bool MainWindow::tournamentShown() const {
+    return tournamentTab_ != nullptr && tab_ == tournamentTab_;
+}
+
+bool MainWindow::tournamentRuns() const {
+    return tournamentTab_ != nullptr && !latestTournamentSnapshot_.finished;
+}
+
+void MainWindow::refreshTournamentView() {
+    if (tournamentShown()) {
+        refreshView();
+    }
+}
+
 void MainWindow::handleTournamentSnapshot(
     quint64 tournamentId,
     const tempo::tournament::TournamentSnapshot& snapshot) {
-    if (!tournamentMode_ || tournamentId != tournamentId_) {
+    if (tournamentTab_ == nullptr || tournamentId != tournamentId_) {
         return;
     }
     latestTournamentSnapshot_ = snapshot;
@@ -71,7 +105,7 @@ void MainWindow::handleTournamentSnapshot(
             showCompletedTournamentGame(static_cast<int>(snapshot.completedGames.size()) - 1);
         } else if (snapshot.finished) {
             // The game on the board was cut off, so its clock must not go on.
-            tempo::match::GameSnapshot& game = latestGameState_.snapshot;
+            tempo::match::GameSnapshot& game = tournamentTab_->state.snapshot;
             game.whiteClock = tempo::match::liveClock(game, tempo::core::Color::White);
             game.blackClock = tempo::match::liveClock(game, tempo::core::Color::Black);
             game.clockRunningFor.reset();
@@ -79,11 +113,11 @@ void MainWindow::handleTournamentSnapshot(
                 tempo::match::GameOutcome::Draw, tempo::match::GameTermination::Stopped, snapshot.statusMessage};
         }
     }
-    refreshView();
+    refreshTournamentView();
 }
 
 void MainWindow::handleLiveTournamentGame(quint64 tournamentId, const tempo::tournament::LiveGame& game) {
-    if (!tournamentMode_ || tournamentId != tournamentId_) {
+    if (tournamentTab_ == nullptr || tournamentId != tournamentId_) {
         return;
     }
     liveTournamentGames_.insert_or_assign(game.spec.id, game);
@@ -93,16 +127,16 @@ void MainWindow::handleLiveTournamentGame(quint64 tournamentId, const tempo::tou
 }
 
 void MainWindow::followTournamentGame(int gameId) {
-    if (gameId != followedGameId_ && analysisActive_) {
+    if (gameId != followedGameId_ && analysisActive_ && tournamentShown()) {
         stopAnalysis();
     }
     selectedTournamentGameIndex_ = -1;
     followedGameId_ = gameId;
     tournamentPanel_->showSelection(gameId, -1);
-    drawings_.clear();
+    tournamentTab_->drawings.clear();
     // From the start of the game or from its newest move, not from where the last game was left.
-    latestGameState_ = {};
-    currentPly_ = 0;
+    tournamentTab_->state = {};
+    tournamentTab_->ply = 0;
     showLiveTournamentGame();
 }
 
@@ -112,17 +146,17 @@ void MainWindow::showLiveTournamentGame() {
         return;
     }
     const tempo::tournament::LiveGame& live = found->second;
-    const bool atNewestMove = latestPlySelected();
+    const bool atNewestMove = tournamentTab_->ply == static_cast<int>(tournamentTab_->state.snapshot.moves.size());
 
     showTournamentPlayers(live.spec);
-    currentRequest_.startPosition = live.startPosition;
-    latestGameState_ = {};
-    latestGameState_.snapshot = live.game;
-    lastObservedMoveCount_ = static_cast<int>(live.game.moves.size());
+    tournamentTab_->request.startPosition = live.startPosition;
+    tournamentTab_->state = {};
+    tournamentTab_->state.snapshot = live.game;
+    tournamentTab_->knownMoveCount = static_cast<int>(live.game.moves.size());
     if (atNewestMove) {
-        currentPly_ = lastObservedMoveCount_;
+        tournamentTab_->ply = tournamentTab_->knownMoveCount;
     }
-    refreshView();
+    refreshTournamentView();
 }
 
 void MainWindow::showCompletedTournamentGame(int index) {
@@ -131,27 +165,29 @@ void MainWindow::showCompletedTournamentGame(int index) {
     }
 
     selectedTournamentGameIndex_ = index;
-    drawings_.clear();
+    tournamentTab_->drawings.clear();
     followedGameId_ = -1;
     tournamentPanel_->showSelection(-1, index);
     const tempo::tournament::CompletedGame& completed =
         latestTournamentSnapshot_.completedGames[static_cast<std::size_t>(index)];
     showTournamentPlayers(completed.spec);
-    currentRequest_.startPosition = completed.startPosition;
+    tournamentTab_->request.startPosition = completed.startPosition;
 
-    latestGameState_ = {};
-    latestGameState_.snapshot.moves = completed.moves;
-    latestGameState_.snapshot.result = completed.result;
-    latestGameState_.snapshot.openingSource = completed.startPosition.openingSource;
+    tournamentTab_->state = {};
+    tournamentTab_->state.snapshot.moves = completed.moves;
+    tournamentTab_->state.snapshot.result = completed.result;
+    tournamentTab_->state.snapshot.openingSource = completed.startPosition.openingSource;
     tempo::core::Board board = completed.startPosition.board;
     for (const tempo::match::MoveRecord& record : completed.moves) {
         board.makeMove(record.move);
     }
-    latestGameState_.snapshot.board = board;
-    lastObservedMoveCount_ = static_cast<int>(completed.moves.size());
-    currentPly_ = lastObservedMoveCount_;
-    refreshView();
-    pushAnalysisPosition();
+    tournamentTab_->state.snapshot.board = board;
+    tournamentTab_->knownMoveCount = static_cast<int>(completed.moves.size());
+    tournamentTab_->ply = tournamentTab_->knownMoveCount;
+    refreshTournamentView();
+    if (tournamentShown()) {
+        pushAnalysisPosition();
+    }
 }
 
 void MainWindow::showTournamentPlayers(const tempo::tournament::GameSpec& spec) {
@@ -161,9 +197,9 @@ void MainWindow::showTournamentPlayers(const tempo::tournament::GameSpec& spec) 
         return tempo::match::PlayerSpec{
             tempo::match::PlayerKind::Engine, participant.name, participant.engine, participant.bookConfig};
     };
-    currentRequest_.white = player(spec.whiteIndex);
-    currentRequest_.black = player(spec.blackIndex);
-    currentRequest_.timeControl = latestTournamentSnapshot_.config.timeControl;
+    tournamentTab_->request.white = player(spec.whiteIndex);
+    tournamentTab_->request.black = player(spec.blackIndex);
+    tournamentTab_->request.timeControl = latestTournamentSnapshot_.config.timeControl;
 }
 
 }  // namespace tempo::gui

@@ -120,6 +120,7 @@ Tempo/
 │   ├── gui/
 │   │   ├── main.cpp
 │   │   ├── mainwindow.hpp / mainwindow.cpp
+│   │   ├── game_tab.hpp / game_tab.cpp
 │   │   ├── board/
 │   │   ├── panels/
 │   │   └── dialogs/
@@ -504,6 +505,7 @@ Persist user-facing configuration as JSON or `QSettings`:
 | `BoardWidget` | Render board, pieces, coordinates, highlights, the user's drawings and the engine's arrow, drag/click input. The window keeps the drawings of each position; `pgn/drawing` stores them as `%csl` and `%cal`. |
 | `PieceMotion` | How each piece gets from one position to the next: easing, duration, captures, castling, promotion. |
 | `MoveListPanel` | SAN move list and navigation. After a review: scores, notes under bad moves, graph, accuracy. |
+| `GameTab`, `GameTabBar` | Everything that belongs to one game: players, moves, drawings, review, transcript, and its own `GameWorker` and `ReviewWorker` threads. `MainWindow` shows one tab; the others go on. What a worker sends is matched to its tab by number, because the tab can be closed by then. A new game takes a new tab unless the shown board is still empty. There is one tournament at a time, in its own tab, and one analysis, which belongs to the shown tab. The bar is hidden with a single tab. |
 | `BoardStage` | Lay out the board with a player strip above and below it and the evaluation bar beside it. |
 | `PlayerStrip` | Player name, captured material, live clock and low time warning. |
 | `EvalBar` | Evaluation from White's side as an upright bar. |

@@ -263,7 +263,7 @@ The GUI is a Qt 6 application wrapping `libtempo` and the match/engine modules. 
 | **REQ-GUI-03c** | **Tournament View** | Show the live crosstable, standings, Elo ± error / LOS / SPRT status, and a list of running and completed games; allow opening any completed game on the board. | Critical | Ph.7 |
 | **REQ-GUI-03d** | **Engine Manager Dialog** | The add/edit/remove engine UI from REQ-ENG-03b, with a "test launch" that performs the handshake and reports detected name/protocol/options. | Critical | Ph.5 |
 | **REQ-GUI-03e** | **Preferences** | Theme (light/dark), board theme, piece set, default time control, time margin, move-input style, and engine log toggle — persisted per REQ-PGN-01e. | High | Ph.5 |
-| **REQ-GUI-03f** | **Main Layout & Status Bar** | A dockable main layout (board centre; move list / engine output / clocks docked around it) with a status bar showing current mode, game state, and the most recent error. Panels must be resizable and dock state persisted. | Critical | Ph.5 |
+| **REQ-GUI-03f** | **Main Layout & Status Bar** | A dockable main layout (board centre; move list / engine output / clocks docked around it) with a status bar showing current mode, game state, and the most recent error. Panels must be resizable and dock state persisted. Several games can be open at once, each in its own tab, and go on while another one is shown. | Critical | Ph.5 |
 
 ### **3.7.4 Visual Assets & Theming**
 
