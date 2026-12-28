@@ -89,6 +89,7 @@ if(TEMPO_WITH_SYZYGY)
 endif()
 
 add_library(tempo_pgn STATIC
+  src/pgn/drawing.cpp
   src/pgn/pgn.cpp
 )
 

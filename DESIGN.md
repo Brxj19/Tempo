@@ -501,7 +501,7 @@ Persist user-facing configuration as JSON or `QSettings`:
 
 | Widget | Responsibility |
 |---|---|
-| `BoardWidget` | Render board, pieces, coordinates, highlights, the user's drawings and the engine's arrow, drag/click input. |
+| `BoardWidget` | Render board, pieces, coordinates, highlights, the user's drawings and the engine's arrow, drag/click input. The window keeps the drawings of each position; `pgn/drawing` stores them as `%csl` and `%cal`. |
 | `PieceMotion` | How each piece gets from one position to the next: easing, duration, captures, castling, promotion. |
 | `MoveListPanel` | SAN move list, navigation, variations. |
 | `BoardStage` | Lay out the board with a player strip above and below it and the evaluation bar beside it. |

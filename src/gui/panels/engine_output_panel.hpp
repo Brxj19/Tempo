@@ -44,6 +44,8 @@ public:
     /// Some engines can only show their best line.
     void setSeveralLinesPossible(bool possible);
     void setDetailsVisible(bool visible);
+    /// A tip under the answer of an analysis, or nothing.
+    void setHint(const QString& hint);
 
 signals:
     void actionRequested();
@@ -68,6 +70,7 @@ private:
     QLabel* verdictLabel_ = nullptr;
     QLabel* bestMoveLabel_ = nullptr;
     QLabel* lineLabel_ = nullptr;
+    QLabel* hintLabel_ = nullptr;
     /// Most engines answer at once, so the old words stay for a moment instead of a flash.
     QTimer thinkingTimer_;
     tempo::core::Board analysedBoard_;

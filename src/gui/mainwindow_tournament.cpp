@@ -99,6 +99,7 @@ void MainWindow::followTournamentGame(int gameId) {
     selectedTournamentGameIndex_ = -1;
     followedGameId_ = gameId;
     tournamentPanel_->showSelection(gameId, -1);
+    drawings_.clear();
     // From the start of the game or from its newest move, not from where the last game was left.
     latestGameState_ = {};
     currentPly_ = 0;
@@ -130,6 +131,7 @@ void MainWindow::showCompletedTournamentGame(int index) {
     }
 
     selectedTournamentGameIndex_ = index;
+    drawings_.clear();
     followedGameId_ = -1;
     tournamentPanel_->showSelection(-1, index);
     const tempo::tournament::CompletedGame& completed =

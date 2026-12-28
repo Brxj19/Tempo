@@ -41,6 +41,7 @@ GuiPreferences loadPreferences(QSettings& settings) {
     preferences.analysisEngine = settings.value("analysis/engine").toString();
     preferences.analysisLines = std::clamp(settings.value("analysis/lines", preferences.analysisLines).toInt(), 1, 5);
     preferences.analysisDetails = settings.value("analysis/details", preferences.analysisDetails).toBool();
+    preferences.drawingHintSeen = settings.value("hints/drawingSeen", preferences.drawingHintSeen).toBool();
     preferences.soundsEnabled = settings.value("preferences/soundsEnabled", preferences.soundsEnabled).toBool();
     preferences.soundsMuted = settings.value("preferences/soundsMuted", preferences.soundsMuted).toBool();
     preferences.soundVolume = settings.value("preferences/soundVolume", preferences.soundVolume).toInt();
@@ -72,6 +73,7 @@ void savePreferences(QSettings& settings, const GuiPreferences& preferences) {
     settings.setValue("analysis/engine", preferences.analysisEngine);
     settings.setValue("analysis/lines", preferences.analysisLines);
     settings.setValue("analysis/details", preferences.analysisDetails);
+    settings.setValue("hints/drawingSeen", preferences.drawingHintSeen);
     settings.setValue("preferences/soundsEnabled", preferences.soundsEnabled);
     settings.setValue("preferences/soundsMuted", preferences.soundsMuted);
     settings.setValue("preferences/soundVolume", preferences.soundVolume);

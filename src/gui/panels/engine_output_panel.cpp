@@ -106,6 +106,10 @@ EngineOutputPanel::EngineOutputPanel(QWidget* parent) : QWidget(parent) {
         summaryLayout->addWidget(label);
     }
     layout->addWidget(summary_);
+    hintLabel_ = new QLabel(this);
+    hintLabel_->setProperty("tempoRole", "muted");
+    hintLabel_->setWordWrap(true);
+    layout->addWidget(hintLabel_);
     thinkingTimer_.setSingleShot(true);
     thinkingTimer_.setInterval(kThinkingDelayMs);
     connect(&thinkingTimer_, &QTimer::timeout, this, [this]() {
@@ -254,6 +258,11 @@ void EngineOutputPanel::setActionButton(const QString& text) {
     actionButton_->setText(text);
 }
 
+void EngineOutputPanel::setHint(const QString& hint) {
+    hintLabel_->setText(hint);
+    updateVisibility();
+}
+
 void EngineOutputPanel::updateSummary(const tempo::gui::EngineOutputLine& line) {
     if (line.multiPv != 1 || !line.whiteScore.has_value() || line.pv.empty()) {
         return;
@@ -356,6 +365,7 @@ void EngineOutputPanel::updateVisibility() {
     // The table has the same moves and more.
     lineLabel_->setVisible(!lines);
     choices_->setVisible(details);
+    hintLabel_->setVisible(analysing_ && !details && !hintLabel_->text().isEmpty());
     placeholderLabel_->setVisible(!analysing_ && !lines);
     searchLabel_->setVisible(lines);
     table_->setVisible(lines);

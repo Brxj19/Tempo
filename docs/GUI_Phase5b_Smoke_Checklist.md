@@ -70,6 +70,7 @@ Use this checklist when manually verifying the Qt Widgets GUI after engine integ
 - Press Threat and confirm a red arrow for the other side, while the score and the evaluation bar stay.
 - Open a checkmate position and confirm the panel names the winner and no arrow is shown.
 - Navigate first/prev/next/last and confirm the analysis refreshes for the newly displayed position.
+- Draw a circle and an arrow with the right mouse button, step away and back, and confirm they are still there.
 - Stop Analysis and confirm no `tempo_mock_engine` process remains.
 
 ## Teardown

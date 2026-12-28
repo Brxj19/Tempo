@@ -22,6 +22,7 @@
 #include "gui/board/piece_motion.hpp"
 #include "gui/board/piece_set_registry.hpp"
 #include "gui/style_manager.hpp"
+#include "pgn/drawing.hpp"
 
 class QPainter;
 
@@ -63,6 +64,9 @@ public:
     void setAnimateMoves(bool enabled);
     void setBoardScalePercent(int scalePercent);
     void clearDrawingOverlay();
+    /// The user's own arrows and circles. A new position starts without any.
+    void setDrawings(const std::vector<tempo::pgn::Drawing>& drawings);
+    [[nodiscard]] const std::vector<tempo::pgn::Drawing>& drawings() const;
     /// The move that the analysis suggests, or the one that the other side threatens. It stays apart from
     /// the arrows that the user draws, and goes with the position.
     void showEngineMove(const std::optional<tempo::core::Move>& move, bool threat = false);
@@ -74,6 +78,8 @@ public:
 signals:
     void moveRequested(const tempo::core::Move& move, bool viaDrag);
     void squareActivated(tempo::core::Square square);
+    /// The user drew or removed something.
+    void drawingsChanged();
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -97,25 +103,12 @@ private:
     [[nodiscard]] std::optional<tempo::core::Move> chooseMove(
         const std::vector<tempo::core::Move>& candidates,
         const QPoint& screenPoint);
-    struct DrawingColor {
-        QColor color;
-        QString name;
-    };
-    struct BoardArrow {
-        tempo::core::Square from = tempo::core::Square::None;
-        tempo::core::Square to = tempo::core::Square::None;
-        QColor color;
-    };
-    struct SquareMarker {
-        tempo::core::Square square = tempo::core::Square::None;
-        QColor color;
-    };
-    [[nodiscard]] DrawingColor drawingColorForModifiers(Qt::KeyboardModifiers modifiers) const;
+    /// The end of an arrow at this point: the nearest square that a queen or a knight could reach.
+    [[nodiscard]] tempo::core::Square arrowTarget(tempo::core::Square from, const QPoint& point) const;
     void resetTransientState();
     void clearSelection();
     void clearDrawingPreview();
-    void toggleArrow(tempo::core::Square from, tempo::core::Square to, const QColor& color);
-    void toggleSquareMarker(tempo::core::Square square, const QColor& color);
+    void toggleDrawing(const tempo::pgn::Drawing& drawing);
     void selectSquare(tempo::core::Square square);
     void setKeyboardFocusSquare(tempo::core::Square square);
     [[nodiscard]] tempo::core::Square nextKeyboardSquare(int orientedFileDelta, int orientedRankDelta) const;
@@ -147,9 +140,8 @@ private:
     std::optional<tempo::core::Square> selectionBeforePress_;
     std::optional<tempo::core::Square> keyboardFocusSquare_;
     std::optional<tempo::core::Piece> draggedPiece_;
-    std::optional<tempo::core::Square> drawingOriginSquare_;
-    std::optional<tempo::core::Square> drawingPreviewSquare_;
-    QColor drawingPreviewColor_;
+    /// What the user draws right now. Its end is empty while the mouse is off the board.
+    std::optional<tempo::pgn::Drawing> drawingPreview_;
     QPoint pressPosition_;
     QPoint dragPosition_;
     bool drawingDragActive_ = false;
@@ -178,8 +170,7 @@ private:
     std::map<QString, std::unique_ptr<QSvgRenderer>> rendererCache_;
     std::map<QString, QPixmap> piecePixmaps_;
     int piecePixels_ = 0;
-    std::vector<BoardArrow> arrows_;
-    std::vector<SquareMarker> squareMarkers_;
+    std::vector<tempo::pgn::Drawing> drawings_;
     std::optional<tempo::core::Move> engineMove_;
     bool engineMoveIsThreat_ = false;
     QSize texturePixmapSize_;
