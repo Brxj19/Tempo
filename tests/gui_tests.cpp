@@ -267,17 +267,14 @@ TEST(GuiEngineOutput, BigNumbersAreShort) {
 }
 
 // REQ-GUI-03f: names and clocks line up with the board, whatever the shape of the window.
-TEST(GuiStage, PlayersLineUpWithTheBoard) {
+TEST(GuiStage, StripsAreAsWideAsTheBoard) {
     tempo::gui::BoardStage stage;
-    const auto squaresAt = [&](const QSize& size) {
+    for (const QSize size : {QSize(500, 700), QSize(900, 620), QSize(1301, 877), QSize(640, 640)}) {
         stage.resize(size);
         stage.show();
         QApplication::processEvents();
         const auto* board = stage.board();
-        return board->boardRect().translated(board->pos());
-    };
-    for (const QSize size : {QSize(500, 700), QSize(640, 640)}) {
-        const QRect squares = squaresAt(size);
+        const QRect squares = board->boardRect().translated(board->pos());
         for (const QWidget* strip : {
                  static_cast<const QWidget*>(stage.topStrip()), static_cast<const QWidget*>(stage.bottomStrip())}) {
             EXPECT_EQ(strip->x(), squares.x());
@@ -286,17 +283,6 @@ TEST(GuiStage, PlayersLineUpWithTheBoard) {
         }
         EXPECT_LE(stage.topStrip()->geometry().bottom(), squares.top());
         EXPECT_GE(stage.bottomStrip()->geometry().top(), squares.bottom());
-        EXPECT_LT(stage.evalBar()->geometry().right(), squares.left());
-    }
-    // In a wide window the players stand beside the board, and it takes the whole height.
-    for (const QSize size : {QSize(900, 620), QSize(1301, 877)}) {
-        const QRect squares = squaresAt(size);
-        EXPECT_GT(squares.height(), size.height() - 40);
-        EXPECT_GT(stage.topStrip()->x(), squares.right());
-        EXPECT_EQ(stage.topStrip()->y(), squares.top());
-        EXPECT_EQ(stage.bottomStrip()->geometry().bottom(), squares.bottom());
-        EXPECT_TRUE(stage.rect().contains(stage.topStrip()->geometry()));
-        EXPECT_TRUE(stage.rect().contains(stage.evalBar()->geometry()));
         EXPECT_LT(stage.evalBar()->geometry().right(), squares.left());
     }
 }
@@ -361,9 +347,9 @@ TEST(GuiMainWindow, TournamentPanelWaitsForATournament) {
 
     const auto* stage = window.findChild<tempo::gui::BoardStage*>();
     ASSERT_NE(stage, nullptr);
-    // The panels stay narrow, and the board takes the height of the window, once it has settled.
+    // The panels stay narrow, and the board is as large as the height of the window allows, once it has settled.
     const auto boardWidth = [&] { return stage->board()->boardRect().width(); };
-    EXPECT_TRUE(QTest::qWaitFor([&] { return moves->width() >= 280 && moves->width() <= 340 && boardWidth() > 580; }, 2000))
+    EXPECT_TRUE(QTest::qWaitFor([&] { return moves->width() >= 280 && moves->width() <= 340 && boardWidth() > 500; }, 2000))
         << moves->width() << ", " << boardWidth();
     // Also after the window changed its size.
     window.resize(1600, 700);

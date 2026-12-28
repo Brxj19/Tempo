@@ -8,9 +8,8 @@ class BoardWidget;
 class EvalBar;
 class PlayerStrip;
 
-/// The middle of the window: the board as large as it fits, the evaluation bar at its left edge, and both
-/// players. They stand beside the board where the room is wide, because the board gets larger that way.
-/// Else they are lines above and below the board, exactly as wide as it.
+/// The middle of the window: the board as large as it fits, a player strip on both sides of it that is
+/// exactly as wide as the board, and the evaluation bar at its left edge.
 class BoardStage : public QWidget {
     Q_OBJECT
 
@@ -23,15 +22,15 @@ public:
     [[nodiscard]] PlayerStrip* bottomStrip() const;
 
     void setBoardScalePercent(int percent);
-    /// The width that leaves no empty room at the given height, with the players beside the board or not.
-    [[nodiscard]] int widthForStageHeight(int height, bool playersBeside) const;
+    /// The width that leaves no empty room beside the board at the given height.
+    [[nodiscard]] int widthForStageHeight(int height) const;
     [[nodiscard]] QSize minimumSizeHint() const override;
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
 
 private:
-    [[nodiscard]] int boardSideFor(const QSize& size, bool playersBeside) const;
+    [[nodiscard]] int boardSideFor(const QSize& size) const;
     void arrange();
 
     BoardWidget* board_ = nullptr;

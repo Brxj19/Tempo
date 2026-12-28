@@ -21,8 +21,7 @@ struct MaterialBalance {
 
 [[nodiscard]] MaterialBalance materialBalance(const tempo::core::Board& board, tempo::core::Color side);
 
-/// Who plays, what they have won, and their clock: one line at the edge of the board, or a narrow block
-/// beside it.
+/// One line at the edge of the board: who plays, what they have won, and their clock.
 class PlayerStrip : public QWidget {
     Q_OBJECT
 
@@ -35,11 +34,6 @@ public:
     void setClock(const QString& text, bool running, bool lowTime);
     void setPieceSet(const QString& pieceSetId, const QString& assetRoot);
 
-    enum class Shape { Line, NameFirst, PiecesFirst };
-    /// A narrow block has three lines. The name and the clock stay together, and the pieces go to the side
-    /// that is not at the edge of the board, because they are often missing.
-    void setShape(Shape shape);
-
     [[nodiscard]] QString playerName() const;
     [[nodiscard]] QString clockText() const;
     [[nodiscard]] QSize sizeHint() const override;
@@ -48,9 +42,6 @@ protected:
     void paintEvent(QPaintEvent* event) override;
 
 private:
-    void paintClock(QPainter& painter, const QRect& box) const;
-    void paintName(QPainter& painter, const QRect& line, int* end = nullptr) const;
-    void paintMaterial(QPainter& painter, const QRect& line);
     [[nodiscard]] QPixmap piecePixmap(tempo::core::Piece piece, int side);
     void updateDescription();
 
@@ -58,7 +49,6 @@ private:
     tempo::core::Color color_ = tempo::core::Color::White;
     MaterialBalance material_;
     QString clock_;
-    Shape shape_ = Shape::Line;
     bool clockRunning_ = false;
     bool lowTime_ = false;
     std::optional<PieceSet> pieceSet_;

@@ -640,11 +640,8 @@ void MainWindow::fitSidePanels() {
     if (!isVisible() || sideWidthChosen_) {
         return;
     }
-    // The board gets the width it can use. In a wide window the panels stay narrow, and the rest is around the board.
-    const auto freeWidth = [this](bool playersBeside) {
-        return width() - boardStage_->widthForStageHeight(boardStage_->height(), playersBeside);
-    };
-    const int free = freeWidth(freeWidth(true) >= kMinimumSideWidth);
+    // The board gets the width it can use. The panels stay narrow, also in a wide window.
+    const int free = width() - boardStage_->widthForStageHeight(boardStage_->height());
     fittedWindowSize_ = {};
     resizeDocks({moveDock_}, {std::clamp(free, kMinimumSideWidth, kLargestSideWidth)}, Qt::Horizontal);
     QTimer::singleShot(0, this, [this]() {

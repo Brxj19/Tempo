@@ -13,9 +13,6 @@ constexpr int kMargin = 10;
 constexpr int kStripGap = 4;
 constexpr int kEvalWidth = 12;
 constexpr int kEvalGap = 8;
-constexpr int kPlayerWidth = 170;
-constexpr int kPlayerHeight = 108;
-constexpr int kPlayerGap = 14;
 constexpr int kMinimumBoardSide = 320;
 
 }  // namespace
@@ -50,13 +47,9 @@ void BoardStage::setBoardScalePercent(int percent) {
     arrange();
 }
 
-int BoardStage::widthForStageHeight(int height, bool playersBeside) const {
-    const int evalRoom = kEvalWidth + kEvalGap;
-    if (playersBeside) {
-        return height + evalRoom + kPlayerGap + kPlayerWidth;
-    }
+int BoardStage::widthForStageHeight(int height) const {
     const int strips = 2 * (topStrip_->sizeHint().height() + kStripGap);
-    return height - strips + 2 * evalRoom;
+    return height - strips + 2 * (kEvalWidth + kEvalGap);
 }
 
 QSize BoardStage::minimumSizeHint() const {
@@ -71,37 +64,24 @@ void BoardStage::resizeEvent(QResizeEvent* event) {
     arrange();
 }
 
-int BoardStage::boardSideFor(const QSize& size, bool playersBeside) const {
+int BoardStage::boardSideFor(const QSize& size) const {
     // The room for the evaluation bar is always kept, so the board does not jump when it appears.
-    const int evalRoom = kEvalWidth + kEvalGap;
     const int strips = 2 * (topStrip_->sizeHint().height() + kStripGap);
-    const int freeWidth = size.width() - 2 * kMargin -
-        (playersBeside ? evalRoom + kPlayerGap + kPlayerWidth : 2 * evalRoom);
-    const int freeHeight = size.height() - 2 * kMargin - (playersBeside ? 0 : strips);
-    return std::max(8, std::min(freeWidth, freeHeight) * scalePercent_ / 100 / 8 * 8);
+    const int free = std::min(
+        size.width() - 2 * (kMargin + kEvalWidth + kEvalGap),
+        size.height() - 2 * kMargin - strips);
+    return std::max(8, free * scalePercent_ / 100 / 8 * 8);
 }
 
 void BoardStage::arrange() {
-    const bool beside = boardSideFor(size(), true) > boardSideFor(size(), false);
-    const int side = boardSideFor(size(), beside);
-    const int evalRoom = kEvalWidth + kEvalGap;
+    const int side = boardSideFor(size());
+    const int stripHeight = topStrip_->sizeHint().height();
+    const int left = (width() - side) / 2;
     const int top = (height() - side) / 2;
-    int left = (width() - side) / 2;
-    topStrip_->setShape(beside ? PlayerStrip::Shape::NameFirst : PlayerStrip::Shape::Line);
-    bottomStrip_->setShape(beside ? PlayerStrip::Shape::PiecesFirst : PlayerStrip::Shape::Line);
-    if (beside) {
-        const int all = evalRoom + side + kPlayerGap + kPlayerWidth;
-        left = (width() - all) / 2 + evalRoom;
-        const int players = left + side + kPlayerGap;
-        topStrip_->setGeometry(players, top, kPlayerWidth, kPlayerHeight);
-        bottomStrip_->setGeometry(players, top + side - kPlayerHeight, kPlayerWidth, kPlayerHeight);
-    } else {
-        const int stripHeight = topStrip_->sizeHint().height();
-        topStrip_->setGeometry(left, top - kStripGap - stripHeight, side, stripHeight);
-        bottomStrip_->setGeometry(left, top + side + kStripGap, side, stripHeight);
-    }
+    topStrip_->setGeometry(left, top - kStripGap - stripHeight, side, stripHeight);
     board_->setGeometry(left, top, side, side);
-    evalBar_->setGeometry(left - evalRoom, top, kEvalWidth, side);
+    bottomStrip_->setGeometry(left, top + side + kStripGap, side, stripHeight);
+    evalBar_->setGeometry(left - kEvalGap - kEvalWidth, top, kEvalWidth, side);
 }
 
 }  // namespace tempo::gui
