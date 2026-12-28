@@ -3,21 +3,18 @@
 #include <algorithm>
 
 #include <QAction>
-#include <QEvent>
-#include <QHBoxLayout>
+#include <QFrame>
 #include <QLabel>
 #include <QMenu>
 #include <QPushButton>
-#include <QToolButton>
 #include <QVBoxLayout>
 
 #include "gui/analysis_text.hpp"
 #include "gui/panels/eval_graph.hpp"
 #include "gui/panels/move_text.hpp"
-#include "gui/panels/opening_label.hpp"
 #include "gui/panels/practice_card.hpp"
 #include "gui/practice.hpp"
-#include "gui/style_manager.hpp"
+#include "pgn/note.hpp"
 
 namespace tempo::gui {
 namespace {
@@ -25,8 +22,9 @@ namespace {
 /// Collects the moves of a game with the boxes between them.
 class MoveTextBuilder {
 public:
-    MoveTextBuilder(const tempo::pgn::GameTree& game, int current, const GameReview& review)
-        : game_(game), current_(current), review_(review) {}
+    MoveTextBuilder(const tempo::pgn::GameTree& game, int current, const GameReview& review,
+        const std::map<int, MoveRating>& ratings)
+        : game_(game), current_(current), review_(review), ratings_(ratings) {}
 
     std::vector<MoveBlock> build() {
         block_ = {};
@@ -36,11 +34,12 @@ public:
             const std::vector<int>& children = game_.node(node).children;
             const int following = children.front();
             const int ply = game_.node(following).ply;
-            addMove(following, numbered, review_.verdict(ply));
+            addMove(following, numbered);
             numbered = false;
-            const bool noted = review_.verdict(ply) != MoveVerdict::Fine;
-            if (children.size() > 1U || noted) {
+            const bool noted = isBad(review_.rating(ply));
+            if (children.size() > 1U || noted || hasWords(following)) {
                 finish();
+                addWords(following);
                 for (std::size_t index = 1; index < children.size(); ++index) {
                     addVariation(children[index]);
                 }
@@ -64,22 +63,58 @@ public:
     }
 
 private:
-    void addWord(const QString& text) {
-        block_.tokens.push_back({-1, text, MoveVerdict::Fine, {}});
+    [[nodiscard]] QString words(int id) const {
+        return QString::fromStdString(tempo::pgn::wordsOf(game_.node(id).comments));
     }
 
-    void addMove(int id, bool numbered, MoveVerdict verdict) {
+    [[nodiscard]] bool hasWords(int id) const {
+        return !words(id).isEmpty();
+    }
+
+    /// What the user wrote about a move, in a box of its own.
+    void addWords(int id) {
+        if (hasWords(id)) {
+            block_.kind = MoveBlock::Kind::Comment;
+            block_.commentNode = id;
+            block_.tokens.push_back({-1, words(id), MoveRating::None, {}});
+            finish();
+        }
+    }
+
+    [[nodiscard]] MoveRating ratingOf(int id) const {
+        const auto& node = game_.node(id);
+        for (const int nag : node.nags) {
+            if (const MoveRating mark = ratingFromNag(nag); mark != MoveRating::None) {
+                return mark;
+            }
+        }
+        if (game_.inGame(id) && review_.rating(node.ply) != MoveRating::None) {
+            return review_.rating(node.ply);
+        }
+        const auto found = ratings_.find(id);
+        return found == ratings_.end() ? MoveRating::None : found->second;
+    }
+
+    void addWord(const QString& text) {
+        block_.tokens.push_back({-1, text, MoveRating::None, {}});
+    }
+
+    void addMove(int id, bool numbered) {
         const auto& node = game_.node(id);
         const bool white = game_.node(node.parent).board.sideToMove() == tempo::core::Color::White;
         const int number = game_.node(node.parent).board.fullmoveNumber();
         if (white || numbered) {
             addWord(QString::number(number) + (white ? QStringLiteral(". ") : QStringLiteral("... ")));
         }
-        QString score;
-        if (game_.inGame(id) && review_.position(node.ply).has_value()) {
-            score = shortScore(review_.position(node.ply)->scoreForWhite);
+        const MoveRating rating = ratingOf(id);
+        QStringList toolTip;
+        if (rating != MoveRating::None) {
+            toolTip.push_back(ratingName(rating));
         }
-        block_.tokens.push_back({id, QString::fromStdString(node.san) + verdictMark(verdict), verdict, score});
+        if (game_.inGame(id) && review_.position(node.ply).has_value()) {
+            toolTip.push_back(shortScore(review_.position(node.ply)->scoreForWhite));
+        }
+        block_.tokens.push_back({id, QString::fromStdString(node.san), rating, toolTip.join(QStringLiteral(", "))});
     }
 
     /// A variation in its box. Variations inside it stand in brackets.
@@ -109,14 +144,17 @@ private:
     void addTried(int id, bool numbered, int start) {
         starts_[id] = start;
         block_.active = block_.active || id == current_;
-        addMove(id, numbered, MoveVerdict::Fine);
+        addMove(id, numbered);
+        if (hasWords(id)) {
+            addWord(words(id));
+        }
     }
 
     void addNote(int ply) {
         block_.kind = MoveBlock::Kind::Note;
         block_.notePly = ply;
         for (const QString& line : {review_.note(ply), review_.betterLine(ply)}) {
-            block_.tokens.push_back({-1, line, review_.verdict(ply), {}});
+            block_.tokens.push_back({-1, line, review_.rating(ply), {}});
         }
         finish();
     }
@@ -131,6 +169,7 @@ private:
     const tempo::pgn::GameTree& game_;
     int current_;
     const GameReview& review_;
+    const std::map<int, MoveRating>& ratings_;
     MoveBlock block_;
     std::vector<MoveBlock> blocks_;
     std::map<int, int> starts_;
@@ -140,7 +179,7 @@ private:
 
 MoveListPanel::MoveListPanel(QWidget* parent) : QWidget(parent) {
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(10, 8, 10, 8);
+    layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(8);
 
     emptyLabel_ = new QLabel("No moves yet. Make the first move on the board, or start a new game.", this);
@@ -151,95 +190,46 @@ MoveListPanel::MoveListPanel(QWidget* parent) : QWidget(parent) {
     layout->addWidget(emptyLabel_);
     layout->addWidget(emptyActionButton_, 0, Qt::AlignLeft);
 
-    openingLabel_ = new OpeningLabel(this);
-    openingLabel_->hide();
-    layout->addWidget(openingLabel_);
-
-    moveText_ = new MoveText(this);
-    layout->addWidget(moveText_, 1);
+    card_ = new QFrame(this);
+    card_->setProperty("tempoRole", "card");
+    auto* cardLayout = new QVBoxLayout(card_);
+    cardLayout->setContentsMargins(4, 4, 4, 4);
+    moveText_ = new MoveText(card_);
+    moveText_->setFrameShape(QFrame::NoFrame);
+    cardLayout->addWidget(moveText_);
+    layout->addWidget(card_, 1);
     connect(moveText_, &MoveText::moveClicked, this, &MoveListPanel::nodeSelected);
     connect(moveText_, &MoveText::noteClicked, this, [this](int ply) { emit plySelected(ply - 1); });
     connect(moveText_, &MoveText::backClicked, this, &MoveListPanel::backToGameRequested);
     connect(moveText_, &MoveText::menuRequested, this, &MoveListPanel::showMenu);
 
-    reviewWidget_ = new QWidget(this);
-    auto* reviewLayout = new QVBoxLayout(reviewWidget_);
-    reviewLayout->setContentsMargins(0, 0, 0, 0);
-    graph_ = new EvalGraph(reviewWidget_);
-    whiteSummary_ = new QLabel(reviewWidget_);
-    whiteSummary_->setAccessibleName(QStringLiteral("How White played"));
-    blackSummary_ = new QLabel(reviewWidget_);
-    blackSummary_->setAccessibleName(QStringLiteral("How Black played"));
-    reviewLayout->setSpacing(4);
-    reviewLayout->addWidget(graph_);
-    const auto addPlayer = [&](QLabel* summary, tempo::core::Color side) {
-        summary->setWordWrap(true);
-        auto* button = new QPushButton(QStringLiteral("Learn"), reviewWidget_);
-        button->setToolTip(QStringLiteral("Go through these mistakes and find better moves"));
-        button->setAccessibleName(side == tempo::core::Color::White
-            ? QStringLiteral("Learn from White's mistakes")
-            : QStringLiteral("Learn from Black's mistakes"));
-        connect(button, &QPushButton::clicked, this, [this, side]() { emit practiceRequested(side); });
-        auto* line = new QHBoxLayout;
-        line->addWidget(summary, 1);
-        line->addWidget(button);
-        reviewLayout->addLayout(line);
-        return button;
-    };
-    whitePractice_ = addPlayer(whiteSummary_, tempo::core::Color::White);
-    blackPractice_ = addPlayer(blackSummary_, tempo::core::Color::Black);
-    layout->addWidget(reviewWidget_);
-    connect(graph_, &EvalGraph::plySelected, this, &MoveListPanel::plySelected);
-
     practiceCard_ = new PracticeCard(this);
     practiceCard_->hide();
     layout->addWidget(practiceCard_, 1);
-
-    reviewButton_ = new QPushButton(QStringLiteral("Review Game"), this);
-    reviewButton_->setToolTip(QStringLiteral("Let the engine check every move and mark the mistakes"));
-    layout->addWidget(reviewButton_, 0, Qt::AlignLeft);
-    connect(reviewButton_, &QPushButton::clicked, this, &MoveListPanel::reviewRequested);
-    progressWidget_ = new QWidget(this);
-    auto* progressLayout = new QHBoxLayout(progressWidget_);
-    progressLayout->setContentsMargins(0, 0, 0, 0);
-    progressLabel_ = new QLabel(progressWidget_);
-    progressLabel_->setProperty("tempoRole", "secondary");
-    auto* stopButton = new QPushButton(QStringLiteral("Stop"), progressWidget_);
-    progressLayout->addWidget(progressLabel_, 1);
-    progressLayout->addWidget(stopButton);
-    layout->addWidget(progressWidget_);
-    connect(stopButton, &QPushButton::clicked, this, &MoveListPanel::reviewStopped);
+    graph_ = new EvalGraph(this);
+    layout->addWidget(graph_);
+    connect(graph_, &EvalGraph::plySelected, this, &MoveListPanel::plySelected);
+    starter_ = new ReviewStarter(this);
+    layout->addWidget(starter_);
+    connect(starter_, &ReviewStarter::reviewRequested, this, &MoveListPanel::reviewRequested);
+    connect(starter_, &ReviewStarter::reviewStopped, this, &MoveListPanel::reviewStopped);
     layout->addStretch(0);
-    navigationLayout_ = new QHBoxLayout;
-    navigationLayout_->setSpacing(4);
-    layout->addLayout(navigationLayout_);
-
-    updateReviewWidgets(false, false);
-    updateEmptyState(true);
+    setGame(tempo::pgn::GameTree(), tempo::pgn::GameTree::kStart, {}, {}, false);
 }
 
-void MoveListPanel::setNavigationActions(const QList<QAction*>& actions) {
-    for (QAction* action : actions) {
-        auto* button = new QToolButton(this);
-        button->setDefaultAction(action);
-        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
-        button->setIconSize(QSize(20, 20));
-        button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        button->setFocusPolicy(Qt::TabFocus);
-        navigationLayout_->addWidget(button);
-    }
-}
-
-void MoveListPanel::setGame(
-    const tempo::pgn::GameTree& game, int node, const GameReview& review, bool running, bool offer) {
-    review_ = review;
-    MoveTextBuilder builder(game, node, review_);
+void MoveListPanel::setGame(const tempo::pgn::GameTree& game, int node, const GameReview& review,
+    const ReviewProgress& progress, bool offer, const std::map<int, MoveRating>& ratings) {
+    MoveTextBuilder builder(game, node, review, ratings);
     moveText_->setBlocks(builder.build(), node);
     variationStarts_ = builder.variationStarts();
-    openingLabel_->setOpening(game.opening(node));
-    updateReviewWidgets(running, offer);
+    graph_->setReview(review);
+    graph_->setVisible(!review.isEmpty());
     graph_->setCurrentPly(game.node(game.gameNodeBefore(node)).ply);
-    updateEmptyState(game.node(tempo::pgn::GameTree::kStart).children.empty());
+    starter_->setProgress(progress, offer);
+    const bool empty = game.node(tempo::pgn::GameTree::kStart).children.empty();
+    emptyLabel_->setVisible(empty);
+    emptyActionButton_->setVisible(empty);
+    card_->setVisible(!empty);
 }
 
 void MoveListPanel::setGameChangeable(bool changeable) {
@@ -277,63 +267,13 @@ void MoveListPanel::setPractice(const Practice* practice) {
         practiceCard_->hide();
         return;
     }
-    openingLabel_->hide();
-    moveText_->hide();
-    reviewWidget_->hide();
+    card_->hide();
+    graph_->hide();
     practiceCard_->setPractice(*practice);
 }
 
 PracticeCard* MoveListPanel::practiceCard() const {
     return practiceCard_;
-}
-
-void MoveListPanel::updateReviewWidgets(bool running, bool offer) {
-    reviewButton_->setVisible(offer && !running);
-    progressWidget_->setVisible(running);
-    progressLabel_->setText(QStringLiteral("Checking the moves: %1 of %2")
-        .arg(review_.checkedPositions()).arg(review_.moves().size() + 1));
-    reviewWidget_->setVisible(!review_.isEmpty());
-    graph_->setReview(review_);
-    whitePractice_->setVisible(!running && !Practice::mistakes(review_, tempo::core::Color::White).empty());
-    blackPractice_->setVisible(!running && !Practice::mistakes(review_, tempo::core::Color::Black).empty());
-    whiteSummary_->setText(playerSummary(tempo::core::Color::White));
-    blackSummary_->setText(playerSummary(tempo::core::Color::Black));
-}
-
-QString MoveListPanel::playerSummary(tempo::core::Color color) const {
-    const PlayerReview player = review_.player(color);
-    QStringList parts;
-    if (player.accuracy.has_value()) {
-        parts.push_back(QStringLiteral("%1% accuracy").arg(qRound(*player.accuracy)));
-    }
-    const auto addCount = [&](int number, const QString& one, const QString& many, MoveVerdict verdict) {
-        if (number > 0) {
-            parts.push_back(QStringLiteral("<span style='color:%1'>%2 %3</span>")
-                .arg(verdictColor(verdict).name()).arg(number).arg(number == 1 ? one : many));
-        }
-    };
-    addCount(player.inaccuracies, "inaccuracy", "inaccuracies", MoveVerdict::Inaccuracy);
-    addCount(player.mistakes, "mistake", "mistakes", MoveVerdict::Mistake);
-    addCount(player.blunders, "blunder", "blunders", MoveVerdict::Blunder);
-    return QStringLiteral("<b>%1</b>&nbsp;&nbsp;%2")
-        .arg(color == tempo::core::Color::White ? QStringLiteral("White") : QStringLiteral("Black"),
-             parts.join(QStringLiteral("  \u00b7  ")));
-}
-
-void MoveListPanel::changeEvent(QEvent* event) {
-    QWidget::changeEvent(event);
-    // The colours of the numbers belong to the theme.
-    if (event->type() == QEvent::PaletteChange && !review_.isEmpty()) {
-        whiteSummary_->setText(playerSummary(tempo::core::Color::White));
-        blackSummary_->setText(playerSummary(tempo::core::Color::Black));
-    }
-}
-
-void MoveListPanel::updateEmptyState(bool empty) {
-    emptyLabel_->setVisible(empty);
-    emptyActionButton_->setVisible(empty);
-    openingLabel_->setVisible(!empty);
-    moveText_->setVisible(!empty);
 }
 
 }  // namespace tempo::gui

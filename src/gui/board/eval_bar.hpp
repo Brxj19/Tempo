@@ -25,12 +25,15 @@ public:
     void clearScore();
     void setFlipped(bool flipped);
     [[nodiscard]] double share() const;
+    /// The size of the advantage, such as "1.3" or "M4", at the end of the side that is better.
+    [[nodiscard]] QString text() const;
 
 protected:
     void paintEvent(QPaintEvent* event) override;
 
 private:
     double share_ = 0.5;
+    QString text_;
     bool flipped_ = false;
 };
 

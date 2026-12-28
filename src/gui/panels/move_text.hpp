@@ -13,8 +13,9 @@ namespace tempo::gui {
 struct MoveToken {
     /// The position after the move, or -1 for words.
     int node = -1;
+    /// A move without its rating, which is drawn as an icon.
     QString text;
-    MoveVerdict verdict = MoveVerdict::Fine;
+    MoveRating rating = MoveRating::None;
     QString toolTip;
 };
 
@@ -22,13 +23,17 @@ struct MoveBlock {
     enum class Kind : std::uint8_t {
         Game,
         Variation,
-        /// Two lines about a bad move.
-        Note
+        /// What was better than a bad move.
+        Note,
+        /// The user's own words about a move.
+        Comment
     };
     Kind kind = Kind::Game;
     std::vector<MoveToken> tokens;
     /// Only in a note: what a click shows.
     int notePly = 0;
+    /// Only in a comment: the move that it is about.
+    int commentNode = -1;
     /// The variation that is on the board. It has a line on top with what can be done.
     bool active = false;
 };
@@ -73,6 +78,12 @@ private:
         std::size_t block = 0;
         std::size_t token = 0;
     };
+    /// A line of a note or a comment.
+    struct Line {
+        QRect area;
+        QString text;
+        bool strong = false;
+    };
     struct Box {
         QRect area;
         std::size_t block = 0;
@@ -85,10 +96,12 @@ private:
     [[nodiscard]] const Piece* pieceAt(const QPoint& point) const;
     [[nodiscard]] const MoveToken& tokenOf(const Piece& piece) const;
     [[nodiscard]] QPoint offset() const;
+    [[nodiscard]] int iconSide() const;
 
     std::vector<MoveBlock> blocks_;
     std::vector<Piece> pieces_;
     std::vector<Box> boxes_;
+    std::vector<Line> lines_;
     int currentNode_ = 0;
     int contentHeight_ = 0;
     QRect hovered_;

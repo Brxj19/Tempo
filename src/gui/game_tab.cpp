@@ -13,6 +13,77 @@ void GameTab::syncTree() {
     node = tree.existing(node);
 }
 
+void GameTab::setEvaluation(int evaluated, const ReviewedPosition& position) {
+    Evaluation& evaluation = evaluations[evaluated];
+    evaluation.zobrist = tree.node(evaluated).board.zobrist();
+    evaluation.position = position;
+    const auto rate = [&](int rated) {
+        const int before = tree.node(rated).parent;
+        const auto known = evaluations.find(rated);
+        const ReviewedPosition* first = before < 0 ? nullptr : evaluationAt(before);
+        const ReviewedPosition* second = evaluationAt(rated);
+        if (known == evaluations.end() || first == nullptr || second == nullptr) {
+            return;
+        }
+        MoveToRate played{tree.node(before).board, tree.node(rated).move, *first, *second, nullptr, std::nullopt};
+        if (const int earlier = tree.node(before).parent; earlier >= 0) {
+            played.boardBeforeLast = &tree.node(earlier).board;
+            played.lastMove = tree.node(before).move;
+        }
+        known->second.rating = rateMove(played);
+    };
+    rate(evaluated);
+    for (const int child : tree.node(evaluated).children) {
+        rate(child);
+    }
+}
+
+const ReviewedPosition* GameTab::evaluationAt(int evaluated) const {
+    if (tree.inGame(evaluated)) {
+        if (const auto& position = review.position(tree.node(evaluated).ply); position.has_value()) {
+            return &*position;
+        }
+    }
+    const auto found = evaluations.find(evaluated);
+    // The numbers of the positions start again with another start position.
+    return found == evaluations.end() || found->second.zobrist != tree.node(evaluated).board.zobrist()
+        ? nullptr : &found->second.position;
+}
+
+MoveRating GameTab::ratingAt(int rated) const {
+    if (tree.inGame(rated)) {
+        if (const MoveRating rating = review.rating(tree.node(rated).ply); rating != MoveRating::None) {
+            return rating;
+        }
+    }
+    const auto found = evaluations.find(rated);
+    return found == evaluations.end() || evaluationAt(rated) == nullptr ? MoveRating::None : found->second.rating;
+}
+
+MoveRating GameTab::shownRatingAt(int rated) const {
+    for (const int nag : tree.node(rated).nags) {
+        if (const MoveRating mark = ratingFromNag(nag); mark != MoveRating::None) {
+            return mark;
+        }
+    }
+    return ratingAt(rated);
+}
+
+std::map<int, MoveRating> GameTab::ratings() const {
+    std::map<int, MoveRating> found;
+    for (const auto& [rated, evaluation] : evaluations) {
+        if (tree.existing(rated) == rated) {
+            found[rated] = ratingAt(rated);
+        }
+    }
+    return found;
+}
+
+ReviewProgress GameTab::reviewProgress() const {
+    return {reviewRunning, review.checkedPositions() + variationsReviewed,
+        static_cast<int>(review.moves().size()) + 1 + variationsToReview};
+}
+
 bool GameTab::atGameEnd() const {
     return node == tree.lastGameNode();
 }

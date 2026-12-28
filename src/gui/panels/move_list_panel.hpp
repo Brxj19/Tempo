@@ -2,14 +2,13 @@
 
 #include <map>
 
-#include <QList>
 #include <QWidget>
 
 #include "gui/game_review.hpp"
+#include "gui/panels/review_panel.hpp"
 #include "pgn/game_tree.hpp"
 
-class QAction;
-class QHBoxLayout;
+class QFrame;
 class QLabel;
 class QPushButton;
 
@@ -17,23 +16,21 @@ namespace tempo::gui {
 
 class EvalGraph;
 class MoveText;
-class OpeningLabel;
 class Practice;
 class PracticeCard;
 
-/// The moves of the game. After a review it also has their scores, a note under each bad move, a graph
-/// and how well both sides played.
+/// The moves of the game with their ratings, a note under each bad move and a graph after a review.
 class MoveListPanel : public QWidget {
     Q_OBJECT
 
 public:
     explicit MoveListPanel(QWidget* parent = nullptr);
 
-    /// The buttons under the list that step through the game.
-    void setNavigationActions(const QList<QAction*>& actions);
-    /// `node` is the shown position. A review marks the bad moves; an empty one has no marks.
+    /// `node` is the shown position. A review marks the moves of the game; an empty one has no marks.
+    /// `ratings` are those of other moves, by the position after them. The user's own marks go before both.
     /// `offer` shows the button that asks for a review.
-    void setGame(const tempo::pgn::GameTree& game, int node, const GameReview& review, bool running, bool offer);
+    void setGame(const tempo::pgn::GameTree& game, int node, const GameReview& review, const ReviewProgress& progress,
+        bool offer, const std::map<int, MoveRating>& ratings = {});
     /// Whether a variation can take the place of the game.
     void setGameChangeable(bool changeable);
     /// The question about a mistake in place of the moves, or nothing to show the moves again.
@@ -52,38 +49,20 @@ signals:
     void newGameRequested();
     void reviewRequested();
     void reviewStopped();
-    void practiceRequested(tempo::core::Color side);
-
-protected:
-    void changeEvent(QEvent* event) override;
 
 private:
-    void updateReviewWidgets(bool running, bool offer);
-    void updateEmptyState(bool empty);
-    [[nodiscard]] QString playerSummary(tempo::core::Color color) const;
-
     void showMenu(int node, const QPoint& position);
 
-    GameReview review_;
     /// The first move of each variation by its moves, for the menu.
     std::map<int, int> variationStarts_;
     bool changeable_ = false;
-    QWidget* reviewWidget_ = nullptr;
     EvalGraph* graph_ = nullptr;
     PracticeCard* practiceCard_ = nullptr;
-    QPushButton* whitePractice_ = nullptr;
-    QPushButton* blackPractice_ = nullptr;
-    QLabel* whiteSummary_ = nullptr;
-    QLabel* blackSummary_ = nullptr;
-    QPushButton* reviewButton_ = nullptr;
-    QWidget* progressWidget_ = nullptr;
-    QLabel* progressLabel_ = nullptr;
-
+    ReviewStarter* starter_ = nullptr;
     QLabel* emptyLabel_ = nullptr;
     QPushButton* emptyActionButton_ = nullptr;
-    OpeningLabel* openingLabel_ = nullptr;
+    QFrame* card_ = nullptr;
     MoveText* moveText_ = nullptr;
-    QHBoxLayout* navigationLayout_ = nullptr;
 };
 
 }  // namespace tempo::gui

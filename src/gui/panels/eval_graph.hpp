@@ -33,7 +33,4 @@ private:
     int currentPly_ = 0;
 };
 
-/// The colour of a move with this verdict, or none for a fine move.
-[[nodiscard]] QColor verdictColor(MoveVerdict verdict);
-
 }  // namespace tempo::gui

@@ -5,40 +5,11 @@
 
 #include "core/notation.hpp"
 #include "gui/analysis_text.hpp"
-#include "gui/board/eval_bar.hpp"
 
 namespace tempo::gui {
 namespace {
 
-constexpr double kInaccuracy = 0.05;
-constexpr double kMistake = 0.10;
-constexpr double kBlunder = 0.15;
 constexpr std::size_t kBetterLineMoves = 8;
-
-QString verdictName(MoveVerdict verdict) {
-    switch (verdict) {
-    case MoveVerdict::Inaccuracy: return QStringLiteral("Inaccuracy");
-    case MoveVerdict::Mistake: return QStringLiteral("Mistake");
-    case MoveVerdict::Blunder: return QStringLiteral("Blunder");
-    case MoveVerdict::Fine: break;
-    }
-    return {};
-}
-
-double chancesLost(
-    const tempo::engine::SearchScore& before,
-    const tempo::engine::SearchScore& after,
-    tempo::core::Color mover) {
-    const double change = whiteShare(after) - whiteShare(before);
-    return std::max(0.0, mover == tempo::core::Color::White ? -change : change);
-}
-
-MoveVerdict verdictForLoss(double lost) {
-    return lost >= kBlunder ? MoveVerdict::Blunder
-        : lost >= kMistake  ? MoveVerdict::Mistake
-        : lost >= kInaccuracy ? MoveVerdict::Inaccuracy
-                              : MoveVerdict::Fine;
-}
 
 /// 100 for a move that gives nothing away, falling fast after that. The curve is the one that Lichess
 /// publishes at lichess.org/page/accuracy.
@@ -49,7 +20,7 @@ double moveAccuracy(double lostChances) {
 }  // namespace
 
 GameReview::GameReview(const tempo::core::Board& start, const std::vector<tempo::core::Move>& moves)
-    : boards_{start}, moves_(moves), positions_(moves.size() + 1) {
+    : boards_{start}, moves_(moves), positions_(moves.size() + 1), ratings_(moves.size() + 1) {
     boards_.reserve(moves.size() + 1);
     for (const tempo::core::Move& move : moves) {
         boards_.push_back(boards_.back().afterMove(move));
@@ -58,6 +29,8 @@ GameReview::GameReview(const tempo::core::Board& start, const std::vector<tempo:
 
 void GameReview::setPosition(int ply, const ReviewedPosition& position) {
     positions_.at(static_cast<std::size_t>(ply)) = position;
+    rate(ply);
+    rate(ply + 1);
 }
 
 const std::vector<tempo::core::Board>& GameReview::boards() const {
@@ -86,34 +59,42 @@ bool GameReview::isComplete() const {
     return !isEmpty() && checkedPositions() == static_cast<int>(positions_.size());
 }
 
-std::optional<double> GameReview::lostChances(int ply) const {
+std::optional<MoveToRate> GameReview::played(int ply) const {
     const auto& before = position(ply - 1);
     const auto& after = position(ply);
     if (ply < 1 || !before.has_value() || !after.has_value()) {
         return std::nullopt;
     }
-    if (!before->bestLine.empty() && before->bestLine.front() == moves_[static_cast<std::size_t>(ply - 1)]) {
-        return 0.0;  // Two searches never agree in full, but the engine would have played the same.
+    const auto index = static_cast<std::size_t>(ply);
+    MoveToRate move{boards_[index - 1U], moves_[index - 1U], *before, *after, nullptr, std::nullopt};
+    if (ply > 1) {
+        move.boardBeforeLast = &boards_[index - 2U];
+        move.lastMove = moves_[index - 2U];
     }
-    return chancesLost(
-        before->scoreForWhite, after->scoreForWhite, boards_[static_cast<std::size_t>(ply - 1)].sideToMove());
+    return move;
 }
 
-MoveVerdict GameReview::verdict(int ply) const {
-    return verdictForLoss(lostChances(ply).value_or(0.0));
+void GameReview::rate(int ply) {
+    if (const auto move = played(ply)) {
+        ratings_[static_cast<std::size_t>(ply)] = rateMove(*move);
+    }
+}
+
+MoveRating GameReview::rating(int ply) const {
+    return ply >= 0 && ply < static_cast<int>(ratings_.size()) ? ratings_[static_cast<std::size_t>(ply)] : MoveRating::None;
 }
 
 QString GameReview::note(int ply) const {
-    const MoveVerdict found = verdict(ply);
-    if (found == MoveVerdict::Fine) {
+    const MoveRating found = rating(ply);
+    if (!isBad(found)) {
         return {};
     }
     const auto& before = position(ply - 1);
     if (before->bestLine.empty()) {
-        return verdictName(found) + '.';
+        return ratingName(found) + '.';
     }
     return QStringLiteral("%1. %2 was best.")
-        .arg(verdictName(found), QString::fromStdString(tempo::core::moveToSan(
+        .arg(ratingName(found), QString::fromStdString(tempo::core::moveToSan(
             before->bestLine.front(), boards_[static_cast<std::size_t>(ply - 1)])));
 }
 
@@ -130,15 +111,15 @@ PlayerReview GameReview::player(tempo::core::Color color) const {
     double inverse = 0.0;
     int count = 0;
     for (int ply = 1; ply < static_cast<int>(boards_.size()); ++ply) {
-        const auto lost = lostChances(ply);
-        if (boards_[static_cast<std::size_t>(ply - 1)].sideToMove() != color || !lost.has_value()) {
+        const auto move = played(ply);
+        if (boards_[static_cast<std::size_t>(ply - 1)].sideToMove() != color || !move.has_value()) {
             continue;
         }
-        const MoveVerdict found = verdict(ply);
-        review.inaccuracies += found == MoveVerdict::Inaccuracy ? 1 : 0;
-        review.mistakes += found == MoveVerdict::Mistake ? 1 : 0;
-        review.blunders += found == MoveVerdict::Blunder ? 1 : 0;
-        const double accuracy = moveAccuracy(*lost);
+        ++review.counts[static_cast<std::size_t>(rating(ply))];
+        if (rating(ply) == MoveRating::Forced) {
+            continue;
+        }
+        const double accuracy = moveAccuracy(lostChances(*move));
         sum += accuracy;
         inverse += 1.0 / std::max(accuracy, 1.0);
         ++count;
@@ -148,23 +129,6 @@ PlayerReview GameReview::player(tempo::core::Color color) const {
         review.accuracy = (sum / count + count / inverse) / 2.0;
     }
     return review;
-}
-
-MoveVerdict verdictFor(
-    const tempo::engine::SearchScore& before,
-    const tempo::engine::SearchScore& after,
-    tempo::core::Color mover) {
-    return verdictForLoss(chancesLost(before, after, mover));
-}
-
-QString verdictMark(MoveVerdict verdict) {
-    switch (verdict) {
-    case MoveVerdict::Inaccuracy: return QStringLiteral("?!");
-    case MoveVerdict::Mistake: return QStringLiteral("?");
-    case MoveVerdict::Blunder: return QStringLiteral("??");
-    case MoveVerdict::Fine: break;
-    }
-    return {};
 }
 
 }  // namespace tempo::gui

@@ -49,6 +49,7 @@
 #include "gui/dialogs/preferences_dialog.hpp"
 #include "gui/game_worker.hpp"
 #include "gui/icons.hpp"
+#include "gui/panels/analysis_panel.hpp"
 #include "gui/panels/engine_output_panel.hpp"
 #include "gui/panels/game_tab_bar.hpp"
 #include "gui/panels/move_list_panel.hpp"
@@ -63,10 +64,13 @@ namespace tempo::gui {
 namespace {
 
 /// Goes up when the docks change, so an arrangement saved by an older version is not forced on a new one.
-constexpr int kLayoutVersion = 3;
+constexpr int kLayoutVersion = 4;
 constexpr QSize kDefaultWindowSize(1200, 780);
 constexpr int kMinimumSideWidth = 280;
 constexpr int kLargestSideWidth = 340;
+/// The tabs of an analysis need more room, in a window that has it.
+constexpr int kMinimumAnalysisWidth = 340;
+constexpr int kLargestAnalysisWidth = 620;
 constexpr int kClockIntervalMs = 100;
 
 }  // namespace
@@ -451,25 +455,20 @@ void MainWindow::updateIcons() {
 }
 
 void MainWindow::createDocks() {
-    auto* moveDock = new QDockWidget("Moves", this);
+    auto* moveDock = new QDockWidget("Moves and Analysis", this);
     moveDock->setObjectName("move_list_dock");
     moveDock->installEventFilter(this);
     moveDock_ = moveDock;
-    moveListPanel_ = new MoveListPanel(moveDock);
-    moveListPanel_->setNavigationActions({firstMoveAction_, previousMoveAction_, nextMoveAction_, lastMoveAction_});
-    moveDock->setWidget(moveListPanel_);
+    // It has its own headings, so a title would only take room.
+    moveDock->setTitleBarWidget(new QWidget(moveDock));
+    analysisPanel_ = new AnalysisPanel(moveDock);
+    moveListPanel_ = analysisPanel_->moves();
+    engineOutputPanel_ = analysisPanel_->engine();
+    analysisPanel_->setNavigationActions({firstMoveAction_, previousMoveAction_, nextMoveAction_, lastMoveAction_});
+    moveDock->setWidget(analysisPanel_);
     addDockWidget(Qt::RightDockWidgetArea, moveDock);
     if (viewMenu_ != nullptr) {
         viewMenu_->addAction(moveDock->toggleViewAction());
-    }
-
-    auto* engineDock = new QDockWidget("Engine", this);
-    engineDock->setObjectName("engine_output_dock");
-    engineOutputPanel_ = new EngineOutputPanel(engineDock);
-    engineDock->setWidget(engineOutputPanel_);
-    addDockWidget(Qt::RightDockWidgetArea, engineDock);
-    if (viewMenu_ != nullptr) {
-        viewMenu_->addAction(engineDock->toggleViewAction());
     }
 
     auto* transcriptDock = new QDockWidget("Engine Transcript", this);
@@ -480,7 +479,6 @@ void MainWindow::createDocks() {
     transcriptPanel_->setPlaceholderText("Raw engine stdin/stdout/stderr will appear here while engines run.");
     transcriptDock->setWidget(transcriptPanel_);
     addDockWidget(Qt::RightDockWidgetArea, transcriptDock);
-    tabifyDockWidget(engineDock, transcriptDock);
     transcriptDock->hide();
     if (viewMenu_ != nullptr) {
         viewMenu_->addAction(transcriptDock->toggleViewAction());
@@ -493,7 +491,7 @@ void MainWindow::createDocks() {
     tournamentDock->setWidget(tournamentPanel_);
     // Beside the moves, so the board keeps its size.
     addDockWidget(Qt::RightDockWidgetArea, tournamentDock);
-    tabifyDockWidget(engineDock, tournamentDock);
+    tabifyDockWidget(transcriptDock, tournamentDock);
     tournamentDock->hide();
     tournamentDock_ = tournamentDock;
     if (viewMenu_ != nullptr) {
@@ -511,7 +509,11 @@ void MainWindow::createDocks() {
     connect(moveListPanel_, &MoveListPanel::promotionRequested, this, &MainWindow::makeMainLine);
     connect(moveListPanel_, &MoveListPanel::reviewRequested, this, &MainWindow::startReview);
     connect(moveListPanel_, &MoveListPanel::reviewStopped, this, &MainWindow::stopReview);
-    connect(moveListPanel_, &MoveListPanel::practiceRequested, this, &MainWindow::startPractice);
+    ReviewPanel* reviewPanel = analysisPanel_->review();
+    connect(reviewPanel, &ReviewPanel::plySelected, moveListPanel_, &MoveListPanel::plySelected);
+    connect(reviewPanel, &ReviewPanel::reviewRequested, this, &MainWindow::startReview);
+    connect(reviewPanel, &ReviewPanel::reviewStopped, this, &MainWindow::stopReview);
+    connect(reviewPanel, &ReviewPanel::practiceRequested, this, &MainWindow::startPractice);
     PracticeCard* practiceCard = moveListPanel_->practiceCard();
     connect(practiceCard, &PracticeCard::hintRequested, this, [this]() {
         tab_->practice->giveHint();
@@ -570,11 +572,14 @@ void MainWindow::createWorkers() {
                     boardStage_->evalBar()->setScore(*line.whiteScore);
                 }
             }
+            rememberEvaluation(line);
         }
     }, Qt::QueuedConnection);
     connect(analysisWorker_, &AnalysisWorker::engineTranscriptLine, this, [this](const QString& line) {
         appendEngineTranscript(*tab_, line);
     }, Qt::QueuedConnection);
+    connect(analysisWorker_, &AnalysisWorker::severalLinesPossible, engineOutputPanel_,
+        &EngineOutputPanel::setSeveralLinesPossible, Qt::QueuedConnection);
     connect(analysisWorker_, &AnalysisWorker::errorMessage, this, [this](const QString& message) {
         stopAnalysis();
         showError(message);
@@ -669,7 +674,8 @@ void MainWindow::fitSidePanels() {
     // The board gets the width it can use. The panels stay narrow, also in a wide window.
     const int free = width() - boardStage_->widthForStageHeight(boardStage_->height());
     fittedWindowSize_ = {};
-    resizeDocks({moveDock_}, {std::clamp(free, kMinimumSideWidth, kLargestSideWidth)}, Qt::Horizontal);
+    resizeDocks({moveDock_}, {analysisPanel_->isPlaying() ? std::clamp(free, kMinimumSideWidth, kLargestSideWidth)
+                                                   : std::clamp(free, kMinimumAnalysisWidth, kLargestAnalysisWidth)}, Qt::Horizontal);
     QTimer::singleShot(0, this, [this]() {
         fittedSideWidth_ = moveDock_->width();
         fittedWindowSize_ = size();
@@ -807,6 +813,7 @@ void MainWindow::emptyTab() {
     tab_->managed = false;
     tab_->state = {};
     tab_->tree = {};
+    tab_->evaluations.clear();
     tab_->node = tempo::pgn::GameTree::kStart;
     tab_->analysisDeclined = false;
     tab_->knownMoveCount = 0;
@@ -1027,11 +1034,6 @@ void MainWindow::startAnalysis() {
     analysisActive_ = true;
     engineOutputPanel_->beginAnalysis(engineNames(), engine, preferences_.analysisLines);
     boardStage_->evalBar()->clearScore();
-    const auto& options = engines_[static_cast<std::size_t>(engine)].advertisedOptions;
-    engineOutputPanel_->setSeveralLinesPossible(
-        options.empty() || std::any_of(options.begin(), options.end(), [](const auto& option) {
-            return option.name == "MultiPV";
-        }));
     if (transcriptPanel_ != nullptr) {
         transcriptPanel_->clear();
     }
@@ -1077,6 +1079,8 @@ void MainWindow::pushAnalysisPosition(bool threat) {
     }
 
     analysisSearchId_ = analysisWorker_->beginNextSearch();
+    analysedNode_ = tab_->node;
+    newestEvaluation_ = {};
     tempo::gui::AnalysisPositionRequest request;
     request.id = analysisSearchId_;
     request.board = displayedBoard();
@@ -1262,6 +1266,10 @@ void MainWindow::refreshView() {
     const bool personPlays = tab_->humanSide().has_value() || tab_->isHotseat();
     resignAction_->setEnabled(gameIsRunning() && personPlays);
 
+    if (const bool playing = gameIsRunning() || tournamentShown(); playing != analysisPanel_->isPlaying()) {
+        analysisPanel_->setPlaying(playing);
+        fitSidePanels();
+    }
     refreshReview();
     refreshPractice();
     refreshTabBar();

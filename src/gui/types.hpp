@@ -52,6 +52,13 @@ struct AnalysisPositionRequest {
     std::vector<tempo::core::Move> history;
 };
 
+/// A position outside the game that a review looks at too, and the moves that lead to it.
+struct VariationToReview {
+    int node = 0;
+    tempo::core::Board board;
+    std::vector<tempo::core::Move> moves;
+};
+
 struct ReviewRequest {
     /// From ReviewWorker::beginNext().
     quint64 id = 0;
@@ -60,6 +67,7 @@ struct ReviewRequest {
     GameReview review;
     /// Moves that were played before the start position.
     std::vector<tempo::core::Move> startHistory;
+    std::vector<VariationToReview> variations;
 };
 
 struct EngineOutputLine {

@@ -8,6 +8,7 @@
 #include "core/variant.hpp"
 #include "match/game.hpp"
 #include "pgn/game_tree.hpp"
+#include "pgn/note.hpp"
 #include "pgn/opening_names.hpp"
 #include "pgn/pgn.hpp"
 
@@ -188,6 +189,17 @@ TEST(GameTreeTest, KeepsWhatWasTriedWhileTheGameGoesOn) {
 }
 
 // The list is made by a script. Every line of it has to be playable.
+// REQ-PGN-01b: a person's words and an engine's numbers share the comments of a move.
+TEST(NoteTest, WordsAndCommandsStayApart) {
+    std::vector<std::string> comments = {"[%clk 0:03:00] A trap", "+0.35/14 1.2s"};
+    EXPECT_EQ(wordsOf(comments), "A trap");
+    setWords(comments, " Better is {Nc3}\n");
+    EXPECT_EQ(wordsOf(comments), "Better is (Nc3)");
+    EXPECT_EQ(comments.front(), "[%clk 0:03:00]");
+    setWords(comments, "");
+    EXPECT_EQ(comments, (std::vector<std::string>{"[%clk 0:03:00]", "+0.35/14 1.2s"}));
+}
+
 TEST(OpeningNameTest, EveryLineOfTheListIsKnown) {
     struct Line {
         std::string_view eco;

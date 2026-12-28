@@ -26,6 +26,7 @@ class QTextEdit;
 
 namespace tempo::gui {
 
+class AnalysisPanel;
 class AnalysisWorker;
 class BoardStage;
 class BoardWidget;
@@ -112,6 +113,11 @@ private:
     void stopReview();
     void clearReview(GameTab& tab);
     void addReviewedPosition(GameTab& tab, int ply, const tempo::gui::ReviewedPosition& position);
+    void addReviewedVariation(GameTab& tab, int node, const tempo::gui::ReviewedPosition& position);
+    /// Goes on when the last position of a review is done.
+    void checkReviewEnd(GameTab& tab);
+    /// Rates the shown move with what the analysis finds.
+    void rememberEvaluation(const EngineOutputLine& line);
     /// A review belongs to its moves. When they change, it goes.
     void dropOutdatedReview();
     void refreshReview();
@@ -174,6 +180,9 @@ private:
     quint64 tournamentId_ = 0;
     quint64 analysisSearchId_ = 0;
     bool analysisActive_ = false;
+    /// The position that the analysis looks at, and what it found there.
+    int analysedNode_ = 0;
+    ReviewedPosition newestEvaluation_;
     bool threatShown_ = false;
     bool resetSidePanelsOnShow_ = false;
     /// The user dragged the edge between the board and the panels, so their width stays as it is.
@@ -191,6 +200,8 @@ private:
     GameTabBar* tabBar_ = nullptr;
     BoardStage* boardStage_ = nullptr;
     BoardWidget* boardWidget_ = nullptr;
+    AnalysisPanel* analysisPanel_ = nullptr;
+    /// The next two are parts of the analysis panel.
     MoveListPanel* moveListPanel_ = nullptr;
     EngineOutputPanel* engineOutputPanel_ = nullptr;
     TournamentPanel* tournamentPanel_ = nullptr;

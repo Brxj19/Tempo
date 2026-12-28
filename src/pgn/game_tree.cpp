@@ -193,13 +193,20 @@ void GameTree::setComments(int id, std::vector<std::string> comments) {
     at(id).comments = std::move(comments);
 }
 
+void GameTree::setNags(int id, std::vector<int> nags) {
+    at(id).nags = std::move(nags);
+}
+
 void GameTree::addVariations(const ImportedVariation& mainline) {
     int parent = kStart;
+    at(kStart).comments = mainline.leadingComments;
     for (const ImportedMoveNode& move : mainline.moves) {
         for (const ImportedVariation& variation : move.variations) {
             addVariation(parent, variation);
         }
         parent = add(parent, move.move);
+        at(parent).nags = move.nags;
+        at(parent).comments = move.comments;
     }
 }
 
@@ -237,6 +244,19 @@ void GameTree::writeVariations(ImportedVariation& mainline) const {
         after.moves.push_back(exported(parent));
         exportAfter(parent, after.moves);
         mainline.moves.back().variations.push_back(std::move(after));
+    }
+}
+
+void GameTree::writeNotes(ImportedVariation& mainline) const {
+    const auto addComments = [](std::vector<std::string>& comments, const std::vector<std::string>& more) {
+        comments.insert(comments.end(), more.begin(), more.end());
+    };
+    int current = kStart;
+    addComments(mainline.leadingComments, node(current).comments);
+    for (ImportedMoveNode& move : mainline.moves) {
+        current = node(current).children.front();
+        move.nags = node(current).nags;
+        addComments(move.comments, node(current).comments);
     }
 }
 

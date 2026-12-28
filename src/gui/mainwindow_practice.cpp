@@ -7,6 +7,7 @@
 #include "gui/board/board_stage.hpp"
 #include "gui/board/board_widget.hpp"
 #include "gui/board/eval_bar.hpp"
+#include "gui/panels/analysis_panel.hpp"
 #include "gui/panels/engine_output_panel.hpp"
 #include "gui/panels/move_list_panel.hpp"
 #include "gui/review_worker.hpp"
@@ -71,7 +72,9 @@ void MainWindow::refreshPractice() {
     if (!tab_->practice.has_value()) {
         return;
     }
+    analysisPanel_->showTab(AnalysisPanel::Tab::Analysis);
     boardStage_->evalBar()->hide();
+    boardWidget_->setMoveRating(MoveRating::None);
     modeLabel_->setText("Practice");
     engineOutputPanel_->setAnalysisAvailable(false);
     engineOutputPanel_->setStatusMessage("The engine is quiet while you look for a better move.");

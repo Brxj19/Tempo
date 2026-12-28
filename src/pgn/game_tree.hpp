@@ -66,11 +66,14 @@ public:
     /// Makes the line through this node the game, to its end. The old moves stay as a variation.
     void makeGame(int id);
     void setComments(int id, std::vector<std::string> comments);
+    void setNags(int id, std::vector<int> nags);
 
-    /// Adds the variations of a file, whose main line is the game of this tree already.
+    /// Adds the variations, comments and marks of a file, whose main line is the game of this tree already.
     void addVariations(const ImportedVariation& mainline);
     /// Puts what was tried into a game with the same moves, in the place of the variations that it has.
     void writeVariations(ImportedVariation& mainline) const;
+    /// Adds the comments and marks of the game's own moves to those that they have in this game with the same moves.
+    void writeNotes(ImportedVariation& mainline) const;
 
 private:
     Node& at(int id);

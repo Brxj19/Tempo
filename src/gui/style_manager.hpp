@@ -256,6 +256,13 @@ QTabBar#game_tab_bar::tab:selected { background: @base; border-top-color: @accen
 QTabBar#game_tab_bar::tab:hover:!selected { color: @textPrimary; }
 QTabBar#game_tab_bar::close-button { image: url(:/ui/close-@theme.svg); border-radius: 3px; }
 QTabBar#game_tab_bar::close-button:hover { background: @border; }
+QTabBar#analysis_tabs { background: @base; }
+QTabBar#analysis_tabs::tab { padding: 8px 14px; border-bottom: 2px solid transparent; }
+QFrame#analysis_tabs_line { background: @border; border: none; }
+QTabBar#analysis_tabs::tab:selected { font-weight: 600; border-bottom-color: @accent; }
+QTabBar#analysis_tabs::tab:hover:!selected { color: @textPrimary; }
+QToolButton#navigation_button { background: @surface; border-color: @border; padding: 7px 9px; }
+QToolButton#navigation_button:hover { background: @raised; }
 QStatusBar { background: @base; border-top: 1px solid @border; color: @textSecondary; }
 QStatusBar::item { border: none; }
 QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; border: none; }
@@ -283,6 +290,8 @@ QLabel[tempoRole="warning"] { color: @warning; font-weight: 600; }
 QLabel[tempoRole="danger"] { color: @danger; font-weight: 600; }
 QLabel[tempoRole="success"] { color: @positive; font-weight: 600; }
 QFrame[tempoRole="panel"], QWidget[tempoRole="panel"] { background: @surface; border: 1px solid @border; border-radius: @radiuspx; }
+QFrame[tempoRole="card"] { background: @surface; border: 1px solid @border; border-radius: 8px; }
+QFrame[tempoRole="line"] { background: @border; border: none; }
 QToolTip { background: @surface; color: @textPrimary; border: 1px solid @border; padding: 4px; }
 )"), tokens, theme);
 }

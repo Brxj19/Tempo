@@ -91,6 +91,7 @@ endif()
 add_library(tempo_pgn STATIC
   src/pgn/drawing.cpp
   src/pgn/game_tree.cpp
+  src/pgn/note.cpp
   src/pgn/opening_names.cpp
   src/pgn/pgn.cpp
 )
@@ -127,6 +128,12 @@ add_library(tempo_gui_lib STATIC
   src/gui/mainwindow.cpp
   src/gui/game_review.cpp
   src/gui/game_review.hpp
+  src/gui/move_rating.cpp
+  src/gui/move_rating.hpp
+  src/gui/rating_icon.cpp
+  src/gui/rating_icon.hpp
+  src/gui/chess_text.cpp
+  src/gui/chess_text.hpp
   src/gui/mainwindow_pgn.cpp
   src/gui/mainwindow_practice.cpp
   src/gui/mainwindow_review.cpp
@@ -163,6 +170,10 @@ add_library(tempo_gui_lib STATIC
   src/gui/board/board_theme_registry.hpp
   src/gui/board/piece_set_registry.cpp
   src/gui/board/piece_set_registry.hpp
+  src/gui/panels/analysis_panel.cpp
+  src/gui/panels/analysis_panel.hpp
+  src/gui/panels/engine_lines.cpp
+  src/gui/panels/engine_lines.hpp
   src/gui/panels/engine_output_panel.cpp
   src/gui/panels/engine_output_panel.hpp
   src/gui/panels/eval_graph.cpp
@@ -177,6 +188,8 @@ add_library(tempo_gui_lib STATIC
   src/gui/panels/opening_label.hpp
   src/gui/panels/practice_card.cpp
   src/gui/panels/practice_card.hpp
+  src/gui/panels/review_panel.cpp
+  src/gui/panels/review_panel.hpp
   src/gui/panels/tournament_panel.cpp
   src/gui/panels/tournament_panel.hpp
   src/gui/dialogs/engine_manager_dialog.cpp

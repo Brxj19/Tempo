@@ -28,6 +28,10 @@ void AnalysisWorker::startAnalysis(const tempo::gui::AnalysisStartRequest& reque
     if (stoppedByError()) {
         return;
     }
+    const auto& options = engine_->advertisedOptions();
+    emit severalLinesPossible(std::any_of(options.begin(), options.end(), [](const auto& option) {
+        return option.name == "MultiPV";
+    }));
     engine_->setOption("MultiPV", std::to_string(multiPv_));
     for (const auto& [name, value] : definition_.storedOptionValues) {
         if (name != "MultiPV") {

@@ -20,6 +20,7 @@ public:
 
 signals:
     void positionReviewed(quint64 reviewId, int ply, const tempo::gui::ReviewedPosition& position);
+    void variationReviewed(quint64 reviewId, int node, const tempo::gui::ReviewedPosition& position);
     void failed(quint64 reviewId, const QString& message);
 
 public slots:

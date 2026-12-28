@@ -11,7 +11,6 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSettings>
-#include <QTableWidget>
 #include <QThread>
 #include <QTimer>
 #include <QToolButton>
@@ -25,6 +24,7 @@
 #include "engine/settings_store.hpp"
 #include "gui/analysis_text.hpp"
 #include "gui/analysis_worker.hpp"
+#include "gui/chess_text.hpp"
 #include "gui/game_review.hpp"
 #include "gui/game_worker.hpp"
 #include "gui/board/board_stage.hpp"
@@ -37,14 +37,19 @@
 #include "gui/engine_support.hpp"
 #include "gui/icons.hpp"
 #include "gui/mainwindow.hpp"
+#include "gui/move_rating.hpp"
+#include "gui/panels/analysis_panel.hpp"
+#include "gui/panels/engine_lines.hpp"
 #include "gui/panels/engine_output_panel.hpp"
 #include "gui/panels/eval_graph.hpp"
 #include "gui/panels/game_tab_bar.hpp"
 #include "gui/panels/move_list_panel.hpp"
 #include "gui/panels/move_text.hpp"
 #include "gui/panels/opening_label.hpp"
+#include "gui/panels/review_panel.hpp"
 #include "gui/panels/tournament_panel.hpp"
 #include "gui/practice.hpp"
+#include "gui/rating_icon.hpp"
 #include "gui/review_worker.hpp"
 #include "gui/sound_player.hpp"
 #include "gui/toggle_switch.hpp"
@@ -354,22 +359,22 @@ TEST(GuiMainWindow, TournamentPanelWaitsForATournament) {
     ASSERT_NE(stage, nullptr);
     // The panels stay narrow, and the board is as large as the height of the window allows, once it has settled.
     const auto boardWidth = [&] { return stage->board()->boardRect().width(); };
-    EXPECT_TRUE(QTest::qWaitFor([&] { return moves->width() >= 280 && moves->width() <= 340 && boardWidth() > 500; }, 2000))
+    EXPECT_TRUE(QTest::qWaitFor([&] { return moves->width() >= 340 && moves->width() <= 620 && boardWidth() > 500; }, 2000))
         << moves->width() << ", " << boardWidth();
     // Also after the window changed its size.
     window.resize(1600, 700);
-    EXPECT_TRUE(QTest::qWaitFor([&] { return stage->width() > 1200 && moves->width() == 340; }, 2000))
+    EXPECT_TRUE(QTest::qWaitFor([&] { return stage->width() > 950 && moves->width() == 620; }, 2000))
         << moves->width() << ", " << boardWidth();
     window.resize(960, 700);
-    EXPECT_TRUE(QTest::qWaitFor([&] { return stage->width() < 700 && boardWidth() > 440; }, 2000)) << boardWidth();
+    EXPECT_TRUE(QTest::qWaitFor([&] { return stage->width() < 700 && boardWidth() > 440 && moves->width() < 500; }, 2000)) << boardWidth();
 
     // A width that the user chose stays.
     QTest::qWait(20);
-    window.resizeDocks({moves}, {330}, Qt::Horizontal);
+    window.resizeDocks({moves}, {360}, Qt::Horizontal);
     QTest::qWait(20);
     window.resize(1400, 700);
     QTest::qWait(50);
-    EXPECT_EQ(moves->width(), 330);
+    EXPECT_EQ(moves->width(), 360);
 #else
     GTEST_SKIP() << "The window would read the settings of the person who runs the tests.";
 #endif
@@ -507,8 +512,8 @@ TEST(GuiAnalysisText, FinishedGamesAndPasses) {
     EXPECT_FALSE(passed->enPassantSquare().has_value());
 }
 
-// REQ-MATCH-01d, REQ-GUI-02d: the answer first, the numbers only on request.
-TEST(GuiEnginePanel, AnAnalysisAnswersInWordsAndKeepsItsNumbersBehindDetails) {
+// REQ-MATCH-01d, REQ-GUI-02d: the answer in words, with the lines and their scores below.
+TEST(GuiEnginePanel, AnAnalysisAnswersInWordsAndShowsItsLines) {
     tempo::gui::EngineOutputPanel panel;
     panel.resize(400, 320);
     panel.show();
@@ -520,48 +525,57 @@ TEST(GuiEnginePanel, AnAnalysisAnswersInWordsAndKeepsItsNumbersBehindDetails) {
         }
         return nullptr;
     };
-    QToolButton* details = nullptr;
+    const auto* answer = labelNamed("Who is better and what to play");
+    ASSERT_NE(answer, nullptr);
+    QToolButton* options = nullptr;
     for (QToolButton* button : panel.findChildren<QToolButton*>()) {
-        details = button->text() == "Details" ? button : details;
+        options = button->text() == "Options" ? button : options;
     }
-    ASSERT_NE(details, nullptr);
-    auto* table = panel.findChild<QTableWidget*>();
+    ASSERT_NE(options, nullptr);
+    const auto* engines = panel.findChild<QComboBox*>();
+    const auto* lines = panel.findChild<tempo::gui::EngineLines*>();
     auto* toggle = panel.findChild<tempo::gui::ToggleSwitch*>();
 
     panel.setAnalysisAvailable(true);
     EXPECT_TRUE(toggle->isVisible());
     EXPECT_FALSE(toggle->isChecked());
+    EXPECT_FALSE(lines->isVisible());
 
     const auto board = tempo::core::standardRules().initialBoard();
-    tempo::engine::SearchInfo info;
-    info.depth = 12;
-    info.score = SearchScore{SearchScoreKind::Centipawns, 54};
-    info.pv = {tempo::core::moveFromSan("Nf3", board).value()};
+    const auto line = [&](int rank, int score, const char* san) {
+        tempo::engine::SearchInfo info;
+        info.depth = 12;
+        info.multiPv = rank;
+        info.score = SearchScore{SearchScoreKind::Centipawns, score};
+        info.pv = {tempo::core::moveFromSan(san, board).value()};
+        return tempo::gui::makeEngineOutputLine("Thinker", true, board, info);
+    };
     panel.beginAnalysis({"Thinker"}, 0, 3);
     panel.setAnalysedPosition(board, false);
-    panel.updateLine(tempo::gui::makeEngineOutputLine("Thinker", true, board, info));
+    panel.updateLine(line(1, 54, "Nf3"));
+    panel.updateLine(line(2, 31, "e4"));
     EXPECT_TRUE(toggle->isChecked());
     EXPECT_EQ(labelNamed("Score")->text(), "+0.5");
-    EXPECT_EQ(labelNamed("Who is better")->text(), "White is slightly better.");
-    EXPECT_EQ(labelNamed("Best move")->text(), "Best move for White: Nf3");
-    EXPECT_FALSE(table->isVisible());
-
-    details->click();
-    EXPECT_TRUE(table->isVisible());
-    EXPECT_EQ(table->rowCount(), 1);
+    EXPECT_EQ(answer->text(), "White is slightly better. Best move for White: Nf3");
+    EXPECT_TRUE(lines->isVisible());
+    EXPECT_EQ(lines->plainText(), "+0.5  1. Nf3\n+0.3  1. e4");
+    EXPECT_FALSE(engines->isVisible());
+    options->click();
+    EXPECT_TRUE(engines->isVisible());
 
     // A threat is about another position, so the score of the real one stays.
     const auto passed = *tempo::gui::boardAfterPass(board);
+    tempo::engine::SearchInfo info;
     info.score = SearchScore{SearchScoreKind::Centipawns, 300};
     info.pv = {tempo::core::moveFromSan("e5", passed).value()};
     panel.setAnalysedPosition(passed, true);
     panel.updateLine(tempo::gui::makeEngineOutputLine("Thinker", true, passed, info));
     EXPECT_EQ(labelNamed("Score")->text(), "+0.5");
-    EXPECT_EQ(labelNamed("Best move")->text(), "Black would play e5");
+    EXPECT_EQ(answer->text(), "If it were Black's turn, Black would play e5.");
 
     panel.endAnalysis();
     EXPECT_FALSE(toggle->isChecked());
-    EXPECT_FALSE(table->isVisible());
+    EXPECT_FALSE(engines->isVisible());
 }
 
 // REQ-MATCH-01d: the engine's arrow survives a click, which clears the user's own, and goes with the position.
@@ -647,41 +661,42 @@ ReviewedGame reviewedGame(const std::vector<const char*>& sans, const std::vecto
     for (std::size_t ply = 0; ply < scores.size(); ++ply) {
         game.review.setPosition(static_cast<int>(ply), {
             {SearchScoreKind::Centipawns, scores[ply]},
-            {tempo::core::moveFromSan(best[ply], game.review.boards()[ply]).value()}});
+            {tempo::core::moveFromSan(best[ply], game.review.boards()[ply]).value()},
+            {}});
     }
     return game;
 }
 
 // REQ-GUI-02e: a move is judged by the winning chances that it gives away.
 TEST(GuiReview, MovesAreJudgedByLostWinningChances) {
-    using tempo::gui::MoveVerdict;
+    using tempo::gui::MoveRating;
     auto game = reviewedGame(
         {"e4", "f6", "d4", "g5"}, {30, 30, 150, 160, 900}, {"e4", "e5", "d4", "e6", "Qh5"});
     EXPECT_TRUE(game.review.isComplete());
-    EXPECT_EQ(game.review.verdict(1), MoveVerdict::Fine);
-    EXPECT_EQ(game.review.verdict(2), MoveVerdict::Mistake);
-    EXPECT_EQ(game.review.verdict(3), MoveVerdict::Fine);
-    EXPECT_EQ(game.review.verdict(4), MoveVerdict::Blunder);
+    EXPECT_EQ(game.review.rating(1), MoveRating::Book);
+    EXPECT_EQ(game.review.rating(2), MoveRating::Mistake);
+    EXPECT_EQ(game.review.rating(3), MoveRating::Book);
+    EXPECT_EQ(game.review.rating(4), MoveRating::Blunder);
     EXPECT_EQ(game.review.note(2), "Mistake. e5 was best.");
     EXPECT_EQ(game.review.betterLine(2), "1... e5");
     EXPECT_TRUE(game.review.note(1).isEmpty());
 
     const auto white = game.review.player(Color::White);
     const auto black = game.review.player(Color::Black);
-    EXPECT_EQ(black.mistakes, 1);
-    EXPECT_EQ(black.blunders, 1);
+    EXPECT_EQ(black.count(MoveRating::Mistake), 1);
+    EXPECT_EQ(black.count(MoveRating::Blunder), 1);
     EXPECT_NEAR(*white.accuracy, 100.0, 0.1);
     EXPECT_LT(*black.accuracy, 60.0);
 
     // The same three pawns hardly matter when one side wins anyway.
     game = reviewedGame({"e4", "f6"}, {900, 900, 1200}, {"e4", "e5", "d4"});
-    EXPECT_EQ(game.review.verdict(2), MoveVerdict::Fine);
+    EXPECT_FALSE(tempo::gui::isBad(game.review.rating(2)));
 
     // Nothing is said about a move until both of its positions are known.
     game = reviewedGame({"e4", "f6"}, {30, 30}, {"e4", "e5"});
-    EXPECT_EQ(game.review.verdict(2), MoveVerdict::Fine);
+    EXPECT_EQ(game.review.rating(2), MoveRating::None);
     EXPECT_FALSE(game.review.player(Color::Black).accuracy.has_value());
-    EXPECT_EQ(tempo::gui::GameReview().verdict(1), MoveVerdict::Fine);
+    EXPECT_EQ(tempo::gui::GameReview().rating(1), MoveRating::None);
 }
 
 // REQ-GUI-02a, REQ-GUI-02e
@@ -697,10 +712,10 @@ TEST(GuiReview, TheMoveListHasNotesThatDoNotDisturbTheMoves) {
     auto* text = panel.findChild<tempo::gui::MoveText*>();
     tempo::pgn::GameTree tree;
     tree.setGame(tempo::core::standardRules().initialBoard(), game.records);
-    panel.setGame(tree, tree.kStart, {}, false, true);
+    panel.setGame(tree, tree.kStart, {}, {}, true);
     EXPECT_EQ(text->plainText(), "1. e4 f6 2. d4 g5");
 
-    panel.setGame(tree, tree.gameNode(2), game.review, false, false);
+    panel.setGame(tree, tree.gameNode(2), game.review, {}, false);
     const QStringList lines = text->plainText().split('\n');
     ASSERT_EQ(lines.size(), 4);
     EXPECT_EQ(lines[0], "1. e4 f6?");
@@ -734,13 +749,13 @@ TEST(GuiMoveText, ShowsVariationsWhereTheyBelong) {
     panel.resize(300, 500);
     panel.show();
     auto* text = panel.findChild<tempo::gui::MoveText*>();
-    panel.setGame(tree, tree.lastGameNode(), {}, false, false);
+    panel.setGame(tree, tree.lastGameNode(), {}, {}, false);
     EXPECT_EQ(text->plainText(), "1. e4 e5\n1... c5 2. Nf3 (2. Nc3) 2... d6\n2. Nf3\n2... Nc6");
     EXPECT_TRUE(text->backRect().isEmpty());
 
     bool back = false;
     QObject::connect(&panel, &tempo::gui::MoveListPanel::backToGameRequested, &panel, [&] { back = true; });
-    panel.setGame(tree, nf3, {}, false, false);
+    panel.setGame(tree, nf3, {}, {}, false);
     QTest::mouseClick(text->viewport(), Qt::LeftButton, Qt::NoModifier, text->backRect().center());
     EXPECT_TRUE(back);
     // The text stays inside the narrow panel.
@@ -748,6 +763,124 @@ TEST(GuiMoveText, ShowsVariationsWhereTheyBelong) {
         EXPECT_FALSE(text->moveRect(node).isEmpty()) << node;
         EXPECT_LE(text->moveRect(node).right(), text->viewport()->width()) << node;
     }
+}
+
+/// The rating of a move, with the scores for White before and after it and after the second best move.
+tempo::gui::MoveRating ratingOf(
+    const char* fen, const char* san, const char* best, int before, int after, std::optional<int> second = {}) {
+    const auto board = boardFrom(fen);
+    const auto points = [](int value) { return SearchScore{SearchScoreKind::Centipawns, value}; };
+    tempo::gui::ReviewedPosition first{points(before), {tempo::core::moveFromSan(best, board).value()}, {}};
+    if (second.has_value()) {
+        first.secondForWhite = points(*second);
+    }
+    return tempo::gui::rateMove(
+        {board, tempo::core::moveFromSan(san, board).value(), first, {points(after), {}, {}}, nullptr, {}});
+}
+
+// REQ-GUI-02e: every move gets one of ten ratings.
+TEST(GuiRating, EveryKindOfMove) {
+    using tempo::gui::MoveRating;
+    const char* const quiet = "4k3/pp3ppp/8/8/8/8/PP3PPP/R3K3 w - - 0 1";
+    EXPECT_EQ(ratingOf(quiet, "Rd1", "Rd1", 20, 20), MoveRating::Best);
+    EXPECT_EQ(ratingOf(quiet, "Rd1", "Rd1", 20, 20, 10), MoveRating::Best);
+    EXPECT_EQ(ratingOf(quiet, "Rd1", "Rd1", 20, 20, -200), MoveRating::Great);
+    EXPECT_EQ(ratingOf(quiet, "Rc1", "Rd1", 20, 10), MoveRating::Excellent);
+    EXPECT_EQ(ratingOf(quiet, "Rc1", "Rd1", 20, -20), MoveRating::Good);
+    EXPECT_EQ(ratingOf(quiet, "Rc1", "Rd1", 20, -60), MoveRating::Inaccuracy);
+    EXPECT_EQ(ratingOf(quiet, "Rc1", "Rd1", 20, -110), MoveRating::Mistake);
+    EXPECT_EQ(ratingOf(quiet, "Rc1", "Rd1", 20, -300), MoveRating::Blunder);
+    EXPECT_EQ(ratingOf("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", "Nf3", "e4", 30, 25), MoveRating::Book);
+    // The only legal move, however bad the position gets.
+    EXPECT_EQ(ratingOf("7k/8/8/8/8/8/6r1/7K w - - 0 1", "Kxg2", "Kxg2", 0, -900), MoveRating::Forced);
+}
+
+// REQ-GUI-02e
+TEST(GuiRating, ASacrificeIsARealOne) {
+    using tempo::gui::MoveRating;
+    // The queen sacrifice at the end of Morphy's opera game, and a simple exchange of queens.
+    const char* const opera = "4kb1r/p2n1ppp/4q3/4p1B1/4P3/1Q6/PPP2PPP/2KR4 w k - 1 16";
+    EXPECT_EQ(ratingOf(opera, "Qb8+", "Qb8+", 300, 300, 250), MoveRating::Brilliant);
+    EXPECT_EQ(ratingOf(opera, "Qxe6+", "Qxe6+", 100, 100, 90), MoveRating::Best);
+    // It is nothing special in a game that is won anyway, and a bad sacrifice is only a bad move.
+    EXPECT_NE(ratingOf(opera, "Qb8+", "Qb8+", 1200, 1200, 1100), MoveRating::Brilliant);
+    EXPECT_EQ(ratingOf(opera, "Qb8+", "Qxe6+", 100, -500), MoveRating::Blunder);
+
+    const auto board = boardFrom("4k3/pp3ppp/8/3p4/8/2N5/PP3PPP/4K3 w - - 0 1");
+    const auto offers = [&](const char* san) {
+        return tempo::gui::isSacrifice(board, tempo::core::moveFromSan(san, board).value());
+    };
+    EXPECT_TRUE(offers("Ne4"));
+    EXPECT_FALSE(offers("Nxd5"));
+    EXPECT_FALSE(offers("Kd2"));
+}
+
+// REQ-GUI-02e, REQ-PGN-01c: the marks of a PGN file.
+TEST(GuiRating, MarksHaveTheNumbersOfPgnFiles) {
+    using tempo::gui::MoveRating;
+    for (const MoveRating mark : tempo::gui::kUserMarks) {
+        EXPECT_EQ(tempo::gui::ratingFromNag(tempo::gui::nagFor(mark)), mark);
+        EXPECT_FALSE(tempo::gui::ratingPixmap(mark, 20, 2.0).isNull());
+    }
+    EXPECT_EQ(tempo::gui::nagFor(MoveRating::Blunder), 4);
+    EXPECT_EQ(tempo::gui::ratingFromNag(14), MoveRating::None);
+}
+
+// REQ-GUI-02e: the numbers of a side lead to its moves.
+TEST(GuiReview, TheReviewTabCountsTheMoves) {
+    using tempo::gui::MoveRating;
+    const auto game = reviewedGame({"e4", "f6", "d4", "g5"}, {30, 30, 150, 160, 900}, {"e4", "e5", "d4", "e6", "Qh5"});
+    tempo::gui::ReviewPanel panel;
+    panel.resize(420, 640);
+    panel.setPlayers("Anna", "Ben");
+    panel.setReview(game.review, {}, false);
+    panel.show();
+    EXPECT_EQ(panel.countText(Color::White, MoveRating::Book), "2");
+    EXPECT_EQ(panel.countText(Color::Black, MoveRating::Mistake), "1");
+    EXPECT_EQ(panel.countText(Color::Black, MoveRating::Blunder), "1");
+    EXPECT_EQ(panel.countText(Color::White, MoveRating::Blunder), "0");
+
+    int shown = -1;
+    QObject::connect(&panel, &tempo::gui::ReviewPanel::plySelected, &panel, [&](int ply) {
+        shown = ply;
+        panel.setCurrentPly(ply);
+    });
+    const auto click = [&](const QString& name) {
+        for (QToolButton* button : panel.findChildren<QToolButton*>()) {
+            if (button->accessibleName().contains(name)) {
+                button->click();
+                return;
+            }
+        }
+        ADD_FAILURE() << name.toStdString();
+    };
+    click("Book moves of White");
+    EXPECT_EQ(shown, 1);
+    click("Book moves of White");
+    EXPECT_EQ(shown, 3);
+    click("Book moves of White");
+    EXPECT_EQ(shown, 1);
+}
+
+// REQ-GUI-02a: letters become small pieces, and only where they mean pieces.
+TEST(GuiChessText, PiecesAreDrawn) {
+    const QFont font;
+    EXPECT_NE(tempo::gui::chessTextWidth(font, "Nxe5"), QFontMetricsF(font).horizontalAdvance("Nxe5"));
+    EXPECT_NEAR(tempo::gui::chessTextWidth(font, "Notes"), QFontMetricsF(font).horizontalAdvance("Notes"), 0.5);
+    EXPECT_GT(tempo::gui::wrappedChessText(font, "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5", 90).size(), 1);
+    EXPECT_LE(tempo::gui::chessTextWidth(font, tempo::gui::elidedChessText(font, "1. e4 e5 2. Nf3 Nc6", 70)), 70);
+}
+
+// REQ-GUI-02e: the score is a number too, always the advantage of the better side.
+TEST(GuiEvalBar, ShowsTheSizeOfTheAdvantage) {
+    tempo::gui::EvalBar bar;
+    EXPECT_EQ(bar.text(), "");
+    bar.setScore({SearchScoreKind::Centipawns, -131});
+    EXPECT_EQ(bar.text(), "1.3");
+    bar.setScore({SearchScoreKind::Mate, 4});
+    EXPECT_EQ(bar.text(), "M4");
+    bar.clearScore();
+    EXPECT_EQ(bar.text(), "");
 }
 
 // REQ-GUI-02e: the player finds the better moves, with the engine as the judge.
@@ -811,7 +944,7 @@ TEST(GuiReviewWorker, ChecksEveryPositionAndCanBeStopped) {
     QObject::connect(thread.worker, &tempo::gui::ReviewWorker::failed, &receiver,
         [&](quint64, const QString& message) { problem = message; });
     const auto start = [&](const tempo::engine::EngineDefinition& engine) {
-        tempo::gui::ReviewRequest request{thread.worker->beginNext(), engine, game.review, {}};
+        tempo::gui::ReviewRequest request{thread.worker->beginNext(), engine, game.review, {}, {}};
         QMetaObject::invokeMethod(
             thread.worker, "review", Qt::QueuedConnection, Q_ARG(tempo::gui::ReviewRequest, request));
     };

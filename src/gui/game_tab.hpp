@@ -10,6 +10,7 @@
 
 #include "core/board.hpp"
 #include "gui/game_review.hpp"
+#include "gui/panels/review_panel.hpp"
 #include "gui/practice.hpp"
 #include "gui/types.hpp"
 #include "pgn/game_tree.hpp"
@@ -48,6 +49,16 @@ struct GameTab {
     GameReview review;
     quint64 reviewId = 0;
     bool reviewRunning = false;
+    /// Moves outside the game that the review still has to look at.
+    int variationsToReview = 0;
+    int variationsReviewed = 0;
+    /// What an engine said about positions that no review covers: variations, and moves seen with the analysis on.
+    struct Evaluation {
+        std::uint64_t zobrist = 0;
+        ReviewedPosition position;
+        MoveRating rating = MoveRating::None;
+    };
+    std::map<int, Evaluation> evaluations;
     std::optional<Practice> practice;
     bool flippedBeforePractice = false;
 
@@ -66,6 +77,15 @@ struct GameTab {
     ReviewWorker* reviewWorker = nullptr;
 
     void syncTree();
+    void setEvaluation(int evaluated, const ReviewedPosition& position);
+    [[nodiscard]] const ReviewedPosition* evaluationAt(int evaluated) const;
+    /// The engine's rating of the move that leads to this position.
+    [[nodiscard]] MoveRating ratingAt(int rated) const;
+    /// The mark that the user gave this move, or else the engine's rating.
+    [[nodiscard]] MoveRating shownRatingAt(int rated) const;
+    /// The ratings that don't come from the review of the game.
+    [[nodiscard]] std::map<int, MoveRating> ratings() const;
+    [[nodiscard]] ReviewProgress reviewProgress() const;
     /// The last position of the game is shown.
     [[nodiscard]] bool atGameEnd() const;
     /// The moves are a record of a game that was played, so new ones are variations of it.

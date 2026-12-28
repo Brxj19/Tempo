@@ -1,6 +1,7 @@
 #include "gui/panels/move_text.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 #include <QFontMetrics>
 #include <QHelpEvent>
@@ -10,7 +11,8 @@
 #include <QToolTip>
 
 #include "gui/analysis_text.hpp"
-#include "gui/panels/eval_graph.hpp"
+#include "gui/chess_text.hpp"
+#include "gui/rating_icon.hpp"
 #include "gui/style_manager.hpp"
 
 namespace tempo::gui {
@@ -22,6 +24,7 @@ constexpr int kLinePadding = 4;
 constexpr int kBoxGap = 5;
 constexpr int kBoxPadding = 8;
 constexpr int kBarWidth = 3;
+constexpr int kIconGap = 4;
 
 const QString kBackText = QStringLiteral("Back to the game");
 const QString kDots = QStringLiteral("\u22ef");
@@ -56,7 +59,7 @@ QString MoveText::plainText() const {
         for (const MoveToken& token : block.tokens) {
             // Brackets stand close to the moves inside them.
             const bool close = line.isEmpty() || line.endsWith('(') || token.text == QLatin1String(")");
-            line += (close ? QString() : QStringLiteral(" ")) + token.text.trimmed();
+            line += (close ? QString() : QStringLiteral(" ")) + token.text.trimmed() + ratingMark(token.rating);
         }
         lines.push_back(line);
     }
@@ -108,8 +111,13 @@ QFont MoveText::fontOf(const MoveBlock& block, const MoveToken& token) const {
     return chosen;
 }
 
+int MoveText::iconSide() const {
+    return fontMetrics().height() * 9 / 10;
+}
+
 void MoveText::layOut() {
     pieces_.clear();
+    lines_.clear();
     boxes_.clear();
     const int lineHeight = fontMetrics().height() + 2 * kLinePadding;
     const int space = fontMetrics().horizontalAdvance(' ');
@@ -124,12 +132,22 @@ void MoveText::layOut() {
         if (boxed) {
             y += kLinePadding;
         }
-        if (block.kind == MoveBlock::Kind::Note) {
-            const int height = static_cast<int>(block.tokens.size()) * fontMetrics().height() + kLinePadding;
-            const QRect area(kMargin, top, width - 2 * kMargin, height + kLinePadding);
+        if (block.kind == MoveBlock::Kind::Note || block.kind == MoveBlock::Kind::Comment) {
+            const bool note = block.kind == MoveBlock::Kind::Note;
+            const int textLeft = left + (note ? iconSide() + 6 : 0);
+            for (std::size_t at = 0; at < block.tokens.size(); ++at) {
+                QFont chosen = font();
+                chosen.setWeight(note && at == 0 ? QFont::DemiBold : QFont::Normal);
+                for (const QString& words : wrappedChessText(chosen, block.tokens[at].text, right - textLeft)) {
+                    lines_.push_back({{textLeft, y, right - textLeft, fontMetrics().height() + 2}, words, note && at == 0});
+                    y += fontMetrics().height() + 2;
+                }
+            }
+            y += kLinePadding;
+            const QRect area(kMargin, top, width - 2 * kMargin, y - top);
             boxes_.push_back({area, index});
             pieces_.push_back({Part::Note, area, index, 0});
-            y = area.bottom() + 1 + kBoxGap;
+            y += kBoxGap;
             continue;
         }
         if (block.active) {
@@ -146,8 +164,9 @@ void MoveText::layOut() {
             std::size_t last = token;
             const auto widthOf = [&](std::size_t at) {
                 const MoveToken& part = block.tokens[at];
-                const int text = QFontMetrics(fontOf(block, part)).horizontalAdvance(part.text);
-                return text + (part.node >= 0 ? 2 * kMovePadding : 0);
+                const int text = static_cast<int>(std::ceil(chessTextWidth(fontOf(block, part), part.text)));
+                const int icon = part.rating != MoveRating::None ? iconSide() + kIconGap : 0;
+                return text + icon + (part.node >= 0 ? 2 * kMovePadding : 0);
             };
             int together = widthOf(token);
             while (block.tokens[last].node < 0 && last + 1U < block.tokens.size()) {
@@ -162,10 +181,10 @@ void MoveText::layOut() {
             }
             for (; token <= last; ++token) {
                 const int wide = widthOf(token);
-                if (block.tokens[token].text == QLatin1String(")")) {
-                    x -= kMovePadding;
-                }
                 const Part part = block.tokens[token].node >= 0 ? Part::Move : Part::Word;
+                if (block.tokens[token].text == QLatin1String(")")) {
+                    x -= kMovePadding - 2;
+                }
                 pieces_.push_back({part, {x, y, wide, lineHeight}, index, token});
                 x += wide;
             }
@@ -209,27 +228,28 @@ void MoveText::paintEvent(QPaintEvent* event) {
             continue;
         }
         const MoveBlock& block = blocks_[box.block];
-        const bool note = block.kind == MoveBlock::Kind::Note;
+        const bool note = block.kind == MoveBlock::Kind::Note || block.kind == MoveBlock::Kind::Comment;
         QColor bar = block.active ? tokens.accent : tokens.border;
-        if (note) {
-            bar = verdictColor(block.tokens.front().verdict);
-        } else {
+        if (block.kind == MoveBlock::Kind::Note) {
+            drawRatingIcon(painter,
+                QRectF(box.area.left() + kBarWidth + kBoxPadding, box.area.top() + kLinePadding, iconSide(), iconSide()),
+                block.tokens.front().rating);
+        } else if (!note) {
             QColor fill = block.active ? tokens.accent : tokens.textSecondary;
             fill.setAlpha(block.active ? 34 : 18);
             painter.fillRect(box.area, fill);
         }
-        painter.fillRect(QRect(box.area.topLeft(), QSize(kBarWidth, box.area.height())), bar);
-        if (!note) {
-            continue;
+        if (block.kind != MoveBlock::Kind::Note) {
+            painter.fillRect(QRect(box.area.topLeft(), QSize(kBarWidth, box.area.height())), bar);
         }
-        painter.setPen(bar);
-        painter.setFont(font());
-        QRect line(box.area.left() + kBarWidth + kBoxPadding, box.area.top() + kLinePadding,
-            box.area.width() - kBarWidth - kBoxPadding, fontMetrics().height());
-        for (const MoveToken& token : block.tokens) {
-            painter.drawText(line, Qt::AlignLeft | Qt::AlignVCenter,
-                fontMetrics().elidedText(token.text, Qt::ElideRight, line.width()));
-            line.translate(0, line.height());
+    }
+    for (const Line& line : lines_) {
+        if (line.area.intersects(visible)) {
+            QFont chosen = font();
+            chosen.setWeight(line.strong ? QFont::DemiBold : QFont::Normal);
+            painter.setFont(chosen);
+            painter.setPen(line.strong ? tokens.textPrimary : tokens.textSecondary);
+            drawChessText(painter, line.area, line.text);
         }
     }
 
@@ -252,20 +272,26 @@ void MoveText::paintEvent(QPaintEvent* event) {
         const bool inGame = blocks_[piece.block].kind == MoveBlock::Kind::Game;
         if (current || (hovered && token.node >= 0)) {
             QColor fill = tokens.accent;
-            fill.setAlpha(current ? 255 : 50);
+            fill.setAlpha(current ? 110 : 45);
             painter.setPen(Qt::NoPen);
             painter.setBrush(fill);
             painter.drawRoundedRect(piece.area.adjusted(0, 1, 0, -1), tokens.radiusSmall, tokens.radiusSmall);
         }
         QColor ink = token.node < 0 ? tokens.textMuted : inGame ? tokens.textPrimary : tokens.textSecondary;
+        if (token.rating == MoveRating::Brilliant || token.rating == MoveRating::Great || isBad(token.rating)) {
+            ink = ratingTextColor(token.rating);
+        }
         if (current) {
-            ink = Qt::white;
-        } else if (token.verdict != MoveVerdict::Fine) {
-            ink = verdictColor(token.verdict);
+            ink = tokens.textPrimary;
         }
         painter.setPen(ink);
         painter.setFont(fontOf(blocks_[piece.block], token));
-        painter.drawText(piece.area, token.node >= 0 ? Qt::AlignCenter : Qt::AlignLeft | Qt::AlignVCenter, token.text);
+        const int padding = token.node >= 0 ? kMovePadding : 0;
+        const double wide = drawChessText(painter, piece.area.adjusted(padding, 0, 0, 0), token.text);
+        const double side = iconSide();
+        drawRatingIcon(painter,
+            QRectF(piece.area.left() + padding + wide + kIconGap, piece.area.center().y() - side / 2.0 + 0.5, side, side),
+            token.rating);
     }
 }
 
@@ -298,7 +324,11 @@ void MoveText::mousePressEvent(QMouseEvent* event) {
         emit moveClicked(tokenOf(*piece).node);
         break;
     case Part::Note:
-        emit noteClicked(blocks_[piece->block].notePly);
+        if (blocks_[piece->block].kind == MoveBlock::Kind::Comment) {
+            emit moveClicked(blocks_[piece->block].commentNode);
+        } else {
+            emit noteClicked(blocks_[piece->block].notePly);
+        }
         break;
     case Part::Back:
         emit backClicked();
@@ -339,7 +369,8 @@ bool MoveText::viewportEvent(QEvent* event) {
         QString text;
         if (piece != nullptr) {
             text = piece->part == Part::Move ? tokenOf(*piece).toolTip
-                : piece->part == Part::Note ? QStringLiteral("Show the position before this move and what was better")
+                : piece->part == Part::Note && blocks_[piece->block].kind == MoveBlock::Kind::Note
+                    ? QStringLiteral("Show the position before this move and what was better")
                 : piece->part == Part::Menu ? QStringLiteral("More for this variation")
                                             : QString();
         }

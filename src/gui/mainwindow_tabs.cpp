@@ -203,6 +203,13 @@ ReviewWorker& MainWindow::reviewWorkerOf(GameTab& tab) {
                 addReviewedPosition(*sender, ply, position);
             }
         }, Qt::QueuedConnection);
+    connect(tab.reviewWorker, &ReviewWorker::variationReviewed, this,
+        [this, id](quint64 reviewId, int node, const ReviewedPosition& position) {
+            GameTab* sender = findTab(id);
+            if (sender != nullptr && reviewId == sender->reviewId) {
+                addReviewedVariation(*sender, node, position);
+            }
+        }, Qt::QueuedConnection);
     connect(tab.reviewWorker, &ReviewWorker::failed, this, [this, id](quint64 reviewId, const QString& message) {
         GameTab* sender = findTab(id);
         if (sender == nullptr || reviewId != sender->reviewId) {

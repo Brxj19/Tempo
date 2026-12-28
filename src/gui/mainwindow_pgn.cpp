@@ -182,6 +182,12 @@ std::string MainWindow::currentGameAsPgn() const {
             });
         if (unchanged) {
             tempo::pgn::ImportedGame game = *tab_->importedGame;
+            // The tree has all comments of the file, with what the user changed since.
+            game.mainline.leadingComments.clear();
+            for (tempo::pgn::ImportedMoveNode& move : game.mainline.moves) {
+                move.comments.clear();
+            }
+            tree.writeNotes(game.mainline);
             tempo::pgn::setDrawings(game, drawings);
             tree.writeVariations(game.mainline);
             return tempo::pgn::write(game);
@@ -206,6 +212,8 @@ std::string MainWindow::currentGameAsPgn() const {
             moves,
             drawings},
         options);
+    tree.writeNotes(game.mainline);
+    tempo::pgn::setDrawings(game, drawings);
     tree.writeVariations(game.mainline);
     return tempo::pgn::write(game);
 }

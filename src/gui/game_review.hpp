@@ -1,38 +1,24 @@
 #pragma once
 
 #include <array>
-#include <cstdint>
 #include <optional>
 #include <vector>
 
 #include <QString>
 
 #include "core/board.hpp"
-#include "engine/engine.hpp"
+#include "gui/move_rating.hpp"
 
 namespace tempo::gui {
 
-enum class MoveVerdict : std::uint8_t {
-    Fine,
-    Inaccuracy,
-    Mistake,
-    Blunder
-};
-
-/// What the engine says about one position of a game.
-struct ReviewedPosition {
-    tempo::engine::SearchScore scoreForWhite;
-    /// Empty when the game ended here.
-    std::vector<tempo::core::Move> bestLine;
-};
-
 /// How one side played.
 struct PlayerReview {
-    int inaccuracies = 0;
-    int mistakes = 0;
-    int blunders = 0;
-    /// From 0 to 100. Not there for a side that has not moved.
+    /// The number of moves with each rating.
+    std::array<int, static_cast<std::size_t>(MoveRating::Interesting) + 1U> counts{};
+    /// From 0 to 100. Not there for a side that has not moved. Forced moves say nothing about the player.
     std::optional<double> accuracy;
+
+    [[nodiscard]] int count(MoveRating rating) const { return counts[static_cast<std::size_t>(rating)]; }
 };
 
 /// A game with the engine's view of each position. Positions that are not checked yet are empty.
@@ -51,31 +37,24 @@ public:
     [[nodiscard]] int checkedPositions() const;
     [[nodiscard]] bool isComplete() const;
 
-    /// The verdict on the move that leads to this position. It looks at the winning chances that the
+    /// The rating of the move that leads to this position. It looks at the winning chances that the
     /// move gave away, because a pawn matters in an equal game and hardly when one side wins anyway.
-    [[nodiscard]] MoveVerdict verdict(int ply) const;
-    /// "Mistake. Nd3 was best.", or nothing for a fine move.
+    [[nodiscard]] MoveRating rating(int ply) const;
+    /// "Mistake. Nd3 was best.", or nothing for a move that was not bad.
     [[nodiscard]] QString note(int ply) const;
     /// The better line that belongs to the note.
     [[nodiscard]] QString betterLine(int ply) const;
     [[nodiscard]] PlayerReview player(tempo::core::Color color) const;
 
 private:
-    /// Winning chances that the move cost its player, from 0 to 1.
-    [[nodiscard]] std::optional<double> lostChances(int ply) const;
+    /// The move that leads to this position, once both of its positions are known.
+    [[nodiscard]] std::optional<MoveToRate> played(int ply) const;
+    void rate(int ply);
 
     std::vector<tempo::core::Board> boards_;
     std::vector<tempo::core::Move> moves_;
     std::vector<std::optional<ReviewedPosition>> positions_;
+    std::vector<MoveRating> ratings_;
 };
-
-/// The verdict on a move that changed the score from the first to the second.
-[[nodiscard]] MoveVerdict verdictFor(
-    const tempo::engine::SearchScore& before,
-    const tempo::engine::SearchScore& after,
-    tempo::core::Color mover);
-
-/// "?!", "?" or "??".
-[[nodiscard]] QString verdictMark(MoveVerdict verdict);
 
 }  // namespace tempo::gui

@@ -22,8 +22,8 @@ void ToggleSwitch::paintEvent(QPaintEvent*) {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
     const QRectF track = QRectF(rect()).adjusted(1.5, 1.5, -1.5, -1.5);
-    painter.setPen(QPen(hasFocus() ? tokens.accent : isChecked() ? tokens.positive : tokens.textMuted, 1.5));
-    painter.setBrush(isChecked() ? tokens.positive : tokens.surfaceRaised);
+    painter.setPen(QPen(hasFocus() ? tokens.accent : isChecked() ? tokens.accent : tokens.textMuted, 1.5));
+    painter.setBrush(isChecked() ? tokens.accent : tokens.surfaceRaised);
     painter.drawRoundedRect(track, track.height() / 2, track.height() / 2);
 
     const double side = track.height() - 6;
