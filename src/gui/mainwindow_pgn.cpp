@@ -111,6 +111,16 @@ void MainWindow::showImportedGame(const tempo::pgn::ImportedGame& game) {
     latestGameState_.interactive = snapshot.board.result() == tempo::core::GameResult::Ongoing;
     lastObservedMoveCount_ = static_cast<int>(snapshot.moves.size());
     importedGame_ = game;
+    tempo::core::Board board = game.initialBoard;
+    const std::vector<std::vector<tempo::pgn::Drawing>> drawings = tempo::pgn::drawingsOf(game);
+    for (std::size_t ply = 0; ply < drawings.size(); ++ply) {
+        if (ply > 0) {
+            board.makeMove(game.mainline.moves[ply - 1].move);
+        }
+        if (!drawings[ply].empty()) {
+            drawings_[{static_cast<int>(ply), board.zobrist()}] = drawings[ply];
+        }
+    }
     refreshView();
     updateStatus("Game opened. Use the arrow keys to go through the moves.");
 }
@@ -145,6 +155,10 @@ std::string MainWindow::currentGameAsPgn() const {
     tempo::pgn::WriteOptions options;
     options.includeAnnotations = true;
     options.includeTimeAnnotations = false;
+    std::vector<std::vector<tempo::pgn::Drawing>> drawings;
+    for (int ply = 0; ply <= static_cast<int>(moves.size()); ++ply) {
+        drawings.push_back(drawingsAt(ply));
+    }
     if (importedGame_.has_value()) {
         const auto& original = importedGame_->mainline.moves;
         const bool unchanged = std::equal(
@@ -153,7 +167,9 @@ std::string MainWindow::currentGameAsPgn() const {
                 return record.move == node.move;
             });
         if (unchanged) {
-            return tempo::pgn::write(*importedGame_);
+            tempo::pgn::ImportedGame game = *importedGame_;
+            tempo::pgn::setDrawings(game, drawings);
+            return tempo::pgn::write(game);
         }
         const auto keep = [&](const char* tag, std::string& option) {
             const std::string value = tagValue(*importedGame_, tag);
@@ -172,7 +188,8 @@ std::string MainWindow::currentGameAsPgn() const {
             currentRequest_.timeControl,
             currentRequest_.startPosition,
             latestGameState_.snapshot.result,
-            moves},
+            moves,
+            drawings},
         options);
 }
 

@@ -8,6 +8,7 @@
 #include "core/board.hpp"
 #include "core/expected.hpp"
 #include "match/game.hpp"
+#include "pgn/drawing.hpp"
 #include "pgn/reader.hpp"
 
 namespace tempo::pgn {
@@ -29,6 +30,8 @@ struct GameRecord {
     tempo::match::StartPosition startPosition;
     tempo::match::GameResult result;
     std::vector<tempo::match::MoveRecord> moves;
+    /// What was drawn on the board: first for the start position, then after each move.
+    std::vector<std::vector<Drawing>> drawings;
 };
 
 struct ImportedVariation;
@@ -79,6 +82,10 @@ struct PgnFile {
 [[nodiscard]] std::string write(const tempo::match::Game& game, const WriteOptions& options = {});
 [[nodiscard]] std::string write(const GameRecord& game, const WriteOptions& options = {});
 [[nodiscard]] std::string write(const ImportedGame& game);
+/// The drawings of the main line: first of the start position, then after each move.
+[[nodiscard]] std::vector<std::vector<Drawing>> drawingsOf(const ImportedGame& game);
+/// Puts these in the place of the drawings that the game has. The words of its comments stay.
+void setDrawings(ImportedGame& game, const std::vector<std::vector<Drawing>>& drawings);
 [[nodiscard]] PgnFile readFile(std::string_view text);
 /// Like readFile(), but one game with a problem is an error for all of them.
 [[nodiscard]] tempo::core::Expected<std::vector<ImportedGame>, PgnError> parse(

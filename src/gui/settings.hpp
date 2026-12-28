@@ -32,6 +32,7 @@ struct GuiPreferences {
     QString analysisEngine;
     int analysisLines = 3;
     bool analysisDetails = false;
+    bool drawingHintSeen = false;
     bool soundsEnabled = false;
     bool soundsMuted = false;
     int soundVolume = 60;

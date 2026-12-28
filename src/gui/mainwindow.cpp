@@ -454,6 +454,11 @@ void MainWindow::createDocks() {
     });
     connect(engineOutputPanel_, &EngineOutputPanel::actionRequested, engineManagerAction_, &QAction::trigger);
     engineOutputPanel_->setDetailsVisible(preferences_.analysisDetails);
+    connect(boardWidget_, &BoardWidget::drawingsChanged, this, &MainWindow::rememberDrawings);
+    if (!preferences_.drawingHintSeen) {
+        engineOutputPanel_->setHint(QStringLiteral(
+            "Tip: draw on the board. Right-click a square for a circle, right-drag for an arrow."));
+    }
 }
 
 void MainWindow::createWorkers() {
@@ -657,6 +662,11 @@ void MainWindow::showShortcutsOverlay() {
     form->addRow("Shift + Arrow", new QLabel("Move the board keyboard focus square", dialog));
     form->addRow("Enter / Space", new QLabel("Select the focused square or play the focused move", dialog));
     form->addRow("Esc", new QLabel("Clear the current board selection", dialog));
+    form->addRow("Right-click", new QLabel("Draw a circle on a square, or remove it", dialog));
+    form->addRow("Right-drag", new QLabel("Draw an arrow, or remove it", dialog));
+    const QString alt = QKeySequence(Qt::ALT).toString(QKeySequence::NativeText).remove('+');
+    form->addRow(QString("Shift, %1, both").arg(alt.isEmpty() ? QStringLiteral("Alt") : alt),
+        new QLabel("Hold while drawing for red, blue or yellow", dialog));
     layout->addLayout(form);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
@@ -721,6 +731,7 @@ void MainWindow::leaveCurrentGame() {
     selectedTournamentGameIndex_ = -1;
     latestGameState_ = {};
     importedGame_.reset();
+    drawings_.clear();
 }
 
 void MainWindow::startGame(const tempo::gui::GameStartRequest& request) {
@@ -1099,6 +1110,7 @@ void MainWindow::refreshView() {
         hotseatInteractive ||
         (latestPlySelected() && latestGameState_.interactive);
     boardWidget_->setBoard(board);
+    boardWidget_->setDrawings(drawingsAt(currentPly_));
     boardWidget_->setInteractionMode(BoardWidget::InteractionMode::Play);
     boardWidget_->setInteractive(boardInteractive);
     boardWidget_->setBoardFlipped(currentBoardFlipped_);
@@ -1266,6 +1278,25 @@ void MainWindow::updateStatus(const QString& message) {
     } else {
         stateLabel_->setText("Ready");
     }
+}
+
+void MainWindow::rememberDrawings() {
+    const auto key = std::make_pair(currentPly_, displayedBoard().zobrist());
+    if (boardWidget_->drawings().empty()) {
+        drawings_.erase(key);
+        return;
+    }
+    drawings_.insert_or_assign(key, boardWidget_->drawings());
+    if (!preferences_.drawingHintSeen) {
+        preferences_.drawingHintSeen = true;
+        savePreferences(*settings_, preferences_);
+        engineOutputPanel_->setHint({});
+    }
+}
+
+std::vector<tempo::pgn::Drawing> MainWindow::drawingsAt(int ply) const {
+    const auto found = drawings_.find({ply, history_[static_cast<std::size_t>(ply)].zobrist()});
+    return found == drawings_.end() ? std::vector<tempo::pgn::Drawing>{} : found->second;
 }
 
 tempo::core::Board MainWindow::displayedBoard() const {

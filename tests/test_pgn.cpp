@@ -233,4 +233,41 @@ TEST(PgnTest, ManyOpenBracketsAreAnErrorAndNotACrash) {
 }
 
 }  // namespace
+// REQ-PGN-01c: drawings use the commands that other chess programs know.
+TEST(PgnTest, DrawingsAreReadAndWrittenInsideComments) {
+    using tempo::core::Square;
+    using tempo::pgn::DrawingColor;
+    const auto drawings = tempo::pgn::drawingsFromComment("Good. [%csl Ge4,Rd5] [%cal Bg1f3, Yb1c3,Ga1a1,Xa1a2]");
+    ASSERT_EQ(drawings.size(), 4U);
+    EXPECT_TRUE(drawings[0].isCircle());
+    EXPECT_EQ(drawings[1], (tempo::pgn::Drawing{DrawingColor::Red, Square::D5, Square::D5}));
+    EXPECT_EQ(drawings[2], (tempo::pgn::Drawing{DrawingColor::Blue, Square::G1, Square::F3}));
+    EXPECT_EQ(drawings[3].color, DrawingColor::Yellow);
+
+    EXPECT_EQ(tempo::pgn::commentWithDrawings("Good.", drawings), "[%csl Ge4,Rd5][%cal Bg1f3,Yb1c3] Good.");
+    EXPECT_EQ(tempo::pgn::commentWithDrawings("[%csl Ge4] Good. [%clk 0:01]", {}), "Good. [%clk 0:01]");
+    EXPECT_TRUE(tempo::pgn::drawingsFromComment("[%csl Ge4").empty());
+}
+
+TEST(PgnTest, DrawingsOfAGameSurviveSavingAndOpening) {
+    using tempo::core::Square;
+    auto games = tempo::pgn::parse("[White \"A\"]\n\n{Start} 1. e4 {[%csl Ge4] Best} e5 {[%eval 0.2]} *");
+    ASSERT_TRUE(games.hasValue());
+    tempo::pgn::ImportedGame game = games.value().front();
+    auto drawings = tempo::pgn::drawingsOf(game);
+    ASSERT_EQ(drawings.size(), 3U);
+    ASSERT_EQ(drawings[1].size(), 1U);
+
+    drawings[0].push_back({tempo::pgn::DrawingColor::Green, Square::E2, Square::E4});
+    drawings[1].clear();
+    drawings[2].push_back({tempo::pgn::DrawingColor::Red, Square::E5, Square::E5});
+    tempo::pgn::setDrawings(game, drawings);
+    const std::string text = tempo::pgn::write(game);
+    EXPECT_NE(text.find("{Best}"), std::string::npos) << text;
+    EXPECT_NE(text.find("[%eval 0.2]"), std::string::npos) << text;
+    const auto again = tempo::pgn::parse(text);
+    ASSERT_TRUE(again.hasValue());
+    EXPECT_EQ(tempo::pgn::drawingsOf(again.value().front()), drawings);
+}
+
 }  // namespace tempo::pgn

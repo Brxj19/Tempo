@@ -322,8 +322,32 @@ ImportedGame importedFromRecord(const GameRecord& game, const WriteOptions& opti
         }
         imported.mainline.moves.push_back(std::move(node));
     }
+    setDrawings(imported, game.drawings);
 
     return imported;
+}
+
+std::vector<Drawing> drawingsFromComments(const std::vector<std::string>& comments) {
+    std::vector<Drawing> drawings;
+    for (const std::string& comment : comments) {
+        const std::vector<Drawing> more = drawingsFromComment(comment);
+        drawings.insert(drawings.end(), more.begin(), more.end());
+    }
+    return drawings;
+}
+
+void setDrawingsOfComments(std::vector<std::string>& comments, const std::vector<Drawing>& drawings) {
+    if (drawings == drawingsFromComments(comments)) {
+        return;
+    }
+    for (std::string& comment : comments) {
+        comment = commentWithDrawings(comment, {});
+    }
+    if (comments.empty()) {
+        comments.emplace_back();
+    }
+    comments.front() = commentWithDrawings(comments.front(), drawings);
+    comments.erase(std::remove(comments.begin(), comments.end(), std::string()), comments.end());
 }
 
 }  // namespace
@@ -336,12 +360,31 @@ std::string write(const tempo::match::Game& game, const WriteOptions& options) {
             game.timeControl(),
             game.startPosition(),
             game.result(),
-            game.moveRecords()},
+            game.moveRecords(),
+            {}},
         options);
 }
 
 std::string write(const GameRecord& game, const WriteOptions& options) {
     return write(importedFromRecord(game, options));
+}
+
+std::vector<std::vector<Drawing>> drawingsOf(const ImportedGame& game) {
+    std::vector<std::vector<Drawing>> drawings{drawingsFromComments(game.mainline.leadingComments)};
+    for (const ImportedMoveNode& node : game.mainline.moves) {
+        drawings.push_back(drawingsFromComments(node.comments));
+    }
+    return drawings;
+}
+
+void setDrawings(ImportedGame& game, const std::vector<std::vector<Drawing>>& drawings) {
+    const auto at = [&](std::size_t position) {
+        return position < drawings.size() ? drawings[position] : std::vector<Drawing>{};
+    };
+    setDrawingsOfComments(game.mainline.leadingComments, at(0));
+    for (std::size_t index = 0; index < game.mainline.moves.size(); ++index) {
+        setDrawingsOfComments(game.mainline.moves[index].comments, at(index + 1));
+    }
 }
 
 std::string write(const ImportedGame& game) {

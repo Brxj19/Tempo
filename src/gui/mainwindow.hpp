@@ -102,6 +102,9 @@ private:
     void showImportedGame(const tempo::pgn::ImportedGame& game);
     void exportPgn();
     [[nodiscard]] std::string currentGameAsPgn() const;
+    void rememberDrawings();
+    /// The drawings at a move of the shown game.
+    [[nodiscard]] std::vector<tempo::pgn::Drawing> drawingsAt(int ply) const;
     void copyEpd();
     [[nodiscard]] tempo::core::Board displayedBoard() const;
     [[nodiscard]] std::vector<tempo::core::Move> displayedHistory() const;
@@ -124,6 +127,8 @@ private:
     quint64 gameId_ = 0;
     quint64 tournamentId_ = 0;
     std::optional<tempo::pgn::ImportedGame> importedGame_;
+    /// What the user drew in this game, by the number of moves and the position after them.
+    std::map<std::pair<int, std::uint64_t>, std::vector<tempo::pgn::Drawing>> drawings_;
     quint64 analysisSearchId_ = 0;
     bool analysisActive_ = false;
     bool threatShown_ = false;

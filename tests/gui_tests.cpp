@@ -7,6 +7,7 @@
 #include <QImage>
 #include <QFile>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QLineEdit>
 #include <QSettings>
 #include <QTableWidget>
@@ -568,6 +569,52 @@ TEST(GuiBoard, TheEngineArrowBelongsToThePosition) {
     EXPECT_FALSE(board.engineMove().has_value());
 }
 
+void rightDrag(
+    tempo::gui::BoardWidget& board, Square from, QPoint to, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+    const QPoint start = board.squareRect(from).center();
+    QTest::mousePress(&board, Qt::RightButton, modifiers, start);
+    // QTest::mouseMove() sends no buttons.
+    QMouseEvent move(
+        QEvent::MouseMove, QPointF(to), QPointF(board.mapToGlobal(to)), Qt::NoButton, Qt::RightButton, modifiers);
+    QApplication::sendEvent(&board, &move);
+    QTest::mouseRelease(&board, Qt::RightButton, modifiers, to);
+}
+
+TEST(GuiBoard, DrawingsSnapToMovesAndBelongToTheUser) {
+    using tempo::pgn::Drawing;
+    using tempo::pgn::DrawingColor;
+    tempo::gui::BoardWidget board;
+    board.resize(480, 480);
+    board.show();
+    const auto position = tempo::core::standardRules().initialBoard();
+    board.setBoard(position);
+    board.setLegalMoves(position.legalMoves());
+    const auto center = [&](Square square) { return board.squareRect(square).center(); };
+
+    rightDrag(board, Square::G1, center(Square::F3));
+    // No piece moves from a1 to b4, so the arrow ends on the nearest square on a line.
+    rightDrag(board, Square::A1, center(Square::B4), Qt::ShiftModifier);
+    rightDrag(board, Square::D4, center(Square::D4), Qt::AltModifier);
+    rightDrag(board, Square::E4, center(Square::E4), Qt::ShiftModifier | Qt::AltModifier);
+    ASSERT_EQ(board.drawings().size(), 4U);
+    EXPECT_EQ(board.drawings()[0], (Drawing{DrawingColor::Green, Square::G1, Square::F3}));
+    EXPECT_EQ(board.drawings()[1], (Drawing{DrawingColor::Red, Square::A1, Square::A4}));
+    EXPECT_EQ(board.drawings()[2], (Drawing{DrawingColor::Blue, Square::D4, Square::D4}));
+    EXPECT_EQ(board.drawings()[3], (Drawing{DrawingColor::Yellow, Square::E4, Square::E4}));
+
+    // The same again removes it. Leaving the board cancels.
+    rightDrag(board, Square::G1, center(Square::F3));
+    rightDrag(board, Square::G1, QPoint(-30, 100));
+    EXPECT_EQ(board.drawings().size(), 3U);
+
+    // Taking a piece keeps them, a click on an empty square wipes the board clean.
+    QTest::mouseClick(&board, Qt::LeftButton, Qt::NoModifier, center(Square::E2));
+    EXPECT_EQ(board.drawings().size(), 3U);
+    QTest::keyClick(&board, Qt::Key_Escape);
+    QTest::mouseClick(&board, Qt::LeftButton, Qt::NoModifier, center(Square::E5));
+    EXPECT_TRUE(board.drawings().empty());
+}
+
 // REQ-GUI-02a, REQ-GUI-02b
 TEST(GuiMainWindow, MovesOfTheFreeBoardCanBeTakenBack) {
 #ifdef Q_OS_LINUX
@@ -592,6 +639,23 @@ TEST(GuiMainWindow, MovesOfTheFreeBoardCanBeTakenBack) {
     }
     ASSERT_EQ(moves->rowCount(), 2);
     EXPECT_EQ(moves->item(1, 0)->text(), "Nf3");
+
+    // What is drawn on a position is there again when the user comes back to it.
+    board->resize(480, 480);
+    rightDrag(*board, Square::D2, board->squareRect(Square::D4).center());
+    ASSERT_EQ(board->drawings().size(), 1U);
+    QAction* previous = nullptr;
+    QAction* last = nullptr;
+    for (QAction* action : window.findChildren<QAction*>()) {
+        previous = action->text().startsWith("Previous") ? action : previous;
+        last = action->text().startsWith("Last") ? action : last;
+    }
+    ASSERT_NE(previous, nullptr);
+    ASSERT_NE(last, nullptr);
+    previous->trigger();
+    EXPECT_TRUE(board->drawings().empty());
+    last->trigger();
+    EXPECT_EQ(board->drawings().size(), 1U);
 
     takeBack->trigger();
     EXPECT_EQ(moves->rowCount(), 1);

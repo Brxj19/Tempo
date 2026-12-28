@@ -28,12 +28,14 @@ Illegal moves are rejected by the core board state. The GUI only renders legal t
 
 The board shows coordinates, last-move highlights, legal target dots, check highlights, and gliding pieces: they start and stop gently, a captured piece fades out, and castling moves both pieces together. The same happens when you step through the moves of a game. Turn it off with **Animate Moves** in Preferences. If a drag is cancelled or dropped on an illegal square, the piece returns to its origin.
 
-Right-click drawing is local and does not affect game state:
+You can draw on the board at any time, also during a game. Drawings never change the game:
 
-- Right-drag from one square to another to draw an arrow.
-- Right-click a square to toggle a highlight.
-- Hold Shift for blue, Option/Alt for yellow, and Ctrl/Command for red. No modifier uses green.
-- Left-clicking the board or playing a move clears temporary drawings.
+- Right-click a square for a circle.
+- Right-drag for an arrow. It snaps to the squares that a piece could reach.
+- Hold Shift for red, Option/Alt for blue, and both for yellow. Without a key it is green.
+- Draw the same again to remove it. Click an empty square to remove everything.
+
+Each position keeps its own drawings, so they are there again when you step back through the game. **Export PGN** saves them, and they appear when you open a PGN file with drawings from another program, such as a Lichess study.
 
 Promotion uses a piece picker rendered from the current piece set.
 

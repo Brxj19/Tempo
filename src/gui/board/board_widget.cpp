@@ -9,6 +9,7 @@
 #include <QFont>
 #include <QImage>
 #include <QMenu>
+#include <QLineF>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPolygonF>
@@ -77,6 +78,27 @@ QColor averageColor(const QImage& picture, int file, int rank) {
     return pixel.pixelColor(0, 0);
 }
 
+/// The keys that Lichess uses, so that nobody has to learn new ones. Control on a Mac is left out,
+/// because Control and a click is a right click there.
+tempo::pgn::DrawingColor drawingColor(Qt::KeyboardModifiers modifiers) {
+    const bool first = (modifiers & (Qt::ShiftModifier | Qt::ControlModifier)) != 0;
+    const bool second = (modifiers & Qt::AltModifier) != 0;
+    if (first) {
+        return second ? tempo::pgn::DrawingColor::Yellow : tempo::pgn::DrawingColor::Red;
+    }
+    return second ? tempo::pgn::DrawingColor::Blue : tempo::pgn::DrawingColor::Green;
+}
+
+QColor brushFor(tempo::pgn::DrawingColor color) {
+    switch (color) {
+    case tempo::pgn::DrawingColor::Red: return QColor(255, 77, 77, 190);
+    case tempo::pgn::DrawingColor::Blue: return QColor(63, 140, 255, 190);
+    case tempo::pgn::DrawingColor::Yellow: return QColor(255, 210, 63, 200);
+    case tempo::pgn::DrawingColor::Green: break;
+    }
+    return QColor(53, 199, 89, 190);
+}
+
 }  // namespace
 
 BoardWidget::BoardWidget(QWidget* parent)
@@ -122,8 +144,7 @@ void BoardWidget::setBoard(const tempo::core::Board& board) {
     }
     if (boardChanged) {
         resetTransientState();
-        arrows_.clear();
-        squareMarkers_.clear();
+        drawings_.clear();
         engineMove_.reset();
         clearDrawingPreview();
     }
@@ -248,10 +269,23 @@ void BoardWidget::setBoardScalePercent(int scalePercent) {
 }
 
 void BoardWidget::clearDrawingOverlay() {
-    arrows_.clear();
-    squareMarkers_.clear();
     clearDrawingPreview();
     update();
+    if (!drawings_.empty()) {
+        drawings_.clear();
+        emit drawingsChanged();
+    }
+}
+
+void BoardWidget::setDrawings(const std::vector<tempo::pgn::Drawing>& drawings) {
+    if (drawings_ != drawings) {
+        drawings_ = drawings;
+        update();
+    }
+}
+
+const std::vector<tempo::pgn::Drawing>& BoardWidget::drawings() const {
+    return drawings_;
 }
 
 void BoardWidget::showEngineMove(const std::optional<tempo::core::Move>& move, bool threat) {
@@ -414,9 +448,7 @@ void BoardWidget::mousePressEvent(QMouseEvent* event) {
     setKeyboardFocusSquare(square);
 
     if (event->button() == Qt::RightButton) {
-        drawingOriginSquare_ = square;
-        drawingPreviewSquare_ = square;
-        drawingPreviewColor_ = drawingColorForModifiers(event->modifiers()).color;
+        drawingPreview_ = tempo::pgn::Drawing{drawingColor(event->modifiers()), square, square};
         drawingDragActive_ = false;
         pressPosition_ = event->pos();
         event->accept();
@@ -424,7 +456,10 @@ void BoardWidget::mousePressEvent(QMouseEvent* event) {
         return;
     }
 
-    if (event->button() == Qt::LeftButton) {
+    // A click that starts or ends a move leaves the drawings to the position that they belong to.
+    const bool partOfMove = interactive_ && mode_ == InteractionMode::Play &&
+        (selectedSquare_.has_value() || canSelectSquare(square));
+    if (event->button() == Qt::LeftButton && !partOfMove) {
         clearDrawingOverlay();
     }
 
@@ -445,14 +480,12 @@ void BoardWidget::mousePressEvent(QMouseEvent* event) {
 }
 
 void BoardWidget::mouseMoveEvent(QMouseEvent* event) {
-    if ((event->buttons() & Qt::RightButton) != 0 && drawingOriginSquare_.has_value()) {
+    if ((event->buttons() & Qt::RightButton) != 0 && drawingPreview_.has_value()) {
         drawingDragActive_ =
             drawingDragActive_ ||
             (event->pos() - pressPosition_).manhattanLength() > QApplication::startDragDistance();
-        const tempo::core::Square hoveredSquare = squareAt(event->pos());
-        drawingPreviewSquare_ = tempo::core::isValidSquare(hoveredSquare)
-            ? std::optional<tempo::core::Square>(hoveredSquare)
-            : std::nullopt;
+        drawingPreview_->to =
+            drawingDragActive_ ? arrowTarget(drawingPreview_->from, event->pos()) : drawingPreview_->from;
         event->accept();
         update();
         return;
@@ -481,14 +514,9 @@ void BoardWidget::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void BoardWidget::mouseReleaseEvent(QMouseEvent* event) {
-    if (event->button() == Qt::RightButton && drawingOriginSquare_.has_value()) {
-        const tempo::core::Square square = squareAt(event->pos());
-        if (tempo::core::isValidSquare(square)) {
-            if (drawingDragActive_ && square != *drawingOriginSquare_) {
-                toggleArrow(*drawingOriginSquare_, square, drawingPreviewColor_);
-            } else {
-                toggleSquareMarker(square, drawingPreviewColor_);
-            }
+    if (event->button() == Qt::RightButton && drawingPreview_.has_value()) {
+        if (tempo::core::isValidSquare(drawingPreview_->to)) {
+            toggleDrawing(*drawingPreview_);
         }
         clearDrawingPreview();
         event->accept();
@@ -722,24 +750,24 @@ std::optional<tempo::core::Move> BoardWidget::chooseMove(
     return std::nullopt;
 }
 
-BoardWidget::DrawingColor BoardWidget::drawingColorForModifiers(Qt::KeyboardModifiers modifiers) const {
-    QColor color;
-    QString name;
-    if ((modifiers & Qt::ControlModifier) != 0 || (modifiers & Qt::MetaModifier) != 0) {
-        color = QColor("#ff4d4d");
-        name = QStringLiteral("red");
-    } else if ((modifiers & Qt::AltModifier) != 0) {
-        color = QColor("#ffd23f");
-        name = QStringLiteral("yellow");
-    } else if ((modifiers & Qt::ShiftModifier) != 0) {
-        color = QColor("#3f8cff");
-        name = QStringLiteral("blue");
-    } else {
-        color = QColor("#35c759");
-        name = QStringLiteral("green");
+tempo::core::Square BoardWidget::arrowTarget(tempo::core::Square from, const QPoint& point) const {
+    if (!boardRect().contains(point)) {
+        return tempo::core::Square::None;
     }
-    color.setAlpha(175);
-    return {color, name};
+    tempo::core::Square nearest = from;
+    double shortest = QLineF(squareCenter(from), point).length();
+    for (int index = 0; index < 64; ++index) {
+        const auto square = static_cast<tempo::core::Square>(index);
+        const int files = std::abs(tempo::core::fileOf(square) - tempo::core::fileOf(from));
+        const int ranks = std::abs(tempo::core::rankOf(square) - tempo::core::rankOf(from));
+        const bool reachable = files == 0 || ranks == 0 || files == ranks || files * ranks == 2;
+        const double length = QLineF(squareCenter(square), point).length();
+        if (reachable && length < shortest) {
+            nearest = square;
+            shortest = length;
+        }
+    }
+    return nearest;
 }
 
 void BoardWidget::resetTransientState() {
@@ -757,40 +785,22 @@ void BoardWidget::clearSelection() {
 }
 
 void BoardWidget::clearDrawingPreview() {
-    drawingOriginSquare_.reset();
-    drawingPreviewSquare_.reset();
-    drawingPreviewColor_ = {};
+    drawingPreview_.reset();
     drawingDragActive_ = false;
 }
 
-void BoardWidget::toggleArrow(tempo::core::Square from, tempo::core::Square to, const QColor& color) {
-    auto it = std::find_if(arrows_.begin(), arrows_.end(), [&](const BoardArrow& arrow) {
-        return arrow.from == from && arrow.to == to;
+void BoardWidget::toggleDrawing(const tempo::pgn::Drawing& drawing) {
+    const auto found = std::find_if(drawings_.begin(), drawings_.end(), [&](const tempo::pgn::Drawing& other) {
+        return other.from == drawing.from && other.to == drawing.to;
     });
-    if (it == arrows_.end()) {
-        arrows_.push_back(BoardArrow{from, to, color});
-        return;
+    if (found == drawings_.end()) {
+        drawings_.push_back(drawing);
+    } else if (found->color == drawing.color) {
+        drawings_.erase(found);
+    } else {
+        found->color = drawing.color;
     }
-    if (it->color == color) {
-        arrows_.erase(it);
-        return;
-    }
-    it->color = color;
-}
-
-void BoardWidget::toggleSquareMarker(tempo::core::Square square, const QColor& color) {
-    auto it = std::find_if(squareMarkers_.begin(), squareMarkers_.end(), [&](const SquareMarker& marker) {
-        return marker.square == square;
-    });
-    if (it == squareMarkers_.end()) {
-        squareMarkers_.push_back(SquareMarker{square, color});
-        return;
-    }
-    if (it->color == color) {
-        squareMarkers_.erase(it);
-        return;
-    }
-    it->color = color;
+    emit drawingsChanged();
 }
 
 void BoardWidget::selectSquare(tempo::core::Square square) {
@@ -1136,17 +1146,13 @@ void BoardWidget::drawDrawingOverlay(QPainter& painter) {
     const StyleTokens tokens = currentStyleTokens();
     const int size = squareSize();
     const int lineWidth = std::max(8, size / 7);
-    const int markerInset = std::max(4, size / 12);
 
-    auto drawMarker = [&](tempo::core::Square square, QColor color) {
-        QRect box = squareRect(square).adjusted(markerInset, markerInset, -markerInset, -markerInset);
-        QColor fill = color;
-        fill.setAlpha(95);
-        QColor stroke = color;
-        stroke.setAlpha(190);
-        painter.setBrush(fill);
-        painter.setPen(QPen(stroke, std::max(3, size / 20)));
-        painter.drawRoundedRect(box, std::max(6, size / 10), std::max(6, size / 10));
+    const auto drawCircle = [&](tempo::core::Square square, const QColor& color) {
+        const double width = std::max(3.0, size / 16.0);
+        const double inset = width / 2.0 + 1.0;
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(color, width));
+        painter.drawEllipse(QRectF(squareRect(square)).adjusted(inset, inset, -inset, -inset));
     };
 
     auto drawArrow = [&](tempo::core::Square from, tempo::core::Square to, QColor color) {
@@ -1185,18 +1191,18 @@ void BoardWidget::drawDrawingOverlay(QPainter& painter) {
         color.setAlpha(150);
         drawArrow(engineMove_->from, engineMove_->to, color);
     }
-    for (const SquareMarker& marker : squareMarkers_) {
-        drawMarker(marker.square, marker.color);
-    }
-    for (const BoardArrow& arrow : arrows_) {
-        drawArrow(arrow.from, arrow.to, arrow.color);
-    }
-    if (drawingOriginSquare_.has_value() && drawingPreviewSquare_.has_value()) {
-        if (drawingDragActive_ && *drawingOriginSquare_ != *drawingPreviewSquare_) {
-            drawArrow(*drawingOriginSquare_, *drawingPreviewSquare_, drawingPreviewColor_);
+    const auto draw = [&](const tempo::pgn::Drawing& drawing) {
+        if (drawing.isCircle()) {
+            drawCircle(drawing.from, brushFor(drawing.color));
         } else {
-            drawMarker(*drawingPreviewSquare_, drawingPreviewColor_);
+            drawArrow(drawing.from, drawing.to, brushFor(drawing.color));
         }
+    };
+    for (const tempo::pgn::Drawing& drawing : drawings_) {
+        draw(drawing);
+    }
+    if (drawingPreview_.has_value()) {
+        draw(*drawingPreview_);
     }
     painter.restore();
 }
