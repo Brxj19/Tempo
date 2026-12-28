@@ -250,6 +250,12 @@ QMainWindow::separator { background: @border; width: 1px; height: 1px; }
 QMainWindow::separator:hover { background: @accent; }
 QTabBar::tab { background: transparent; color: @textSecondary; padding: 7px 12px; border: none; border-bottom: 2px solid transparent; }
 QTabBar::tab:selected { color: @textPrimary; border-bottom-color: @accent; }
+QTabBar#game_tab_bar { background: @surface; }
+QTabBar#game_tab_bar::tab { padding: 7px 8px 7px 12px; border-right: 1px solid @border; border-bottom: 1px solid @border; border-top: 2px solid transparent; }
+QTabBar#game_tab_bar::tab:selected { background: @base; border-top-color: @accent; border-bottom-color: @base; }
+QTabBar#game_tab_bar::tab:hover:!selected { color: @textPrimary; }
+QTabBar#game_tab_bar::close-button { image: url(:/ui/close-@theme.svg); border-radius: 3px; }
+QTabBar#game_tab_bar::close-button:hover { background: @border; }
 QStatusBar { background: @base; border-top: 1px solid @border; color: @textSecondary; }
 QStatusBar::item { border: none; }
 QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; border: none; }

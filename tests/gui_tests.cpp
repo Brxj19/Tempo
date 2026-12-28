@@ -13,6 +13,7 @@
 #include <QSettings>
 #include <QTableWidget>
 #include <QThread>
+#include <QTimer>
 #include <QToolButton>
 #include <QTemporaryDir>
 #include <QtTest/QTest>
@@ -38,6 +39,7 @@
 #include "gui/mainwindow.hpp"
 #include "gui/panels/engine_output_panel.hpp"
 #include "gui/panels/eval_graph.hpp"
+#include "gui/panels/game_tab_bar.hpp"
 #include "gui/panels/move_list_panel.hpp"
 #include "gui/panels/tournament_panel.hpp"
 #include "gui/practice.hpp"
@@ -833,7 +835,7 @@ TEST(GuiMainWindow, MovesOfTheFreeBoardCanBeTakenBack) {
     QAction* previous = nullptr;
     QAction* last = nullptr;
     for (QAction* action : window.findChildren<QAction*>()) {
-        previous = action->text().startsWith("Previous") ? action : previous;
+        previous = action->text() == "Previous" ? action : previous;
         last = action->text().startsWith("Last") ? action : last;
     }
     ASSERT_NE(previous, nullptr);
@@ -852,6 +854,129 @@ TEST(GuiMainWindow, MovesOfTheFreeBoardCanBeTakenBack) {
     takeBack->trigger();
     EXPECT_EQ(moves->rowCount(), 0);
     EXPECT_FALSE(takeBack->isEnabled());
+#else
+    GTEST_SKIP() << "The window would read the settings of the person who runs the tests.";
+#endif
+}
+
+// REQ-GUI-03a, REQ-GUI-03f: several games go on at once, each in its own tab.
+TEST(GuiMainWindow, EveryGameHasItsOwnTab) {
+#ifdef Q_OS_LINUX
+    auto quick = thinkingEngine();
+    quick.name = "Quick";
+    quick.arguments = {"uci", "deterministic"};
+    ASSERT_TRUE(tempo::engine::EngineRegistry::save(
+        {quick, thinkingEngine()},
+        tempo::gui::engineRegistryPath(*tempo::engine::openSettings()).toStdString(), nullptr));
+    tempo::gui::MainWindow window;
+    window.resize(1200, 780);
+    window.show();
+    auto* board = window.findChild<tempo::gui::BoardStage*>()->board();
+    auto* moves = window.findChild<QDockWidget*>("move_list_dock")->findChild<QTableWidget*>();
+    auto* tabs = window.findChild<tempo::gui::GameTabBar*>();
+    ASSERT_NE(tabs, nullptr);
+    const auto trigger = [&](const QString& text) {
+        for (QAction* action : window.findChildren<QAction*>()) {
+            if (action->text().remove("...") == text) {
+                action->trigger();
+                return;
+            }
+        }
+        ADD_FAILURE() << "No action " << text.toStdString();
+    };
+    // Presses a button of the dialog that opens next.
+    bool asked = false;
+    const auto answer = [&](const QString& button) {
+        asked = false;
+        QTimer::singleShot(0, &window, [&asked, button] {
+            for (QPushButton* candidate : QApplication::activeModalWidget()->findChildren<QPushButton*>()) {
+                if (candidate->text().remove('&') == button) {
+                    asked = true;
+                    candidate->click();
+                    return;
+                }
+            }
+        });
+    };
+    const auto play = [&](const char* san) {
+        const auto move = tempo::core::moveFromSan(san, tempo::core::standardRules().initialBoard());
+        ASSERT_TRUE(move.hasValue());
+        emit board->moveRequested(move.value(), false);
+    };
+
+    const auto flipped = [&] {
+        return board->squareRect(Square::A1).center().y() < board->squareRect(Square::A8).center().y();
+    };
+
+    // The first game takes the empty board, so there is nothing to choose from yet.
+    EXPECT_EQ(tabs->count(), 1);
+    EXPECT_FALSE(tabs->isVisible());
+    answer("Start Game");
+    trigger("New Game");
+    ASSERT_TRUE(asked);
+    EXPECT_EQ(tabs->count(), 1);
+    EXPECT_EQ(tabs->tabText(0), "vs Quick");
+    ASSERT_TRUE(QTest::qWaitFor([&] { return tabs->tabToolTip(0).endsWith("your turn"); }, 5000));
+
+    // The engine answers in the first game while the second one is on the board.
+    play("e4");
+    EXPECT_FALSE(tabs->tabToolTip(0).endsWith("your turn"));
+    answer("Start Game");
+    trigger("New Game");
+    ASSERT_EQ(tabs->count(), 2);
+    EXPECT_TRUE(tabs->isVisible());
+    EXPECT_EQ(tabs->currentIndex(), 1);
+    EXPECT_EQ(tabs->tabText(1), "vs Quick (2)");
+    EXPECT_EQ(moves->rowCount(), 0);
+    ASSERT_TRUE(QTest::qWaitFor([&] { return tabs->tabToolTip(0).endsWith("your turn"); }, 5000));
+    EXPECT_EQ(moves->rowCount(), 0);
+    EXPECT_FALSE(tabs->tabIcon(0).isNull());
+
+    tabs->setCurrentIndex(0);
+    ASSERT_EQ(moves->rowCount(), 1);
+    EXPECT_EQ(moves->item(0, 0)->text(), "e4");
+    EXPECT_NE(moves->item(0, 1), nullptr);
+    trigger("Next Tab");
+    EXPECT_EQ(tabs->currentIndex(), 1);
+    EXPECT_EQ(moves->rowCount(), 0);
+
+    // A free board is a tab as well, and what was turned there stays turned only there.
+    trigger("New Free Board");
+    ASSERT_EQ(tabs->count(), 3);
+    EXPECT_EQ(tabs->tabText(2), "Free board");
+    trigger("Flip Board");
+    EXPECT_TRUE(flipped());
+    trigger("Previous Tab");
+    EXPECT_FALSE(flipped());
+    trigger("Next Tab");
+    EXPECT_TRUE(flipped());
+    trigger("Flip Board");
+    trigger("Close Tab");
+    ASSERT_EQ(tabs->count(), 2);
+    EXPECT_EQ(tabs->currentIndex(), 1);
+
+    // A game that runs is closed only after a question.
+    answer("Cancel");
+    trigger("Close Tab");
+    EXPECT_TRUE(asked);
+    ASSERT_EQ(tabs->count(), 2);
+    answer("Close Game");
+    trigger("Close Tab");
+    EXPECT_TRUE(asked);
+    ASSERT_EQ(tabs->count(), 1);
+    EXPECT_EQ(moves->rowCount(), 1);
+    answer("Cancel");
+    EXPECT_FALSE(window.close());
+    EXPECT_TRUE(asked);
+
+    // The window keeps a board.
+    answer("Close Game");
+    trigger("Close Tab");
+    ASSERT_EQ(tabs->count(), 1);
+    EXPECT_EQ(tabs->tabText(0), "Free board");
+    EXPECT_EQ(moves->rowCount(), 0);
+    EXPECT_TRUE(window.close());
+    QFile::remove(tempo::gui::engineRegistryPath(*tempo::engine::openSettings()));
 #else
     GTEST_SKIP() << "The window would read the settings of the person who runs the tests.";
 #endif

@@ -17,27 +17,27 @@ void MainWindow::startReview() {
         engineManagerAction_->trigger();
         return;
     }
-    if (gameIsRunning() || tournamentMode_ || latestGameState_.snapshot.moves.empty()) {
+    if (gameIsRunning() || tournamentShown() || tab_->state.snapshot.moves.empty()) {
         return;
     }
     // Two engines at once would only slow each other down.
     stopAnalysis();
-    endPractice();
+    endPractice(*tab_);
 
     std::vector<tempo::core::Move> moves;
-    for (const tempo::match::MoveRecord& record : latestGameState_.snapshot.moves) {
+    for (const tempo::match::MoveRecord& record : tab_->state.snapshot.moves) {
         moves.push_back(record.move);
     }
-    review_ = GameReview(currentRequest_.startPosition.board, moves);
-    reviewRunning_ = true;
-    reviewId_ = reviewWorker_->beginNext();
+    tab_->review = GameReview(tab_->request.startPosition.board, moves);
+    tab_->reviewRunning = true;
+    tab_->reviewId = reviewWorkerOf(*tab_).beginNext();
     tempo::gui::ReviewRequest request;
-    request.id = reviewId_;
+    request.id = tab_->reviewId;
     request.engine = reviewEngine();
-    request.review = review_;
-    request.startHistory = currentRequest_.startPosition.history;
+    request.review = tab_->review;
+    request.startHistory = tab_->request.startPosition.history;
     QMetaObject::invokeMethod(
-        reviewWorker_, "review", Qt::QueuedConnection, Q_ARG(tempo::gui::ReviewRequest, request));
+        tab_->reviewWorker, "review", Qt::QueuedConnection, Q_ARG(tempo::gui::ReviewRequest, request));
     refreshView();
 }
 
@@ -47,57 +47,64 @@ const tempo::engine::EngineDefinition& MainWindow::reviewEngine() const {
 }
 
 void MainWindow::stopReview() {
-    reviewId_ = reviewWorker_->beginNext();
-    reviewRunning_ = false;
-    review_ = {};
+    clearReview(*tab_);
     refreshView();
 }
 
-void MainWindow::addReviewedPosition(quint64 reviewId, int ply, const tempo::gui::ReviewedPosition& position) {
-    if (reviewId != reviewId_) {
+void MainWindow::clearReview(GameTab& tab) {
+    if (tab.reviewWorker != nullptr) {
+        tab.reviewId = tab.reviewWorker->beginNext();
+    }
+    tab.reviewRunning = false;
+    tab.review = {};
+}
+
+void MainWindow::addReviewedPosition(GameTab& tab, int ply, const tempo::gui::ReviewedPosition& position) {
+    const bool shown = &tab == tab_;
+    if (tab.practice.has_value()) {
+        tab.practice->judge(position.scoreForWhite);
+        if (shown) {
+            soundPlayer_.play(tab.practice->step() == Practice::Step::Solved ? SoundCue::Move : SoundCue::Error);
+            refreshView();
+        }
         return;
     }
-    if (practice_.has_value()) {
-        practice_->judge(position.scoreForWhite);
-        soundPlayer_.play(practice_->step() == Practice::Step::Solved ? SoundCue::Move : SoundCue::Error);
-        refreshView();
+    if (!tab.reviewRunning) {
         return;
     }
-    if (!reviewRunning_) {
-        return;
+    tab.review.setPosition(ply, position);
+    tab.reviewRunning = !tab.review.isComplete();
+    if (shown) {
+        refreshReview();
     }
-    review_.setPosition(ply, position);
-    reviewRunning_ = !review_.isComplete();
-    refreshReview();
-    if (!reviewRunning_) {
-        updateStatus("The review is done. Click a mistake to see what was better.");
+    if (!tab.reviewRunning) {
+        updateStatus(shown ? QStringLiteral("The review is done. Click a mistake to see what was better.")
+                           : tab.title() + QStringLiteral(": the review is done"));
     }
 }
 
 void MainWindow::dropOutdatedReview() {
-    const std::vector<tempo::match::MoveRecord>& moves = latestGameState_.snapshot.moves;
+    const std::vector<tempo::match::MoveRecord>& moves = tab_->state.snapshot.moves;
     const bool same = std::equal(
-        moves.begin(), moves.end(), review_.moves().begin(), review_.moves().end(),
+        moves.begin(), moves.end(), tab_->review.moves().begin(), tab_->review.moves().end(),
         [](const tempo::match::MoveRecord& record, const tempo::core::Move& move) { return record.move == move; });
-    if (review_.isEmpty() ||
-        (same && review_.boards().front().toFen() == currentRequest_.startPosition.board.toFen())) {
+    if (tab_->review.isEmpty() ||
+        (same && tab_->review.boards().front().toFen() == tab_->request.startPosition.board.toFen())) {
         return;
     }
-    endPractice();
-    reviewId_ = reviewWorker_->beginNext();
-    reviewRunning_ = false;
-    review_ = {};
+    endPractice(*tab_);
+    clearReview(*tab_);
 }
 
 void MainWindow::refreshReview() {
-    const bool possible = !gameIsRunning() && !tournamentMode_ && !engines_.empty();
-    reviewAction_->setEnabled(possible && !reviewRunning_ && !latestGameState_.snapshot.moves.empty());
-    moveListPanel_->setReview(review_, reviewRunning_, reviewAction_->isEnabled() && review_.isEmpty());
-    moveListPanel_->setCurrentPly(currentPly_);
+    const bool possible = !gameIsRunning() && !tournamentShown() && !engines_.empty();
+    reviewAction_->setEnabled(possible && !tab_->reviewRunning && !tab_->state.snapshot.moves.empty());
+    moveListPanel_->setReview(tab_->review, tab_->reviewRunning, reviewAction_->isEnabled() && tab_->review.isEmpty());
+    moveListPanel_->setCurrentPly(tab_->ply);
 
-    const auto& position = review_.position(currentPly_);
-    boardStage_->evalBar()->setVisible(analysisActive_ || !review_.isEmpty());
-    if (analysisActive_ || review_.isEmpty()) {
+    const auto& position = tab_->review.position(tab_->ply);
+    boardStage_->evalBar()->setVisible(analysisActive_ || !tab_->review.isEmpty());
+    if (analysisActive_ || tab_->review.isEmpty()) {
         return;
     }
     if (!position.has_value()) {

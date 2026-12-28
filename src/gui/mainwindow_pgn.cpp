@@ -90,13 +90,14 @@ void MainWindow::openPgn() {
 }
 
 void MainWindow::showImportedGame(const tempo::pgn::ImportedGame& game) {
+    openTabForNewGame();
     enterIdleBoardDemo(game.initialBoard);
     const std::string white = tagValue(game, "White");
     const std::string black = tagValue(game, "Black");
-    currentRequest_.white.name = white.empty() ? "White" : white;
-    currentRequest_.black.name = black.empty() ? "Black" : black;
+    tab_->request.white.name = white.empty() ? "White" : white;
+    tab_->request.black.name = black.empty() ? "Black" : black;
 
-    tempo::match::GameSnapshot& snapshot = latestGameState_.snapshot;
+    tempo::match::GameSnapshot& snapshot = tab_->state.snapshot;
     for (const tempo::pgn::ImportedMoveNode& node : game.mainline.moves) {
         tempo::match::MoveRecord record;
         record.side = snapshot.board.sideToMove();
@@ -107,10 +108,10 @@ void MainWindow::showImportedGame(const tempo::pgn::ImportedGame& game) {
     }
     snapshot.result = resultFromToken(game.resultToken);
     // A game that was given up can be played on.
-    latestGameState_.legalMoves = snapshot.board.legalMoves();
-    latestGameState_.interactive = snapshot.board.result() == tempo::core::GameResult::Ongoing;
-    lastObservedMoveCount_ = static_cast<int>(snapshot.moves.size());
-    importedGame_ = game;
+    tab_->state.legalMoves = snapshot.board.legalMoves();
+    tab_->state.interactive = snapshot.board.result() == tempo::core::GameResult::Ongoing;
+    tab_->knownMoveCount = static_cast<int>(snapshot.moves.size());
+    tab_->importedGame = game;
     tempo::core::Board board = game.initialBoard;
     const std::vector<std::vector<tempo::pgn::Drawing>> drawings = tempo::pgn::drawingsOf(game);
     for (std::size_t ply = 0; ply < drawings.size(); ++ply) {
@@ -118,7 +119,7 @@ void MainWindow::showImportedGame(const tempo::pgn::ImportedGame& game) {
             board.makeMove(game.mainline.moves[ply - 1].move);
         }
         if (!drawings[ply].empty()) {
-            drawings_[{static_cast<int>(ply), board.zobrist()}] = drawings[ply];
+            tab_->drawings[{static_cast<int>(ply), board.zobrist()}] = drawings[ply];
         }
     }
     refreshView();
@@ -126,7 +127,7 @@ void MainWindow::showImportedGame(const tempo::pgn::ImportedGame& game) {
 }
 
 void MainWindow::exportPgn() {
-    const std::vector<tempo::match::MoveRecord>& moves = latestGameState_.snapshot.moves;
+    const std::vector<tempo::match::MoveRecord>& moves = tab_->state.snapshot.moves;
     if (moves.empty()) {
         showError("There are no moves to save");
         return;
@@ -151,7 +152,7 @@ void MainWindow::exportPgn() {
 }
 
 std::string MainWindow::currentGameAsPgn() const {
-    const std::vector<tempo::match::MoveRecord>& moves = latestGameState_.snapshot.moves;
+    const std::vector<tempo::match::MoveRecord>& moves = tab_->state.snapshot.moves;
     tempo::pgn::WriteOptions options;
     options.includeAnnotations = true;
     options.includeTimeAnnotations = false;
@@ -159,20 +160,20 @@ std::string MainWindow::currentGameAsPgn() const {
     for (int ply = 0; ply <= static_cast<int>(moves.size()); ++ply) {
         drawings.push_back(drawingsAt(ply));
     }
-    if (importedGame_.has_value()) {
-        const auto& original = importedGame_->mainline.moves;
+    if (tab_->importedGame.has_value()) {
+        const auto& original = tab_->importedGame->mainline.moves;
         const bool unchanged = std::equal(
             moves.begin(), moves.end(), original.begin(), original.end(),
             [](const tempo::match::MoveRecord& record, const tempo::pgn::ImportedMoveNode& node) {
                 return record.move == node.move;
             });
         if (unchanged) {
-            tempo::pgn::ImportedGame game = *importedGame_;
+            tempo::pgn::ImportedGame game = *tab_->importedGame;
             tempo::pgn::setDrawings(game, drawings);
             return tempo::pgn::write(game);
         }
         const auto keep = [&](const char* tag, std::string& option) {
-            const std::string value = tagValue(*importedGame_, tag);
+            const std::string value = tagValue(*tab_->importedGame, tag);
             option = value.empty() ? "?" : value;
         };
         keep("Event", options.event);
@@ -183,11 +184,11 @@ std::string MainWindow::currentGameAsPgn() const {
     }
     return tempo::pgn::write(
         tempo::pgn::GameRecord{
-            currentRequest_.white,
-            currentRequest_.black,
-            currentRequest_.timeControl,
-            currentRequest_.startPosition,
-            latestGameState_.snapshot.result,
+            tab_->request.white,
+            tab_->request.black,
+            tab_->request.timeControl,
+            tab_->request.startPosition,
+            tab_->state.snapshot.result,
             moves,
             drawings},
         options);

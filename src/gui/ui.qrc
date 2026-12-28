@@ -9,5 +9,7 @@
     <file alias="chevron-up-dark.svg">../../assets/ui/chevron-up-dark.svg</file>
     <file alias="chevron-up-light-off.svg">../../assets/ui/chevron-up-light-off.svg</file>
     <file alias="chevron-up-light.svg">../../assets/ui/chevron-up-light.svg</file>
+    <file alias="close-dark.svg">../../assets/ui/close-dark.svg</file>
+    <file alias="close-light.svg">../../assets/ui/close-light.svg</file>
   </qresource>
 </RCC>

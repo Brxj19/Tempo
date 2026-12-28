@@ -116,6 +116,8 @@ add_library(tempo_gui_lib STATIC
   src/gui/clock_text.hpp
   src/gui/engine_support.cpp
   src/gui/engine_support.hpp
+  src/gui/game_tab.cpp
+  src/gui/game_tab.hpp
   src/gui/game_worker.cpp
   src/gui/game_worker.hpp
   src/gui/icons.cpp
@@ -126,6 +128,7 @@ add_library(tempo_gui_lib STATIC
   src/gui/mainwindow_pgn.cpp
   src/gui/mainwindow_practice.cpp
   src/gui/mainwindow_review.cpp
+  src/gui/mainwindow_tabs.cpp
   src/gui/practice.cpp
   src/gui/practice.hpp
   src/gui/review_worker.cpp
@@ -161,6 +164,8 @@ add_library(tempo_gui_lib STATIC
   src/gui/panels/engine_output_panel.hpp
   src/gui/panels/eval_graph.cpp
   src/gui/panels/eval_graph.hpp
+  src/gui/panels/game_tab_bar.cpp
+  src/gui/panels/game_tab_bar.hpp
   src/gui/panels/move_list_panel.cpp
   src/gui/panels/move_list_panel.hpp
   src/gui/panels/practice_card.cpp

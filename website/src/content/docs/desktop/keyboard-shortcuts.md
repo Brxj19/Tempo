@@ -31,6 +31,9 @@ Use arrow-key navigation to step through the move list and board history.
 | Left click board | Clear local arrows and highlights |
 | First / Previous / Next / Last controls | Navigate game history |
 | Board flip action | Switch board orientation |
+| Ctrl/Command + T | Open a free board in a new tab |
+| Ctrl/Command + W, or middle click on a tab | Close the tab |
+| Ctrl + Tab, Ctrl + Shift + Tab | Next or previous tab |
 | Ctrl/Command + O | Open a PGN file |
 | Ctrl/Command + Z | Take back a move |
 | Ctrl/Command + A | Start the analysis |
