@@ -27,6 +27,7 @@
 #include <QVBoxLayout>
 
 #include "gui/dialogs/dialog_chrome.hpp"
+#include "gui/dialogs/save_pgn_dialog.hpp"
 #include "gui/import_worker.hpp"
 
 namespace tempo::gui {
@@ -447,15 +448,10 @@ void DatabaseDialog::askForExport(bool onlySelected) {
     const QString name = onlySelected && rows.size() == 1 ? fileNameFor(model_->game(rows.front().row()))
                                                           : QStringLiteral("games.pgn");
     const QDir documents(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
-    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Export Games"), documents.filePath(name),
-        QStringLiteral("PGN Files (*.pgn)"));
-    if (path.isEmpty()) {
-        return;
+    const QString path = askForPgnPath(this, QStringLiteral("Export Games"), documents.filePath(name));
+    if (!path.isEmpty()) {
+        exportGames(path, onlySelected);
     }
-    if (QFileInfo(path).suffix().isEmpty()) {
-        path += QStringLiteral(".pgn");
-    }
-    exportGames(path, onlySelected);
 }
 
 void DatabaseDialog::exportGames(const QString& path, bool onlySelected) {

@@ -43,6 +43,7 @@
 #include "gui/clock_text.hpp"
 #include "gui/dialogs/database_dialog.hpp"
 #include "gui/dialogs/new_game_dialog.hpp"
+#include "gui/dialogs/save_pgn_dialog.hpp"
 #include "gui/engine_support.hpp"
 #include "gui/icons.hpp"
 #include "gui/mainwindow.hpp"
@@ -1534,6 +1535,24 @@ TEST(GuiDatabase, AFolderIsImportedAndGamesAreExported) {
     // A place where nothing can be written is an error, not a crash.
     answerNextDialog(dialog, "OK");
     dialog.exportGames(folder.filePath("missing/out.pgn"), false);
+}
+
+// A name without ".pgn" must not replace a file unasked.
+TEST(GuiSavePgn, AskedBeforeAFileIsReplaced) {
+    QTemporaryDir folder;
+    QFile file(folder.filePath("all.pgn"));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.close();
+    QWidget window;
+    EXPECT_EQ(tempo::gui::withPgnSuffix(&window, {}), QString());
+    EXPECT_EQ(tempo::gui::withPgnSuffix(&window, folder.filePath("new")), folder.filePath("new.pgn"));
+    EXPECT_EQ(tempo::gui::withPgnSuffix(&window, folder.filePath("games 28.12")), folder.filePath("games 28.12.pgn"));
+    // The file dialog has asked about this one itself.
+    EXPECT_EQ(tempo::gui::withPgnSuffix(&window, folder.filePath("all.pgn")), folder.filePath("all.pgn"));
+    answerNextDialog(window, "Cancel");
+    EXPECT_EQ(tempo::gui::withPgnSuffix(&window, folder.filePath("all")), QString());
+    answerNextDialog(window, "Replace");
+    EXPECT_EQ(tempo::gui::withPgnSuffix(&window, folder.filePath("all")), folder.filePath("all.pgn"));
 }
 
 // REQ-DB-01d: however many files make trouble, the window keeps its size.
